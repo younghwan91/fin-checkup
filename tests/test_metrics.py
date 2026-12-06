@@ -578,3 +578,19 @@ def test_ordinary_margin_has_no_tiny_revenue_note():
     m = get(checkup(fin(revenue=100, operating_income=-900, net_income=-999)), "operating_margin")
     assert m.value == pytest.approx(-900)
     assert TINY_REVENUE_NOTE not in m.note
+
+
+@pytest.mark.parametrize(
+    "key,field", [("operating_margin", "operating_income"), ("net_margin", "net_income")]
+)
+def test_zero_revenue_margin_says_revenue_is_zero_not_missing(key, field):
+    """매출액 계정은 있는데 0 인 회사(스팩·매출 전 바이오, FY2025 55곳)에 '계정을 못 찾았다' 고
+    적지 않는다."""
+    from fin_checkup.metrics.engine import MISSING_ACCOUNT_NOTE, ZERO_REVENUE_NOTE
+
+    zero = checkup(fin(revenue=0, **{field: -10})).by_key(key)
+    assert zero.signal is Signal.UNKNOWN and zero.value is None
+    assert zero.note == ZERO_REVENUE_NOTE != MISSING_ACCOUNT_NOTE
+
+    missing = checkup(fin(**{field: -10})).by_key(key)
+    assert missing.note == MISSING_ACCOUNT_NOTE

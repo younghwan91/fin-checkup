@@ -201,6 +201,13 @@ _BANK_CASH_FLOW = SectorCaveat(
 )
 
 #: 은행·증권·금융지주의 매출 기반 지표(engine.NO_SALES_REASON).
+#: 매출액이 0 인 해(스팩·매출 전 회사)의 이익률 — 엔진 `ZERO_REVENUE_NOTE`.
+_ZERO_REVENUE = SpecialRule(
+    "매출액이 0이면(아직 매출이 없는 회사) 0으로 나눌 수 없어 계산하지 않아요.",
+    Signal.UNKNOWN,
+    "매출액이 0이라 0으로 나눌 수 없어 계산하지 않았어요.",
+)
+
 _NO_SALES = SectorCaveat(
     Sector.BANKING,
     why=(
@@ -227,6 +234,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             "한 해 숫자만으로는 일시적인 변화인지 알 수 없어요. 몇 해 흐름을 같이 보세요.",
             "매출이 아주 작은 해(이익이나 손실이 매출의 10배 넘게 큰 해)에는 −20만 %처럼 큰 숫자가 나와요. 계산은 맞아서 그대로 보여 주고, 카드에 그 이유를 적어요.",
         ),
+        special_rules=(_ZERO_REVENUE,),
         sector_caveats=(_NO_SALES,),
     ),
     MetricExplainer(
@@ -242,6 +250,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             "건물·땅·자회사 지분을 팔아 생긴 이익처럼 한 번뿐인 이익(일회성 이익)이 섞이면 크게 뛰어요. 영업이익률과 차이가 크면 그 이유를 공시에서 확인해 보세요.",
             "연결재무제표가 있으면 연결 당기순이익을 써서, 자회사의 다른 주주 몫(비지배지분)까지 들어가 있어요.",
         ),
+        special_rules=(_ZERO_REVENUE,),
         sector_caveats=(_NO_SALES,),
     ),
     MetricExplainer(
