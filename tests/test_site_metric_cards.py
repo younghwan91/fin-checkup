@@ -171,7 +171,8 @@ def test_browser_definition_popover_appears_only_on_hover_or_focus(out):
         page.goto(base + f"c/{SAMSUNG.stock_code}/")
         pops = page.locator(".fc-def-pop")
         assert pops.count() > 0
-        assert pops.evaluate_all("els => els.map(e => getComputedStyle(e).display)") == ["none"] * pops.count()
+        shown = pops.evaluate_all("els => els.map(e => getComputedStyle(e).display)")
+        assert shown == ["none"] * pops.count()
         width = page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         assert width[0] <= width[1], f"휴대폰에서 페이지가 옆으로 밀린다: {width}"
 
