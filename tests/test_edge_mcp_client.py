@@ -13,14 +13,15 @@ import httpx
 import pytest
 import respx
 
+from fin_checkup.config import Settings
 from fin_checkup.mcp.client import (
     LocalSource,
     NotFound,
     SiteSource,
     SourceError,
-    default_cache_dir,
     source_from_env,
 )
+from fin_checkup.mcp.settings import McpSettings
 from fin_checkup.storage import CacheLocked
 
 BASE = "https://fin.example.test/fin-checkup/"
@@ -158,8 +159,8 @@ def test_base_url_gets_a_trailing_slash_and_paths_lose_their_leading_one():
         ({}, Path.home() / ".cache" / "fin-checkup-mcp"),
     ],
 )
-def test_default_cache_dir_order(env, expected):
-    assert default_cache_dir(env) == expected
+def test_cache_root_order(env, expected):
+    assert McpSettings.from_env(env).cache_root() == expected
 
 
 def test_site_mode_reads_ttl_and_disk_switch_from_env():
@@ -171,8 +172,11 @@ def test_site_mode_reads_ttl_and_disk_switch_from_env():
     assert src.cache_dir is None
 
 
-def test_source_choice_ignores_case_and_spaces():
-    src = source_from_env({"FIN_CHECKUP_MCP_SOURCE": "  LOCAL "})
+def test_source_choice_ignores_case_and_spaces(monkeypatch):
+    # 로컬 모드의 DB 위치는 설정 파일(.env·사용자 설정)도 본다(#190) — 개발 PC 의 설정에 흔들리지 않게 비운다.
+    monkeypatch.delenv("FIN_CHECKUP_DB_PATH", raising=False)
+    settings = Settings(_env_file=None, dart_api_key="")
+    src = source_from_env({"FIN_CHECKUP_MCP_SOURCE": "  LOCAL "}, settings=settings)
     assert isinstance(src, LocalSource)
     assert src.db_path == Path("data/fin_checkup.duckdb")
 
