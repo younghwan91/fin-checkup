@@ -19,7 +19,7 @@ fin-checkup 은 측정 도구다. 화면·알림·문서·에이전트 답 어�
 - 여러 회사 나란히: [`.agents/skills/fin-checkup-compare/SKILL.md`](.agents/skills/fin-checkup-compare/SKILL.md)
 
 데이터는 공개 정적 사이트 `https://younghwan91.github.io/fin-checkup/` 의 JSON 이다(키 불필요, 형식은
-[`docs/api-static.md`](docs/api-static.md)). 다른 프로젝트·채팅 도구에서 쓰는 법은 [`docs/agents-skill.md`](docs/agents-skill.md).
+[`docs/api-static.md`](docs/api-static.md), English: [`docs/api-static.en.md`](docs/api-static.en.md)). 다른 프로젝트·채팅 도구에서 쓰는 법은 [`docs/agents-skill.md`](docs/agents-skill.md).
 
 ## 사용자가 설치·연결·DART 키를 물으면
 
