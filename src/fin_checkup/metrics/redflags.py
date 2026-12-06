@@ -113,22 +113,30 @@ def detect_red_flags(
         # 공시 통화로 적는다. '원'을 박아두면 미국 기업에도 원이 붙는다.
         return format_money(value, latest.currency, compact=False)
 
-    # 자본잠식
-    if latest.total_equity is not None and latest.total_equity <= 0:
+    # 자본잠식 — 거래소처럼 비지배지분을 뺀 자본(지배기업 소유주지분)으로 본다(#45). 근거: 유가증권
+    # 제48조제1항제3호 원문 "자본총계(비지배지분을 제외한다)", 유가증권 정기결산 투자유의사항(2026-02)
+    # "연결재무제표 기준에서의 자본총계는 비지배지분을 제외한 수치로 적용"(50% 판정 포함), 코스닥
+    # 해설서(2025) "자기자본에서 비지배지분을 제외". 그 줄이 없으면(별도재무제표 등) 자본총계가 곧
+    # 소유주 몫이다. 화면의 자본총계와 값이 달라 보일 수 있어 문장에 기준을 적는다.
+    equity = latest.impairment_equity
+    owners = latest.owners_equity is not None
+    if equity is not None and equity <= 0:
+        subject = "지배기업 소유주지분(비지배지분을 뺀 자기자본)" if owners else "자기자본"
         flags.append(
             RedFlag(
                 "full_capital_impairment",
                 "완전자본잠식",
-                f"{latest.bsns_year}년 자기자본이 {money(latest.total_equity)}으로 0 이하다.",
+                f"{latest.bsns_year}년 {subject}이 {money(equity)}으로 0 이하다.",
                 reference_for("full_capital_impairment", market),
             )
         )
     elif (rate := latest.capital_impairment_rate) is not None and rate >= IMPAIRMENT_RATE_MIN:
+        basis = " 비지배지분을 뺀 자기자본 기준이다." if owners else ""
         flags.append(
             RedFlag(
                 "partial_capital_impairment",
                 f"자본잠식률 {IMPAIRMENT_RATE_MIN}% 이상",
-                f"{latest.bsns_year}년 자본잠식률이 {rate:.1f}%다.",
+                f"{latest.bsns_year}년 자본잠식률이 {rate:.1f}%다.{basis}",
                 reference_for("partial_capital_impairment", market),
             )
         )

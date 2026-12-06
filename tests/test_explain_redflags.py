@@ -103,3 +103,9 @@ def test_why_matters_follows_current_listing_rules():
     assert "관리종목" in partial and "코스닥" in partial and "투자주의환기종목" in partial
     loss = get_red_flag_explainer("consecutive_operating_loss").why_matters
     assert "5사업연도" in loss and "투자주의환기종목" in loss and "유가증권시장에는" in loss
+
+
+def test_impairment_detection_names_the_equity_basis():
+    """거래소처럼 비지배지분을 뺀 자본으로 판정한다는 것을 해설에 적는다(#45)."""
+    for key in ("full_capital_impairment", "partial_capital_impairment"):
+        assert "비지배지분" in get_red_flag_explainer(key).detection
