@@ -114,6 +114,20 @@ class SecClient:
             raise SecError(f"companyfacts 조회 실패 cik={cik}: HTTP {resp.status_code}")
         return resp.json()
 
+    async def fetch_sic(self, cik: str) -> str | None:
+        """EDGAR submissions 의 SIC 업종코드. 못 받으면 None — 진단은 일반 기준으로 계속한다."""
+        url = f"{self.settings.sec_base_url}/submissions/CIK{cik.zfill(10)}.json"
+        try:
+            resp = await self._get(url)
+        except httpx.HTTPError as exc:
+            logger.info("[sec] submissions 조회 실패 cik=%s: %s", cik, type(exc).__name__)
+            return None
+        if resp.status_code != 200:
+            logger.info("[sec] submissions 없음 cik=%s: HTTP %s", cik, resp.status_code)
+            return None
+        sic = str(resp.json().get("sic") or "").strip()
+        return sic or None
+
     async def fetch_financials(self, cik: str, fiscal_year: int) -> Financials | None:
         facts = await self.fetch_company_facts(cik)
         if facts is None:

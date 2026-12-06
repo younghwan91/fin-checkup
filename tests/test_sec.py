@@ -421,3 +421,60 @@ async def test_fetch_history_makes_one_request_for_many_years(client: SecClient)
     assert [f.bsns_year for f in history] == [2021, 2022, 2023]
     assert route.call_count == 1, "여러 해를 위해 한 번만 호출해야 한다"
     await client.aclose()
+
+
+# ── 업종: SEC SIC 코드 → 국내와 같은 업종 규칙 (#46, JPM) ─────────────────
+
+from fin_checkup.metrics.sector import Sector, sector_for_sic  # noqa: E402
+from fin_checkup.models import Financials, FsDiv, ReportCode  # noqa: E402
+
+GENERAL_SHAPE = Financials(
+    corp_code="1", bsns_year=2025, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS,
+    current_assets=10.0, current_liabilities=5.0, total_liabilities=20.0,
+)
+FINANCIAL_SHAPE = Financials(
+    corp_code="1", bsns_year=2025, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS,
+    total_liabilities=20.0,
+)
+
+
+@pytest.mark.parametrize(
+    ("sic", "expected"),
+    [
+        ("6021", Sector.BANKING),  # JPM·BAC 국법은행
+        ("6022", Sector.BANKING),
+        ("6035", Sector.BANKING),  # 저축기관
+        ("6211", Sector.BANKING),  # GS·MS 증권 — 국내 증권(6612)과 같이 매출 기반 지표 제외
+        ("6311", Sector.FINANCIAL),  # 생명보험 (MET)
+        ("6331", Sector.FINANCIAL),  # 손해보험 (AIG)
+        ("6199", Sector.FINANCIAL),  # 금융 서비스 (AXP)
+        ("6798", Sector.REAL_ESTATE),  # 리츠
+        ("6500", Sector.REAL_ESTATE),
+        ("5331", Sector.GENERAL),  # WMT
+        ("3571", Sector.GENERAL),  # AAPL
+        ("", Sector.GENERAL),
+        (None, Sector.GENERAL),
+    ],
+)
+def test_sector_for_sic(sic, expected):
+    assert sector_for_sic(sic, GENERAL_SHAPE) is expected
+
+
+def test_holding_and_blank_check_sic_depends_on_statement_shape():
+    # 67xx(지주·기타 투자회사)는 국내 KSIC 64 처럼 비금융 지주도 섞인다 — 재무제표 모양으로 가른다.
+    assert sector_for_sic("6719", GENERAL_SHAPE) is Sector.GENERAL
+    assert sector_for_sic("6719", FINANCIAL_SHAPE) is Sector.FINANCIAL
+    assert sector_for_sic("6770", None) is Sector.FINANCIAL
+
+
+async def test_fetch_sic(client: SecClient):
+    url = "https://data.sec.gov/submissions/CIK0000019617.json"
+    with respx.mock:
+        respx.get(url).mock(return_value=httpx.Response(200, json={"sic": "6021", "name": "JPM"}))
+        assert await client.fetch_sic("19617") == "6021"
+    with respx.mock:
+        respx.get(url).mock(return_value=httpx.Response(200, json={"sic": ""}))
+        assert await client.fetch_sic("19617") is None
+    with respx.mock:
+        respx.get(url).mock(return_value=httpx.Response(404))
+        assert await client.fetch_sic("19617") is None

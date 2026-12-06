@@ -34,6 +34,7 @@ from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import Category, checkup
 from fin_checkup.metrics.redflags import detect_red_flags
+from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.sec.client import SecClient
 from fin_checkup.service import CheckupService
@@ -198,6 +199,7 @@ async def cmd_us(args: argparse.Namespace) -> int:
             cik, title = found
 
             history = await client.fetch_history(cik, end_year=args.year, years=args.years)
+            sic = await client.fetch_sic(cik) if history else None
 
     if not history:
         print(f"{title}의 {args.year}년 10-K를 찾지 못했습니다.")
@@ -205,13 +207,17 @@ async def cmd_us(args: argparse.Namespace) -> int:
 
     latest = history[-1]
     prior = next((f for f in history if f.bsns_year == latest.bsns_year - 1), None)
-    result = checkup(latest, prior)
+    # 업종을 모르면 일반 기준으로 재되, 그 사실을 화면에 적는다.
+    # 은행을 일반 기준으로 재면 부채비율이 🔴 가 된다(JPM 1,120%).
+    sector = sector_for_sic(sic, latest)
+    sector_text = f"업종: {sector.label} (SIC {sic})" if sic else "업종 정보 없음 — 일반 기준으로 판정"
+    result = checkup(latest, prior, sector=sector)
 
     _print_checkup(
         f"{title} ({args.ticker.upper()}) — FY{latest.bsns_year}",
-        f"SEC EDGAR 10-K 기준 · CIK {cik}",
+        f"SEC EDGAR 10-K 기준 · CIK {cik} · {sector_text}",
         result,
-        detect_red_flags(history),
+        detect_red_flags(history, sector=sector),
         latest.currency,
     )
     return 0
