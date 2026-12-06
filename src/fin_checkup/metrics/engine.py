@@ -469,7 +469,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
     # ── ① 수익성 ────────────────────────────────────────────────
     MetricDef(
         "operating_margin", "영업이익률", Category.PROFITABILITY, "%",
-        "본업으로 100원을 팔아 얼마가 이익으로 남는지. 장사 자체의 힘.",
+        "본업으로 100원어치를 팔아 얼마가 이익으로 남는지.",
         "영업이익 ÷ 매출액 × 100",
         _margin("operating_income"),
         # 시장 상위 25% 기준(p75=7.0). 경계 0은 흑자/적자를 가른다.
@@ -484,7 +484,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
     ),
     MetricDef(
         "roe", "ROE (자기자본이익률)", Category.PROFITABILITY, "%",
-        "주주가 넣은 돈으로 한 해에 얼마를 벌었는지.",
+        "주주 몫의 자본(자기자본)으로 한 해에 얼마를 벌었는지.",
         "당기순이익 ÷ 자기자본 × 100",
         _roe, Band(good=8, warn=0), _roe_override,  # p75=8.1
     ),
@@ -504,7 +504,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
     # ── ② 안정성 ────────────────────────────────────────────────
     MetricDef(
         "debt_ratio", "부채비율", Category.STABILITY, "%",
-        "자기 돈 대비 빌린 돈의 크기. 높을수록 외부 충격에 약하다.",
+        "자기자본 대비 부채의 크기. 100%면 부채와 자기자본이 같다.",
         "부채총계 ÷ 자기자본 × 100",
         _debt_ratio,
         Band(good=100, warn=200, higher_is_better=False),
@@ -519,14 +519,14 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
     ),
     MetricDef(
         "interest_coverage", "이자보상배율", Category.STABILITY, "배",
-        "번 돈으로 이자를 몇 번 갚을 수 있는지. 1 미만이 이어지면 이른바 좀비기업이다.",
+        "영업이익으로 이자비용을 몇 번 낼 수 있는지. 1 미만이면 영업이익으로 이자를 다 내지 못한다.",
         "영업이익 ÷ 이자비용",
         _interest_coverage, Band(good=3, warn=1), _interest_coverage_override,
         is_proxy=_interest_is_proxy,
     ),
     MetricDef(
         "equity_ratio", "자기자본비율", Category.STABILITY, "%",
-        "전체 자산 중 진짜 내 돈의 비중. 낮아질수록 자본잠식에 가까워진다.",
+        "전체 자산 중 자기자본(주주 몫)의 비중. 나머지는 부채이고, 0 이하면 완전자본잠식이다.",
         "자기자본 ÷ 총자산 × 100",
         lambda c, p: (_pct(c.total_equity, c.total_assets), ""),
         Band(good=50, warn=30),
@@ -585,14 +585,14 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
     ),
     MetricDef(
         "inventory_turnover", "재고자산회전율", Category.EFFICIENCY, "회",
-        "재고가 얼마나 빨리 팔려나가는지. 낮아지면 재고가 쌓이고 있다는 뜻.",
+        "재고가 얼마나 빨리 팔려나가는지. 낮아지면 매출에 비해 재고가 늘었다는 뜻.",
         "매출액 ÷ 재고자산",
         lambda c, p: (_ratio(c.revenue, c.inventories), ""),
         None, _zero_denominator_is_not_applicable("inventories", "재고자산", TINY_INVENTORY_NOTE),
     ),
     MetricDef(
         "receivable_turnover", "매출채권회전율", Category.EFFICIENCY, "회",
-        "외상값을 얼마나 빨리 회수하는지. 낮아지면 못 받는 돈이 늘고 있을 수 있다.",
+        "외상값을 얼마나 빨리 회수하는지. 낮아지면 매출에 비해 아직 받지 못한 외상값이 늘었다는 뜻.",
         "매출액 ÷ 매출채권",
         lambda c, p: (_ratio(c.revenue, c.trade_receivables), ""),
         None, _receivable_turnover_override,
