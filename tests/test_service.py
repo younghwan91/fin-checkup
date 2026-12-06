@@ -577,3 +577,36 @@ async def test_649_without_a_current_split_stays_financial(service, cache):
     result = await service.run(SAMSUNG, end_year=2024, allow_fetch=False)
     assert result is not None and result.result.sector is Sector.FINANCIAL
     assert result.result.by_key("debt_ratio").signal.value == "not_applicable"
+
+
+# ── 위험 신호의 관련 규정 안내는 상장 시장을 따른다 (#45) ─────────────
+
+
+def _impaired(year: int) -> RawStatements:
+    raw = statements(year, 1000.0)
+    raw.lines = [ln for ln in raw.lines if ln.account_id != "ifrs-full_Equity"] + [
+        AccountLine(sj_div="BS", account_id="ifrs-full_Equity",
+                    account_nm="자본총계", thstrm_amount=-100.0, ord=2),
+        AccountLine(sj_div="BS", account_id="ifrs-full_IssuedCapital",
+                    account_nm="자본금", thstrm_amount=500.0, ord=6),
+    ]
+    return raw
+
+
+@pytest.mark.parametrize(
+    ("market", "rulebook"),
+    [("KOSPI", "유가증권시장 상장규정"), ("KOSDAQ", "코스닥시장 상장규정"), ("KONEX", "")],
+)
+async def test_red_flag_reference_follows_the_company_market(service, cache, market, rulebook):
+    from fin_checkup.models import Market
+
+    cache.save_company(_company("00126380", market=Market(market)))
+    cache.save_statements(_impaired(2024))
+    with respx.mock:
+        result = await service.run(SAMSUNG, end_year=2024, allow_fetch=False)
+    assert result is not None
+    flag = next(f for f in result.red_flags if f.key == "full_capital_impairment")
+    if rulebook:
+        assert flag.reference.startswith(rulebook)
+    else:
+        assert flag.reference == ""

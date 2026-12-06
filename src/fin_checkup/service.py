@@ -271,7 +271,9 @@ class CheckupService:
             company=company,
             corp=corp,
             result=result,
-            red_flags=detect_red_flags(history, sector=sector),
+            red_flags=detect_red_flags(
+                history, sector=sector, market=company.market if company else None
+            ),
             history=history,
             from_cache_only=had_cache,
             peers=self.peer_comparison(company, result, latest.bsns_year),
