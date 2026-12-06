@@ -187,10 +187,19 @@ def detect_red_flags(
     return flags
 
 
+def _skips_a_year(ordered: list[Financials], fin: Financials, streak: int) -> bool:
+    """최신 해에서 `streak` 해 거슬러 간 자리에 `fin` 이 있지 않으면 사이에 빠진 해가 있다.
+
+    "N년 연속" 은 그 N년이 모두 있어야 말할 수 있다. 2022년이 없는데 2021·2023·2024년이
+    적자라고 "3년 연속 … 2021~2024년" 이라 쓰면 데이터가 없는 해를 적자로 단정하게 된다.
+    """
+    return fin.bsns_year != ordered[-1].bsns_year - streak
+
+
 def _trailing_loss_streak(ordered: list[Financials]) -> int:
     streak = 0
     for fin in reversed(ordered):
-        if fin.unit_suspect:
+        if fin.unit_suspect or _skips_a_year(ordered, fin, streak):
             break
         if fin.operating_income is not None and fin.operating_income < 0:
             streak += 1
@@ -202,7 +211,7 @@ def _trailing_loss_streak(ordered: list[Financials]) -> int:
 def _trailing_zombie_streak(ordered: list[Financials]) -> int:
     streak = 0
     for fin in reversed(ordered):
-        if fin.unit_suspect:
+        if fin.unit_suspect or _skips_a_year(ordered, fin, streak):
             break
         op, interest = fin.operating_income, fin.interest_expense
         if op is None or interest is None or interest == 0:
