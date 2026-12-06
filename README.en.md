@@ -123,7 +123,7 @@ Other Korean-market tools by the same author. fin-checkup covers financial state
 |---|---|
 | [Guide (Korean)](docs/guide.md) | FAQ, CLI usage, static JSON, badges, API keys |
 | [Agent setup](docs/agents.md) · [Skills](docs/agents-skill.md) | Claude, Cursor, VS Code, Codex, Gemini CLI setup and diagnose skills |
-| [Static API](docs/api-static.md) · [Embed](docs/embed.md) · [Card news](docs/card-news.md) | JSON schema, badge embedding rules, card-news generation |
+| [Static API](docs/api-static.md) · [Embed](docs/embed.en.md) · [Card news](docs/card-news.md) | JSON schema, badge embedding rules, card-news generation |
 | [Operations](docs/OPERATIONS.md) · [Regulatory](docs/REGULATORY.md) | Call budgets, sector rules, wording red lines |
 | [Terms](docs/TERMS.md) · [Privacy](docs/PRIVACY.md) | Draft terms of service and privacy policy |
 
