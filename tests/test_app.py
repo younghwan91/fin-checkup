@@ -181,6 +181,83 @@ def test_signal_is_not_conveyed_by_color_alone(seeded_db):
         assert label in body
 
 
+def test_every_metric_card_shows_its_signal_in_words(seeded_db):
+    """카드의 판정이 색 띠·점에만 있으면 적록 색약·흑백에서 안 읽힌다(#47).
+
+    툴팁(title)은 터치 화면에서 안 뜨니 셈에 넣지 않는다 — 태그를 벗긴 보이는 글자에 판정이 있어야 한다.
+    """
+    import re
+
+    from fin_checkup.metrics.signals import Signal
+
+    app = run_app()
+    app.sidebar.text_input[0].set_value("005930").run()
+    assert not app.exception
+
+    labels = {s.label for s in Signal}
+    cards = [str(e.value) for e in app.markdown if 'class="fc-card"' in str(e.value)]
+    assert len(cards) >= 10
+    for card in cards:
+        verdict = re.search(r'title="[^"]*? — ([^"&]+?)&#10;', card).group(1)
+        assert verdict in labels
+        visible = " ".join(re.sub(r"<[^>]*>", " ", card).split())
+        assert re.search(rf"(?<!\S){re.escape(verdict)}(?!\S)", visible), (
+            f"카드에 판정 글자({verdict})가 안 보인다: {visible[:80]}"
+        )
+
+
+def test_signal_dots_differ_by_shape(seeded_db):
+    """카드·요약 칩의 점은 신호마다 모양이 달라야 한다(사이트 `.fc-mark` 와 같은 ●▲■▬⊘◌, #47).
+
+    점마다 신호 클래스가 붙고, CSS 가 신호마다 서로 다른 모양 규칙을 둬야 한다.
+    """
+    import re
+
+    from fin_checkup.metrics.signals import Signal
+    from fin_checkup.theme import CSS
+
+    rules = {
+        s: re.search(rf"\.fc-dot\.sig-{s.value}\s*\{{([^}}]*)\}}", CSS) for s in Signal
+    }
+    assert all(rules.values()), "모양 규칙이 없는 신호가 있다"
+    shapes = {re.sub(r"#[0-9a-f]{6}", "", m.group(1)).strip() for m in rules.values()}
+    assert len(shapes) == len(Signal), "두 신호가 같은 모양이다"
+
+    app = run_app()
+    app.sidebar.text_input[0].set_value("005930").run()
+    body = " ".join(str(e.value) for e in app.markdown)
+    dots = re.findall(r'<span class="fc-dot([^"]*)"', body)
+    assert len(dots) >= 10
+    valid = {f" sig-{s.value}" for s in Signal}
+    assert all(d in valid for d in dots), f"신호 모양 클래스가 없는 점: {set(dots) - valid}"
+
+
+def test_trend_lines_differ_by_more_than_color():
+    """추이 차트의 선은 색 말고도 점 모양·선 무늬로 갈려야 한다(#47)."""
+    from fin_checkup.app import TREND_SERIES
+    from fin_checkup.theme import SERIES_COLORS, SERIES_DASHES, SERIES_SYMBOLS
+
+    n = len(TREND_SERIES)
+    assert len(SERIES_SYMBOLS) == len(SERIES_DASHES) == len(SERIES_COLORS) >= n
+    assert len(set(SERIES_SYMBOLS[:n])) == n, "점 모양이 겹친다"
+    assert len(set(SERIES_DASHES[:n])) == n, "선 무늬가 겹친다"
+
+
+def test_trend_chart_uses_the_series_shapes(seeded_db):
+    """상수만 있고 차트가 안 쓰면 소용없다 — 그려진 선에 모양·무늬가 실려 있어야 한다."""
+    import json
+
+    app = run_app()
+    app.sidebar.text_input[0].set_value("005930").run()
+    assert not app.exception
+    charts = app.get("plotly_chart")
+    assert charts, "추이 차트가 그려지지 않았다"
+    traces = json.loads(charts[0].proto.spec)["data"]
+    assert len(traces) >= 2
+    assert len({t["marker"]["symbol"] for t in traces}) == len(traces)
+    assert len({t["line"]["dash"] for t in traces}) == len(traces)
+
+
 def test_sidebar_chrome_rules_keep_the_expand_button_alive():
     """사이드바 펼치기 버튼은 stToolbar 안에 있다.
 
