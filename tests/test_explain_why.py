@@ -428,3 +428,11 @@ def test_basis_notes_are_appended_in_haeyo_style():
     text = why_color(m)
     assert not re.search(r"다\.(\s|$)", text), text
     assert text.endswith("요."), text
+
+
+def test_zero_revenue_margin_reason_is_the_zero_not_a_missing_account():
+    from fin_checkup.models import Financials, FsDiv, ReportCode
+
+    base = dict(corp_code="1", bsns_year=2024, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS)
+    text = why_color(checkup(Financials(**base, revenue=0, operating_income=-10)).by_key("operating_margin"))
+    assert "매출액이 0" in text and "찾지 못했" not in text

@@ -391,8 +391,15 @@ def _with(note: str, extra: str) -> str:
     return f"{note} {extra}" if note else extra
 
 
+#: 매출액 계정은 찾았는데 0 인 해 — 이익률은 나눌 수 없다. '계정을 못 찾았다' 와 다른 사실이다
+#: (FY2025 상장사 55곳, 대부분 스팩·매출 전 바이오).
+ZERO_REVENUE_NOTE = "매출액이 0이라 비율을 낼 수 없다."
+
+
 def _margin(field: str) -> Compute:
     def compute(cur: Financials, _p: Financials | None) -> tuple[float | None, str]:
+        if cur.revenue == 0:
+            return None, ZERO_REVENUE_NOTE
         value = _pct(getattr(cur, field), cur.revenue)
         tiny = value is not None and abs(value) >= TINY_REVENUE_MARGIN
         return value, TINY_REVENUE_NOTE if tiny else ""
