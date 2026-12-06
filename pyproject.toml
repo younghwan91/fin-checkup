@@ -67,7 +67,11 @@ target-version = "py311"
 
 [tool.ruff.lint]
 # 규칙 묶음을 늘릴 땐 지금 코드가 이미 통과하는지 먼저 확인한다 — 늘리는 커밋에서 CI 가 빨개지면 안 된다.
-select = ["E", "F", "I", "UP", "B"]
+# PLW1514: open()·read_text()·write_text() 에 인코딩을 강제한다 — 빠지면 Windows(cp949)에서 한글 파일이
+# UnicodeDecodeError 로 죽는다. 아직 preview 규칙이라 preview 를 켜되 이름을 댄 preview 규칙만 켠다.
+select = ["E", "F", "I", "UP", "B", "PLW1514"]
+preview = true
+explicit-preview-rules = true
 # str+Enum 상속은 의도적이다 — pydantic 직렬화와 DART 코드값 비교를 위해.
 ignore = ["UP042"]
 

@@ -204,7 +204,7 @@ def _prepare_out(out: Path) -> None:
             )
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / MARKER).write_text("fin-checkup site build output — 빌드마다 통째로 지워진다.\n")
+    (out / MARKER).write_text("fin-checkup site build output — 빌드마다 통째로 지워진다.\n", encoding="utf-8")
 
 
 def _write(out: Path, output: Output) -> None:
