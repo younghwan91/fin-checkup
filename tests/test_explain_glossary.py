@@ -127,7 +127,23 @@ def _metric_names() -> set[str]:
     return names
 
 
+def _spaced_names() -> list[str]:
+    """띄어 쓴 용어 이름("지배기업 소유주지분", "상장적격성 실질심사") — 긴 것부터.
+
+    끝말로 뽑는 검사는 띄어쓰기에서 끊겨 "지배기업" 만 집어 든다. 그래서 띄어 쓴 이름은 먼저 문장에서 지운다.
+    붙여 쓴 짧은 이름(리스·주석)은 지우지 않는다 — 새 용어 안의 일부까지 지워 검사를 빠져나가게 하므로.
+    """
+    raw: set[str] = set()
+    labels = [e.label for e in METRIC_EXPLAINERS.values()]
+    for name in [n for t in GLOSSARY for n in (t.term, *t.aliases)] + labels:
+        head = re.fullmatch(r"(.+?)\s*\((.+)\)", name)
+        raw |= {name, head.group(1), head.group(2)} if head else {name}
+    return sorted((n for n in raw if " " in n.strip()), key=len, reverse=True)
+
+
 def jargon_candidates(text: str) -> set[str]:
+    for name in _spaced_names():
+        text = re.sub(r"\s*".join(map(re.escape, name.split())), " ", text)
     acronyms = re.findall(r"(?<![A-Za-z])[A-Z](?:-?[A-Z0-9])+(?![A-Za-z])", text)
     endings = "|".join(sorted(JARGON_ENDINGS, key=len, reverse=True))
     words = [w for w in re.findall(rf"[가-힣]*(?:{endings})", text) if len(w) >= 4]
@@ -138,6 +154,9 @@ def test_jargon_detector_finds_the_shapes_it_is_meant_to():
     found = jargon_candidates("코스닥은 투자주의환기종목으로 지정하고, 은행은 NIM 과 K-ICS 를 봐요.")
     assert {"투자주의환기종목", "NIM", "K-ICS"} <= found
     assert "코스닥은" not in found and "은행은" not in found
+    # 띄어 쓴 용어 이름은 통째로 용어집 말이다 — 앞 토막("지배기업")만 따로 잡지 않는다.
+    assert "지배기업" not in jargon_candidates("비지배지분을 뺀 지배기업 소유주지분으로 봐요.")
+    assert "지배기업" in jargon_candidates("지배기업이 바뀌었어요.")
 
 
 def test_terms_in_explanations_are_in_the_glossary():

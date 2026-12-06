@@ -231,7 +231,15 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         "non-controlling-interest",
         "비지배지분",
         "연결재무제표에서 자회사 지분 가운데 모회사가 아닌 다른 주주의 몫이에요.",
-        see_also=("consolidated",),
+        see_also=("consolidated", "owners-equity"),
+    ),
+    _T(
+        "owners-equity",
+        "지배기업 소유주지분",
+        "연결재무제표의 자본 가운데 모회사(지배기업) 주주의 몫이에요. 자본총계에서 비지배지분을 뺀 값이고, 거래소가 자본잠식을 따질 때도 이 값을 써요.",
+        aliases=("지배주주지분",),
+        red_flags=("full_capital_impairment", "partial_capital_impairment"),
+        see_also=("non-controlling-interest", "equity", "capital-impairment"),
     ),
     _T(
         "current-assets",
