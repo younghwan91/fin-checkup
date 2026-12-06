@@ -241,6 +241,23 @@ def _derived_liabilities(us_gaap: dict, fiscal_year: int) -> float | None:
     return total - equity - temporary
 
 
+def latest_fiscal_year(facts: dict) -> int | None:
+    """그 회사가 낸 가장 최근 10-K 의 회계연도. 10-K 가 없으면 None.
+
+    회계연도가 12월에 끝나지 않는 회사(AAPL 9월·MSFT 6월·WMT 1월)는 달력으로 정한 기본값보다
+    한 해 앞선 10-K 를 이미 냈을 수 있다(#46). 지표에 쓰는 태그의 10-K 기간 끝만 본다.
+    """
+    us_gaap = facts.get("facts", {}).get("us-gaap", {})
+    years = [
+        _fiscal_year_of(end)
+        for spec in TAG_SPECS
+        for tag in spec.tags
+        for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", [])
+        if _is_annual_form(entry) and (end := _parse_date(entry.get("end"))) is not None
+    ]
+    return max(years, default=None)
+
+
 def normalize_company_facts(
     facts: dict,
     fiscal_year: int,
