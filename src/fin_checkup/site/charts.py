@@ -985,21 +985,21 @@ def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
             if yr not in by_year:
                 sig = Signal.UNKNOWN
                 val_txt = "—"
-                tip = f"{yr}년 {spec.label}: {sig.emoji} {sig.label} (미수집)"
+                tip = f"{yr}년 {spec.label}: {sig.label} (미수집)"
             elif res is None:
                 sig = Signal.UNKNOWN
                 val_txt = "의심"
-                tip = f"{yr}년 {spec.label}: {sig.emoji} {sig.label} (단위 의심)"
+                tip = f"{yr}년 {spec.label}: {sig.label} (단위 의심)"
             else:
                 m = res.by_key(spec.key)
                 if m is None:
                     sig = Signal.UNKNOWN
                     val_txt = "—"
-                    tip = f"{yr}년 {spec.label}: {sig.emoji} {sig.label}"
+                    tip = f"{yr}년 {spec.label}: {sig.label}"
                 else:
                     sig = m.signal
                     val_txt = format_metric(m, currency)
-                    tip = f"{yr}년 {spec.label}: {sig.emoji} {sig.label} ({val_txt})"
+                    tip = f"{yr}년 {spec.label}: {sig.label} ({val_txt})"
             cells.append(HeatmapCell(yr, sig.value, sig.label, val_txt, tip))
         rows.append(HeatmapRow(spec.key, spec.label, tuple(cells)))
     return SignalHeatmap(span, tuple(rows))
