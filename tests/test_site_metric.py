@@ -90,6 +90,21 @@ async def test_page_shows_formula_threshold_and_plain_text_from_explain(out):
             assert pitfall in text, e.key
 
 
+async def test_title_and_first_section_answer_what_it_means_and_how_it_is_computed(out):
+    """지표 이름으로 검색해 오는 사람은 '부채비율 뜻'·'부채비율 계산식' 을 친다(플랜 1-4).
+
+    제목에 그 말이 있고, 검색 결과에 보이는 설명에 계산식이 있고, 본문은 머리말 바로 다음이 계산식이다.
+    """
+    for e in explainers():
+        text = read(out, "m", e.key, "index.html")
+        title = re.search(r"<title>(.*?)</title>", text, re.S).group(1)
+        assert title.startswith(f"{e.label} 뜻·계산식"), (e.key, title)
+        description = re.search(r'<meta name="description" content="([^"]*)"', text).group(1)
+        assert e.formula in description, e.key
+        first = re.search(r'<section[^>]*id="([^"]+)"', text.split("</header>", 1)[1]).group(1)
+        assert first == "formula", e.key
+
+
 async def test_sector_bands_and_not_applicable_sectors_are_spelled_out(out):
     roa = section(read(out, "m", "roa", "index.html"), "formula")
     assert threshold_text("roa", Sector.FINANCIAL) in roa, "금융업 ROA 는 다른 경계값을 쓴다"

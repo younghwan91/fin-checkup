@@ -5,8 +5,9 @@
 {% extends "base.html" %}
 {% from "_signal.html" import mark, badge %}
 {% set e = p.e %}
-{% block title %}{{ e.label }} — {{ e.easy_name }} · 계산식과 경계값 · fin-checkup{% endblock %}
-{% block description %}{{ e.label }}: {{ e.one_liner | marks }} 계산식 {{ e.formula }}. 신호등 경계값과 업종별 주의점, 실제 회사 숫자로 계산해 보는 예시.{% endblock %}
+{# 제목은 지표 이름으로 검색해 오는 사람의 말('부채비율 뜻'·'계산식')로 시작한다 (플랜 1-4, tests/test_site_metric.py). #}
+{% block title %}{{ e.label }} 뜻·계산식·경계값 — {{ e.easy_name }} · fin-checkup{% endblock %}
+{% block description %}{{ e.label }} 뜻: {{ e.one_liner | marks }} 계산식 {{ e.formula }}. 신호등 경계값과 업종별 주의점, 실제 회사 숫자로 계산해 보는 예시.{% endblock %}
 {% block main %}
 <article class="fc-learn fc-explainer" id="metric-{{ e.key }}">
   <header class="fc-summary">
