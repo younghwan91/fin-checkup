@@ -102,8 +102,8 @@ def render_metric(
 ) -> None:
     """지표 카드 하나.
 
-    신호는 색만으로 말하지 않는다. 좌측 띠(색) + 점 옆에 판정 글자(정상·주의·위험…)를 카드에
-    그대로 적는다 — 색각 이상이나 흑백 인쇄에서도 읽혀야 하고, 툴팁은 터치 화면에서 안 뜬다(#47).
+    신호는 색만으로 말하지 않는다. 좌측 띠(색) + 모양이 다른 점(●▲■▬⊘◌) + 판정 글자(정상·주의·위험…)를
+    카드에 그대로 적는다 — 색각 이상이나 흑백 인쇄에서도 읽혀야 하고, 툴팁은 터치 화면에서 안 뜬다(#47).
     """
     color = SIGNAL_COLORS[metric.signal]
     tint = SIGNAL_TINTS[metric.signal]
@@ -126,7 +126,7 @@ def render_metric(
     parts = [
         f'<div class="fc-card" style="--sig:{color}" title="{tooltip}">',
         '<div class="fc-card-label">',
-        f'<span class="fc-dot" style="background:{color}"></span>',
+        f'<span class="fc-dot sig-{metric.signal.value}"></span>',
         f"<span>{_esc(metric.label)}</span>",
         '<span class="fc-info">?</span>',
         "</div>",
@@ -172,7 +172,7 @@ def render_summary(data: Checkup) -> None:
     for signal, count in chips:
         html_parts.append(
             f'<span class="fc-chip">'
-            f'<span class="fc-dot" style="background:{SIGNAL_COLORS[signal]}"></span>'
+            f'<span class="fc-dot sig-{signal.value}"></span>'
             f"{signal.label} <b>{count}</b></span>"
         )
     html_parts.append("</div>")

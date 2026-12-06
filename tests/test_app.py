@@ -206,6 +206,32 @@ def test_every_metric_card_shows_its_signal_in_words(seeded_db):
         )
 
 
+def test_signal_dots_differ_by_shape(seeded_db):
+    """카드·요약 칩의 점은 신호마다 모양이 달라야 한다(사이트 `.fc-mark` 와 같은 ●▲■▬⊘◌, #47).
+
+    점마다 신호 클래스가 붙고, CSS 가 신호마다 서로 다른 모양 규칙을 둬야 한다.
+    """
+    import re
+
+    from fin_checkup.metrics.signals import Signal
+    from fin_checkup.theme import CSS
+
+    rules = {
+        s: re.search(rf"\.fc-dot\.sig-{s.value}\s*\{{([^}}]*)\}}", CSS) for s in Signal
+    }
+    assert all(rules.values()), "모양 규칙이 없는 신호가 있다"
+    shapes = {re.sub(r"#[0-9a-f]{6}", "", m.group(1)).strip() for m in rules.values()}
+    assert len(shapes) == len(Signal), "두 신호가 같은 모양이다"
+
+    app = run_app()
+    app.sidebar.text_input[0].set_value("005930").run()
+    body = " ".join(str(e.value) for e in app.markdown)
+    dots = re.findall(r'<span class="fc-dot([^"]*)"', body)
+    assert len(dots) >= 10
+    valid = {f" sig-{s.value}" for s in Signal}
+    assert all(d in valid for d in dots), f"신호 모양 클래스가 없는 점: {set(dots) - valid}"
+
+
 def test_trend_lines_differ_by_more_than_color():
     """추이 차트의 선은 색 말고도 점 모양·선 무늬로 갈려야 한다(#47)."""
     from fin_checkup.app import TREND_SERIES

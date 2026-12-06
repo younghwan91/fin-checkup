@@ -4,7 +4,7 @@
 "정상"으로 읽히면 안 되기 때문이다. 계열색은 인접 쌍의 색각 이상 분리도(ΔE ≥ 9.2)를
 검증기로 확인한 조합이다.
 
-색만으로 뜻을 전달하지 않는다 — 신호는 항상 색 + 점 + 글자(정상/주의/위험)를 함께 쓴다.
+색만으로 뜻을 전달하지 않는다 — 신호는 항상 색 + 모양(●▲■▬⊘◌) + 글자(정상/주의/위험…)를 함께 쓴다.
 """
 
 from __future__ import annotations
@@ -104,7 +104,27 @@ header, [data-testid="stHeader"] {{
     padding: .3rem .7rem; font-size: .84rem; color: {INK};
 }}
 .fc-chip b {{ font-variant-numeric: tabular-nums; font-weight: 700; }}
-.fc-dot {{ width: .58rem; height: .58rem; border-radius: 50%; flex: none; }}
+/* 신호 모양 — 사이트(site.css `.fc-mark`)·브랜드 마크와 같다: 정상 ●, 주의 ▲, 위험 ■, 측정값 ▬,
+   해당 없음 ⊘(사선 원), 데이터 없음 ◌(점선 빈 원). 색을 못 가려도 모양으로 갈린다(#47). */
+.fc-dot {{
+    display: inline-block; width: .62rem; height: .62rem; flex: none;
+    box-sizing: border-box; forced-color-adjust: none;
+}}
+.fc-dot.sig-green {{ background: {SIGNAL_COLORS[Signal.GREEN]}; border-radius: 50%; }}
+.fc-dot.sig-yellow {{
+    background: {SIGNAL_COLORS[Signal.YELLOW]}; width: .7rem;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}}
+.fc-dot.sig-red {{ background: {SIGNAL_COLORS[Signal.RED]}; border-radius: 1px; }}
+.fc-dot.sig-neutral {{
+    background: {SIGNAL_COLORS[Signal.NEUTRAL]}; border-radius: 2px; width: .72rem; height: .3rem;
+}}
+.fc-dot.sig-not_applicable {{
+    border: 2px solid {SIGNAL_COLORS[Signal.UNKNOWN]}; border-radius: 50%;
+    background: linear-gradient(135deg, transparent 43%, {SIGNAL_COLORS[Signal.UNKNOWN]} 43%,
+                {SIGNAL_COLORS[Signal.UNKNOWN]} 57%, transparent 57%);
+}}
+.fc-dot.sig-unknown {{ border: 2px dashed {SIGNAL_COLORS[Signal.UNKNOWN]}; border-radius: 50%; }}
 
 /* 카드의 판정 글자 — 색 띠·점과 같은 뜻을 글자로도. 글자색은 본문색이라 흑백에서도 읽힌다. */
 .fc-sig {{
