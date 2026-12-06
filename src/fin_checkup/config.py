@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from fin_checkup.fiscal import MISS_TTL_DAYS, MISS_TTL_SEASON_DAYS
+
 
 class Settings(BaseSettings):
     """환경변수 > 작업 폴더 `.env` > 사용자 설정 파일(`onboarding.user_env_file()`) 순으로 읽는다.
@@ -13,6 +15,13 @@ class Settings(BaseSettings):
     작업 폴더가 정해지지 않은 프로세스도 같은 키를 읽게. 파일 목록은 만들 때마다 다시 계산한다
     (테스트가 위치를 바꿀 수 있게).
     `Settings(_env_file=None, ...)` 처럼 직접 주면 그것을 쓴다.
+
+    여기 없는 환경변수:
+    - MCP 출처(`FIN_CHECKUP_MCP_*`)는 `mcp.settings.McpSettings` — 이 모듈은 import 때 전역 `settings`
+      를 만들며 설정 파일을 읽으므로, MCP 서버가 `DART_API_KEY` 를 정리하기 전에 읽지 않게 따로 뒀다.
+    - 설정 파일 위치(`FIN_CHECKUP_CONFIG_DIR`·`APPDATA`·`XDG_CONFIG_HOME`)는 `onboarding.user_config_dir` —
+      이 클래스가 읽을 파일을 정하는 값이라 이 클래스로 읽을 수 없다(닭과 달걀).
+    - `GITHUB_ACTIONS`·`GITHUB_SHA` 는 실행 환경 표시라 그 자리(`cli`·`site.buildinfo`)에서 읽는다.
     """
 
     model_config = SettingsConfigDict(
@@ -38,9 +47,10 @@ class Settings(BaseSettings):
     fin_checkup_db_path: Path = Path("data/fin_checkup.duckdb")
     # corp_code 매핑 갱신 주기(일)
     corp_code_ttl_days: int = 7
-    # 빈 응답(fetch_misses)을 다시 묻지 않고 믿는 기간(일). 평소 / 사업보고서 시즌(3/20~4/30, fiscal.py)
-    miss_ttl_days: int = 30
-    miss_ttl_season_days: int = 3
+    # 빈 응답(fetch_misses)을 다시 묻지 않고 믿는 기간(일). 평소 / 사업보고서 시즌(3/20~4/30, fiscal.py).
+    # 기본값은 fiscal.py 의 상수 하나 — `fiscal.miss_ttl_days()` 의 기본값과 어긋나지 않게.
+    miss_ttl_days: int = MISS_TTL_DAYS
+    miss_ttl_season_days: int = MISS_TTL_SEASON_DAYS
 
     # 위험 공시 알림 (Phase 1.5)
     telegram_bot_token: str = ""

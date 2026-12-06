@@ -203,7 +203,7 @@ fin-checkup 은 측정 도구입니다. 종목 추천이나 투자 판단은 하
 |---|---|---|
 | `FIN_CHECKUP_MCP_SOURCE` | (비움) | 비우면 공개 사이트 — DART 키가 있으면 사이트에 없는 회사·연도만 DART 에서(`site+dart`). `site` 는 키가 있어도 사이트만, `dart` 는 진단을 늘 DART 에서, `local` 은 로컬 DuckDB 캐시(DART 호출 0) |
 | `DART_API_KEY` | (사용자 설정 파일) | 개인 OpenDART 인증키. 보통은 `fin-checkup setup` 이 넣은 `~/.config/fin-checkup/.env`(Windows `%APPDATA%\fin-checkup\.env`)에서 읽으니 따로 줄 필요가 없다 |
-| `FIN_CHECKUP_DB_PATH` | `data/fin_checkup.duckdb` · `dart` 류는 `~/.cache/fin-checkup-mcp/dart.duckdb` | `local` 일 때 DB 위치(읽기 전용). `site+dart`·`dart` 일 때는 DART 에서 받은 것을 쌓는 개인 캐시 |
+| `FIN_CHECKUP_DB_PATH` | `data/fin_checkup.duckdb` · `dart` 류는 `~/.cache/fin-checkup-mcp/dart.duckdb` | `local` 일 때 DB 위치(읽기 전용) — 환경변수가 없으면 CLI 처럼 작업 폴더 `.env`·사용자 설정 파일의 값도 읽는다. `site+dart`·`dart` 일 때는 DART 에서 받은 것을 쌓는 개인 캐시(이때는 환경변수만 본다 — CLI 캐시와 섞이지 않게) |
 | `FIN_CHECKUP_MCP_BASE_URL` | 공개 사이트 | 직접 빌드한 사이트(`site build`)를 가리킬 때 |
 | `FIN_CHECKUP_MCP_CACHE_DIR` | `~/.cache/fin-checkup-mcp` | 디스크 캐시 위치. `off` 면 메모리만 |
 | `FIN_CHECKUP_MCP_TTL` | `600` | 캐시를 다시 확인하기까지 초 (사이트의 `max-age` 와 같다). 지나면 ETag 로 재검증 |
