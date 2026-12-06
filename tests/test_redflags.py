@@ -52,6 +52,46 @@ def test_impairment_is_silent_without_capital_stock():
     assert "partial_capital_impairment" not in keys(flags)
 
 
+def test_impairment_uses_equity_excluding_noncontrolling_interest():
+    """거래소는 연결 기준이면 비지배지분을 뺀 자본으로 잠식을 본다(#45).
+
+    자본총계가 0 이하여도 지배기업 소유주지분이 양수면 자본전액잠식이 아니다. 대신 잠식률은
+    그 소유주지분으로 잰다 — (500 − 50) ÷ 500 = 90%.
+    """
+    flags = {f.key: f for f in detect_red_flags(
+        [fin(2024, total_equity=-100, owners_equity=50, capital_stock=500)]
+    )}
+    assert "full_capital_impairment" not in flags
+    assert "90.0%" in flags["partial_capital_impairment"].detail
+    assert "비지배지분" in flags["partial_capital_impairment"].detail
+
+
+def test_full_impairment_when_only_owners_equity_is_negative():
+    # 비지배지분이 커서 자본총계는 양수지만 지배기업 소유주지분이 음수인 회사.
+    flags = {f.key: f for f in detect_red_flags(
+        [fin(2024, total_equity=100, owners_equity=-20, capital_stock=500)]
+    )}
+    detail = flags["full_capital_impairment"].detail
+    assert "지배기업 소유주지분" in detail
+    assert "-20" in detail
+
+
+def test_partial_impairment_measured_on_owners_equity():
+    # 자본총계 기준 40% 지만 소유주지분 기준 60% → 신호.
+    flags = detect_red_flags([fin(2024, total_equity=600, owners_equity=400, capital_stock=1000)])
+    assert "partial_capital_impairment" in keys(flags)
+
+
+def test_impairment_falls_back_to_total_equity_without_owners_line():
+    # 별도재무제표만 내는 회사에는 소유주지분 줄이 없다 — 자본총계가 곧 소유주 몫이다.
+    flag = next(
+        f for f in detect_red_flags([fin(2024, total_equity=-100, capital_stock=500)])
+        if f.key == "full_capital_impairment"
+    )
+    assert "자기자본" in flag.detail
+    assert "비지배지분" not in flag.detail
+
+
 def test_three_consecutive_operating_losses():
     history = [fin(y, operating_income=-10) for y in (2022, 2023, 2024)]
     flags = detect_red_flags(history)

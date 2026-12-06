@@ -50,6 +50,12 @@ _STREAK_HOW = (
     "중간에 조건이 깨지거나 값이 없는 해를 만나면 거기서 세기를 멈춰요."
 )
 
+#: 자본잠식 두 신호가 쓰는 자기자본. 거래소 상장규정의 연결 기준과 같다(#45).
+_EQUITY_BASIS = (
+    "자기자본은 거래소 기준처럼 비지배지분을 뺀 지배기업 소유주지분으로 봐요. 그 줄이 없는 재무제표"
+    "(종속회사가 없어 별도재무제표만 내는 회사 등)는 자본총계를 써요."
+)
+
 _ENTRIES: tuple[RedFlagExplainer, ...] = (
     RedFlagExplainer(
         key="full_capital_impairment",
@@ -63,7 +69,9 @@ _ENTRIES: tuple[RedFlagExplainer, ...] = (
             "반기말 자본전액잠식도 두 시장 모두 상장적격성 실질심사 사유가 됐어요. 실제 결정은 거래소가 여러 요건과 절차를 "
             "거쳐 내리므로, 여기서는 그 요건에 해당하는 수치가 재무제표에 보였다는 사실까지만 알려요."
         ),
-        detection_template="가장 최근 사업연도 재무상태표의 자기자본(자본총계)이 0 이하이면 표시해요.",
+        detection_template=(
+            "가장 최근 사업연도 재무상태표의 자기자본이 0 이하이면 표시해요. " + _EQUITY_BASIS
+        ),
     ),
     RedFlagExplainer(
         key="partial_capital_impairment",
@@ -79,7 +87,8 @@ _ENTRIES: tuple[RedFlagExplainer, ...] = (
         ),
         detection_template=(
             "가장 최근 사업연도의 자본잠식률 = (자본금 − 자기자본) ÷ 자본금 × 100 이 {impairment_rate_min}% 이상이면 표시해요. "
-            "자본금 계정을 찾지 못하면 추정하지 않고 판정하지 않아요. 자기자본이 0 이하면 이 신호 대신 '완전자본잠식'을 표시해요."
+            "자본금 계정을 찾지 못하면 추정하지 않고 판정하지 않아요. 자기자본이 0 이하면 이 신호 대신 '완전자본잠식'을 표시해요. "
+            + _EQUITY_BASIS
         ),
     ),
     RedFlagExplainer(

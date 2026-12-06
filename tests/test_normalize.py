@@ -594,3 +594,32 @@ def test_customer_fund_liabilities_sum_deposits_and_insurance_contracts():
     plain = raw.model_copy(update={"lines": raw.lines[-1:]})
     assert normalize_statements(plain).customer_fund_liabilities is None
     assert "customer_fund_liabilities" not in normalize_statements(raw).model_dump()
+
+
+def test_owners_equity_from_standard_tag():
+    """자본잠식 판정용 지배기업 소유주지분(#45). 자본총계와 따로 잡는다."""
+    fin = normalize_statements(
+        raw(
+            line(
+                "BS", "ifrs-full_EquityAttributableToOwnersOfParent",
+                "지배기업의 소유주에게 귀속되는 자본", 650.0,
+            ),
+            line("BS", "ifrs-full_NoncontrollingInterests", "비지배지분", -50.0),
+            line("BS", "ifrs-full_Equity", "자본총계", 600.0),
+        )
+    )
+    assert fin.owners_equity == 650.0
+    assert fin.total_equity == 600.0
+
+
+def test_owners_equity_by_name_when_untagged():
+    fin = normalize_statements(
+        raw(line("BS", "-표준계정코드 미사용-", "지배기업 소유주지분", 300.0))
+    )
+    assert fin.owners_equity == 300.0
+
+
+def test_owners_equity_missing_on_separate_statements():
+    # 별도재무제표에는 그 줄이 없다. 자본총계로 채우지 않는다 — 판정하는 쪽이 고른다.
+    fin = normalize_statements(raw(line("BS", "ifrs-full_Equity", "자본총계", 600.0)))
+    assert fin.owners_equity is None

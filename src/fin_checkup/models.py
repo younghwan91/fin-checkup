@@ -243,6 +243,9 @@ class Financials(BaseModel):
     #: trade_receivables 의 출처. 값이 없으면 None.
     trade_receivables_source: ReceivableSource | None = None
     capital_stock: float | None = None  # 자본금 — 자본잠식률 계산에 필요
+    #: 지배기업 소유주지분 — 자본총계에서 비지배지분을 뺀 몫. 거래소가 연결 기준 자본잠식을 이것으로
+    #: 본다(#45). 별도재무제표처럼 그 줄이 없으면 None — 그땐 자본총계가 곧 소유주 몫이다.
+    owners_equity: float | None = Field(default=None, exclude=True, repr=False)
     #: 고객 돈 부채 — 예수부채·보험계약부채·투자계약부채의 합. 금융회사 재무상태표인지 가르는 근거
     #: (`metrics.sector`)라 지표가 아니다. 셋 다 못 찾으면 None.
     customer_fund_liabilities: float | None = Field(default=None, exclude=True, repr=False)
@@ -277,11 +280,17 @@ class Financials(BaseModel):
         return self.operating_cash_flow - self.capex
 
     @property
+    def impairment_equity(self) -> float | None:
+        """자본잠식 판정에 쓰는 자기자본 — 지배기업 소유주지분, 그 줄이 없으면 자본총계."""
+        return self.owners_equity if self.owners_equity is not None else self.total_equity
+
+    @property
     def capital_impairment_rate(self) -> float | None:
-        """자본잠식률(%) = (자본금 − 자기자본) ÷ 자본금 × 100.
+        """자본잠식률(%) = (자본금 − 자기자본) ÷ 자본금 × 100. 자기자본은 `impairment_equity`.
 
         음수면 잠식이 아니다. 자본금을 못 찾으면 None — 추정하지 않는다.
         """
-        if self.capital_stock is None or self.capital_stock <= 0 or self.total_equity is None:
+        equity = self.impairment_equity
+        if self.capital_stock is None or self.capital_stock <= 0 or equity is None:
             return None
-        return (self.capital_stock - self.total_equity) / self.capital_stock * 100
+        return (self.capital_stock - equity) / self.capital_stock * 100

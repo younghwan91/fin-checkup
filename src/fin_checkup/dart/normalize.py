@@ -104,6 +104,27 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         account_ids=("ifrs-full_Equity", "ifrs_Equity"),
         account_names=("자본총계",),
     ),
+    # 지배기업 소유주지분 — 자본잠식 판정용(#45). 이름은 2026-12 캐시에서 여덟 곳 이상이 쓴 표기(공백은 무시).
+    FieldSpec(
+        "owners_equity", BS,
+        account_ids=(
+            "ifrs-full_EquityAttributableToOwnersOfParent",
+            "ifrs_EquityAttributableToOwnersOfParent",
+        ),
+        account_names=(
+            "지배기업의 소유주에게 귀속되는 자본",
+            "지배기업 소유주지분",
+            "지배기업의 소유주지분",
+            "지배기업의 소유지분",
+            "지배주주지분",
+            "지배기업의 소유주에게 귀속되는 지분",
+            "지배기업 소유지분",
+            "지배기업지분",
+            "지배지분",
+            "지배기업주주지분",
+            "지배회사지분",
+        ),
+    ),
     FieldSpec(
         "current_assets", BS,
         account_ids=("ifrs-full_CurrentAssets", "ifrs_CurrentAssets"),
