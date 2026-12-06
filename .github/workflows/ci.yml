@@ -1,12 +1,16 @@
 name: CI
 
-# 테스트와 린트를 푸시·PR마다 돌린다.
+# 린트·타입 검사·테스트를 푸시·PR마다 돌린다.
 #
 # 이 레포는 419개 테스트가 있지만 지금까지 CI에서는 커밋 신원만 검사했다.
 # 로컬에서 안 돌리고 밀어도 아무도 모른다 — 공개 레포에서 그건 위험하다.
 #
 # .env 없이 돌아가야 한다. 테스트는 conftest의 Settings 픽스처로 키를 주입하므로
 # 실제 DART·텔레그램 키가 필요 없다(로컬에서 .env 를 치우고 검증함).
+#
+# 잡은 서로 기다리지 않는다(needs 없음) — 린트가 빨개도 테스트 결과는 끝까지 본다.
+# `test` 잡 id 와 매트릭스 이름은 그대로 둔다: 브랜치 보호가 "test (3.11)"·"test (3.13)" 을 필수 검사로 걸 수 있다.
+# `ruff format` 검사는 넣지 않는다 — 기존 파일 39개가 포맷과 어긋나 있고 일부러 강제하지 않는다(CLAUDE.md).
 
 on:
   push:
@@ -21,8 +25,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv 는 메이저 이동 태그(v10)를 안 낸다 — 정확한 릴리스 태그로 고정한다.
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      # ruff 는 dev extra 에 있다. lock 의 버전 그대로 — .pre-commit-config.yaml 의 rev 와 맞춘다.
+      - name: 의존성 설치 (lock 고정)
+        run: uv sync --frozen --extra dev
+
+      - name: ruff check
+        run: uv run ruff check src tests scripts
+
+  # 타입 검사 — 지금은 막지 않는다(mypy 단계의 continue-on-error).
+  # 코드 전체에 타입 힌트가 달려 있지 않아 막는 잡으로 두면 처음부터 빨갛다. 래칫 계획:
+  #   1) 지금: 오류는 로그에만 남고 잡은 녹색이다. 새 PR 이 오류를 늘리는지는 이 잡 로그로 본다.
+  #      (잡 단위 continue-on-error 는 PR 화면에 빨간 X 를 남겨 `gh pr checks` 가 실패로 끝난다 — 단계 단위로 둔다.)
+  #   2) 타입 힌트 PR 이 들어와 오류가 0 이 되면 continue-on-error 를 지우고 필수 검사에 넣는다.
+  #   3) 그 뒤 pyproject [tool.mypy] 의 check_untyped_defs 등을 하나씩 켠다.
+  # mypy 는 uv.lock 에 넣지 않는다 — `uv run --with` 가 lock 을 건드리지 않고 잠깐 얹는다.
+  # mypy 버전은 여기서 고정한다(올리면 새 검사가 생겨 오류 수가 흔들린다).
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      # pydantic.mypy 플러그인과 서드파티 타입을 보려면 프로젝트 의존성이 깔려 있어야 한다.
+      - name: 의존성 설치 (lock 고정)
+        run: uv sync --all-extras --frozen
+
+      - name: mypy (아직 막지 않음)
+        continue-on-error: true
+        run: uv run --frozen --all-extras --with mypy==1.18.2 mypy src/fin_checkup
+
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +82,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # setup-uv 는 메이저 이동 태그(v10)를 안 낸다 — 정확한 릴리스 태그로 고정한다.
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -51,15 +101,13 @@ jobs:
             sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
           fi
 
-      - name: ruff check
-        run: uv run ruff check src tests scripts
-
       - name: pytest
         run: uv run pytest -q
 
   # 태그를 밀기 전에 번들이 실제로 만들어지고 뜨는지 본다 — release.yml 과 같은 명령(올리기·레지스트리는 빼고).
   mcpb:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       MCPB_VERSION: "2.1.2"
     steps:
