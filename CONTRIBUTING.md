@@ -56,8 +56,10 @@ DART 이용약관 제19조 위반입니다.
 - `slug` 는 영문 소문자·하이픈(사이트 앵커). 관련 지표·위험 신호·공시 유형·함께 볼 용어를 key 로 이으면
   `tests/test_explain_glossary.py` 가 그 대상이 실제로 있는지 봅니다.
 - 정의는 한두 문장. 회계 기준의 세부 예외까지 담기보다 틀리지 않게 덜 말합니다.
-- 지금 60개로 꽉 차 있고 테스트가 60개 상한을 겁니다(`test_size_is_within_40_to_60`). 새 용어는 이슈에서 어떤 용어와
-  바꿀지(또는 상한을 올릴지) 먼저 정합니다.
+- 상한은 80개입니다(`test_size_is_within_40_to_80`, #48 에서 60 → 80). 더 늘리기 전에 화면에 안 나오는 용어부터 뺍니다.
+- 해설 문장(`explain/metrics.py`·`redflags.py`·`disclosures.py`)에 영문 약자나 제도 용어 모양의 말(…종목·…심사·…비율 등)을
+  새로 쓰면 `test_terms_in_explanations_are_in_the_glossary` 가 용어집에 있는지 봅니다. 문장 안에서 바로 풀었다면
+  용어집 대신 그 테스트의 `REVIEWED_NOT_IN_GLOSSARY` 에 이유와 함께 적습니다.
 
 ### 업종 설명 고치기
 

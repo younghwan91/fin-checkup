@@ -165,8 +165,10 @@ GLOSSARY_SECTIONS: dict[str, str] = {
     "assets": "재무상태",
     "operating-cash-flow": "현금흐름",
     "capital-impairment": "위험한 상태",
+    "kospi-market": "시장·상장",
     "audit-report": "감사",
     "rights-offering": "주식·자금 조달",
+    "bis-ratio": "금융업 지표",
     "ksic": "비교·통계",
 }
 
