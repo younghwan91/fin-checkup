@@ -261,3 +261,21 @@ def test_kospi_has_no_operating_loss_year_rule():
 def test_kosdaq_partial_impairment_mentions_half_year_watch_rule():
     ref = _flags(PARTIAL, Market.KOSDAQ)["partial_capital_impairment"].reference
     assert "관리종목" in ref and "제52조제1항제2호아목" in ref
+
+
+def test_loss_streak_stops_at_a_missing_year():
+    """2022년이 없으면 2021·2023·2024년 적자를 "3년 연속" 이라 하지 않는다 — 없는 해를 적자로 단정한다."""
+    history = [fin(y, operating_income=-10) for y in (2021, 2023, 2024)]
+    assert "consecutive_operating_loss" not in keys(detect_red_flags(history))
+
+
+def test_loss_streak_counts_only_the_unbroken_tail_after_a_gap():
+    history = [fin(y, operating_income=-10) for y in (2019, 2021, 2022, 2023, 2024)]
+    flag = next(f for f in detect_red_flags(history) if f.key == "consecutive_operating_loss")
+    assert flag.label.startswith("4년 연속")
+    assert "2021~2024년" in flag.detail
+
+
+def test_zombie_streak_stops_at_a_missing_year():
+    history = [fin(y, operating_income=5, interest_expense=100) for y in (2021, 2023, 2024)]
+    assert "zombie_streak" not in keys(detect_red_flags(history))

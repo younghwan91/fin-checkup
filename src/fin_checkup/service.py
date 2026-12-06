@@ -11,6 +11,8 @@ import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+import httpx
+
 from fin_checkup.clock import kst_today
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
@@ -59,9 +61,14 @@ class CallBudgetExhausted(RuntimeError):
 
 
 class CheckupService:
-    def __init__(self, cache: Cache, settings: Settings | None = None) -> None:
+    def __init__(
+        self, cache: Cache, settings: Settings | None = None, http: httpx.AsyncClient | None = None
+    ) -> None:
         self.cache = cache
         self.settings = settings or default_settings
+        #: 주면 DART 요청이 이 연결 풀을 같이 쓴다(닫는 것은 준 쪽). 없으면 조회마다 새 연결을 연다.
+        #: 회사·연도마다 TCP·TLS 를 새로 맺지 않으려고 증분 수집(`collect`)이 넘긴다.
+        self.http = http
         #: 이 서비스가 보낸 DART 요청 수 (재시도 포함). 증분 수집이 예산을 센다.
         self.calls_made = 0
         #: 정하면 이 수를 넘는 요청은 보내기 전에 `CallBudgetExhausted` 로 멈춘다.
@@ -70,7 +77,7 @@ class CheckupService:
     def _client(self) -> DartClient | None:
         if not self.settings.has_api_key:
             return None
-        return DartClient(settings=self.settings, on_call=self._record_call)
+        return DartClient(settings=self.settings, client=self.http, on_call=self._record_call)
 
     def _record_call(self, endpoint: str) -> None:
         """DART 호출을 세고 캐시에 기록한다. 기록이 실패해도 조회를 막지는 않는다.

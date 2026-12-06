@@ -135,6 +135,9 @@ async def collect(
     summary = CollectSummary(years=years, budget=allowed, miss_ttl_days=ttl.days)
     deadline = None if not max_seconds else clock() + max_seconds
     errors_in_row = 0
+    # 회사·연도마다 새 연결(TCP·TLS)을 맺지 않도록 이번 수집 내내 연결 풀 하나를 같이 쓴다. 닫는 건 finally.
+    http = httpx.AsyncClient(timeout=settings.dart_timeout)
+    service.http = http
 
     def fits(calls: int) -> bool:
         return service.calls_made + calls <= allowed
@@ -269,6 +272,7 @@ async def collect(
     except CallBudgetExhausted:
         summary.stopped = STOP_BUDGET
     finally:
+        await http.aclose()
         summary.calls = service.calls_made
         done = summary.fetched + summary.empty + summary.skipped + summary.failed
         summary.remaining = max(0, summary.missing - done)

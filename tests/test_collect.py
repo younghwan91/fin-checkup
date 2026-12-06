@@ -336,3 +336,25 @@ def test_cli_exits_nonzero_when_errors_stop_collection(cli_db, capsys):
     )
     assert main(["collect", "--budget", "50", "--years", "2025"]) == 1
     assert "test-key-0123456789" not in capsys.readouterr().out
+
+
+@respx.mock
+async def test_one_connection_pool_serves_the_whole_run(cache, test_settings: Settings, monkeypatch):
+    """회사·연도마다 새 연결(TCP·TLS)을 맺으면 하루 12,000건 수집에서 핸드셰이크에만 수십 분이 간다."""
+    seed(cache, listed=3)
+    respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+    made: list[int] = []
+    real_client = httpx.AsyncClient
+
+    class CountingClient(real_client):
+        def __init__(self, *args, **kwargs):
+            made.append(1)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", CountingClient)
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025, 2024], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.fetched == 6
+    assert len(made) == 1

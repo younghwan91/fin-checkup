@@ -413,3 +413,50 @@ async def test_worker_queries_all_watch_types(cache, worker_settings):
 
 def test_critical_kinds_outrank_medium():
     assert RiskKind.DISTRESS.severity.rank > RiskKind.INSIDER_TRADING.severity.rank
+
+
+@respx.mock
+async def test_worker_searches_each_listed_market_separately(cache, worker_settings):
+    """시장 전체를 한 번에 긁으면 감사보고서 시즌에 비상장사 공시가 페이지 상한을 채워
+    상장사 공시가 잘린다. 상장 시장(유가·코스닥·코넥스)마다 따로 조회한다."""
+    from fin_checkup.alerts.worker import WATCH_CORP_CLS, WATCH_TYPES
+
+    cache.add_watch("chat1", SAMSUNG)
+    route = respx.get(f"{BASE}/list.json").mock(return_value=_list_response([]))
+    await AlertWorker(cache, ConsoleNotifier(), settings=worker_settings).poll()
+    pairs = {
+        (call.request.url.params["pblntf_ty"], call.request.url.params.get("corp_cls"))
+        for call in route.calls
+    }
+    assert pairs == {(t.value, cls) for t in WATCH_TYPES for cls in WATCH_CORP_CLS}
+
+
+@respx.mock
+async def test_worker_reports_searches_cut_off_by_the_page_cap(cache, worker_settings, monkeypatch):
+    """결과는 최신순이라 상한에서 잘리는 쪽은 오래된 공시다. 그 구간은 조회 완료로 기록되므로
+    잘렸다는 사실을 보고서에 남겨야 한다 — 조용히 넘기면 그 공시는 영영 안 나간다."""
+    from fin_checkup.alerts import worker as worker_module
+
+    monkeypatch.setattr(worker_module, "WATCH_MAX_PAGES", 2)
+    cache.add_watch("chat1", SAMSUNG)
+    respx.get(f"{BASE}/list.json").mock(
+        return_value=httpx.Response(
+            200, json={"status": "000", "total_page": 3, "page_no": 1, "list": []}
+        )
+    )
+    report = await AlertWorker(cache, ConsoleNotifier(), settings=worker_settings).poll()
+    expected = {
+        f"{t.value}/{cls}" for t in worker_module.WATCH_TYPES for cls in worker_module.WATCH_CORP_CLS
+    }
+    assert set(report.truncated) == expected
+
+
+@respx.mock
+async def test_worker_reports_nothing_truncated_when_all_pages_were_read(cache, worker_settings):
+    cache.add_watch("chat1", SAMSUNG)
+    respx.get(f"{BASE}/list.json").mock(
+        return_value=_list_response([_item("주요사항보고서(유상증자결정)", "R1")])
+    )
+    report = await AlertWorker(cache, ConsoleNotifier(), settings=worker_settings).poll()
+    assert report.truncated == []
+    assert report.sent == 1, "시장별로 같은 공시가 여러 번 와도 접수번호로 한 번만 보낸다"

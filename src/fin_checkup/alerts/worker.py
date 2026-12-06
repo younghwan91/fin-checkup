@@ -39,6 +39,13 @@ WATCH_TYPES: tuple[PblntfTy, ...] = (
     PblntfTy.EXCHANGE,  # I 거래소공시 — 관리종목·상장폐지
 )
 
+#: 유가(Y)·코스닥(K)·코넥스(N). 알림은 상장사만 본다 — 관심종목은 종목코드로 등록하고(`service.search`),
+#: 사이트의 공시 수집(`disclosures.py`)도 같은 범위다. corp_cls 없이 시장 전체를 긁으면 감사보고서 시즌에
+#: 비상장 외부감사 대상의 감사보고서가 하루 수천 건이라 페이지 상한에서 상장사 공시가 잘린다.
+WATCH_CORP_CLS: tuple[str, ...] = ("Y", "K", "N")
+#: 유형·시장 하나당 따라갈 최대 페이지(페이지당 100건). 장애 뒤 최대 30일을 몰아 조회해도 닿도록 넉넉히 둔다.
+WATCH_MAX_PAGES = 30
+
 
 def _collapse_same_event(
     risks: list[RiskDisclosure],
@@ -77,6 +84,8 @@ class PollReport:
     skipped_duplicate: int = 0
     failed: int = 0
     by_chat: dict[str, int] = field(default_factory=dict)
+    #: 페이지 상한에 걸려 오래된 공시가 빠졌을 수 있는 "유형/시장" (예: "F/Y"). 비어 있어야 정상이다.
+    truncated: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return (
@@ -132,9 +141,20 @@ class AlertWorker:
         risks: list[RiskDisclosure] = []
         async with DartClient(settings=self.settings) as client:
             for pblntf_ty in WATCH_TYPES:
-                found = await client.search_disclosures(
-                    bgn_de=bgn_de, end_de=end_de, pblntf_ty=pblntf_ty
-                )
+                found = []
+                for corp_cls in WATCH_CORP_CLS:
+                    found += await client.search_disclosures(
+                        bgn_de=bgn_de, end_de=end_de, pblntf_ty=pblntf_ty, corp_cls=corp_cls,
+                        max_pages=WATCH_MAX_PAGES,
+                    )
+                    if client.last_search_truncated:
+                        # 결과가 최신순이라 잘린 쪽은 오래된 공시다. 이 구간은 조회 완료로 기록되므로
+                        # 조용히 넘기면 그 공시는 영영 안 나간다 — 보고서와 오류 로그에 남긴다.
+                        report.truncated.append(f"{pblntf_ty.value}/{corp_cls}")
+                        logger.error(
+                            "[worker] 공시검색 %s/%s 가 %d페이지 상한에 걸려 오래된 공시가 빠졌다 (%s~%s)",
+                            pblntf_ty.value, corp_cls, WATCH_MAX_PAGES, bgn_de, end_de,
+                        )
                 report.scanned += len(found)
                 if only_corp_codes is not None:
                     found = [d for d in found if d.corp_code in only_corp_codes]
