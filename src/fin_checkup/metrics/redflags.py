@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from fin_checkup.format import format_money
 from fin_checkup.metrics.sector import Sector
-from fin_checkup.models import Financials
+from fin_checkup.models import Financials, Market
 
 #: 판정 경계. 해설(explain.redflags)이 이 값을 그대로 문장에 옮긴다 — 여기만 고치면 된다.
 #: 자본잠식률이 이 % 이상이면 부분 자본잠식 신호.
@@ -25,20 +25,77 @@ ZOMBIE_COVERAGE_MAX = 1
 ZOMBIE_STREAK_MIN = 3
 
 
+#: 관련 규정 안내 — 신호 키 → 상장 시장 → 문장. 그 회사가 상장된 시장의 규정만 적는다(#45).
+#: 유가증권·코스닥이 아닌 회사(코넥스는 규정이 따로 있고, `cli us` 의 미국 기업은 한국거래소와 무관)에는
+#: 안내를 붙이지 않는다 — 신호(사실)는 그대로 둔다.
+#:
+#: 2026-12-06 원문과 대조했다. 조문 번호는 호까지 확인한 것만 호까지 적는다. 출처(kind.krx.co.kr):
+#: - 코스닥 「상장규정 일부개정규정」 제2440호(2026-05-13; 반기 자본전액잠식 조항은 2026-06-01 시행 뒤
+#:   처음 오는 반기말부터) /external/dst/notice/11762/
+#: - 「2025 코스닥시장 공시·상장관리 해설서」 /external/dst/notice/11498/
+#: - 「코스닥상장법인 정기결산 관련 투자유의사항」(2026-02) /external/notice/dst/20260202/kosdaq_2.pdf
+#: - 「유가증권시장 상장규정 일부개정규정안」(2025, 제48조제1항제3호 원문) /external/dst/notice/11337/
+#: - 「유가증권시장 상장법인 정기결산 관련 투자유의사항」(2026-02) /external/notice/dst/20260202/kospi_1.pdf
+#: - 유가증권 2026-05-13 개정(제48조제2항제1호의2 반기 자본전액잠식 실질심사)은 자본시장연구원 2026-06
+#:   요약으로 확인했다.
+#: 규정이 바뀌면 이 표와 explain.redflags 의 why_matters 를 함께 고친다.
+REFERENCES: dict[str, dict[Market, str]] = {
+    "full_capital_impairment": {
+        Market.KOSPI: (
+            "유가증권시장 상장규정상 사업연도말 자본금 전액잠식은 상장폐지 사유다(제48조제1항제3호). "
+            "2026년 5월 개정으로 반기말 자본금 전액잠식도 상장적격성 실질심사 사유가 됐다"
+            "(제48조제2항제1호의2)."
+        ),
+        Market.KOSDAQ: (
+            "코스닥시장 상장규정상 사업연도말 자본전액잠식은 상장폐지 사유다(제54조제1항제6호). "
+            "2026년 6월 시행된 개정으로 반기말 자본전액잠식도 상장적격성 실질심사 사유가 됐다"
+            "(제56조제1항제17호의2)."
+        ),
+    },
+    "partial_capital_impairment": {
+        Market.KOSPI: (
+            "유가증권시장 상장규정상 사업연도말 자본잠식률 50% 이상은 관리종목 지정 사유이고(제47조제1항), "
+            "다음 사업연도말에도 50% 이상이면 상장적격성 실질심사 사유다(제48조제2항)."
+        ),
+        Market.KOSDAQ: (
+            "코스닥시장 상장규정상 사업연도말 자본잠식률 50% 이상은 관리종목 지정 사유이고(제53조제1항), "
+            "2년 연속이면 상장적격성 실질심사 사유다(제56조제1항제17호). "
+            "반기말 50% 이상은 투자주의환기종목 지정 사유다(제52조제1항제2호아목)."
+        ),
+    },
+    "consecutive_operating_loss": {
+        Market.KOSPI: "유가증권시장 상장규정에는 영업손실이 이어진 햇수에 따른 지정 요건이 없다.",
+        Market.KOSDAQ: (
+            "코스닥시장 상장규정상 최근 5사업연도 연속 영업손실은 투자주의환기종목 지정 사유다"
+            "(제52조제1항제2호사목, 별도재무제표 기준·지주회사는 연결, 기술성장기업 예외)."
+        ),
+    },
+}
+
+
+def reference_for(key: str, market: Market | None) -> str:
+    """그 시장의 관련 규정 안내. 유가증권·코스닥이 아니거나 시장을 모르면 빈 문자열."""
+    return REFERENCES.get(key, {}).get(market, "") if market is not None else ""
+
+
 @dataclass(frozen=True)
 class RedFlag:
     key: str
     label: str
     #: 관측된 사실. 해석이나 권유를 담지 않는다.
     detail: str
-    #: 관련 규정 안내 (교육 목적).
+    #: 관련 규정 안내 (교육 목적). 상장 시장의 규정만 — 유가증권·코스닥이 아니면 빈 문자열(REFERENCES).
     reference: str = ""
 
 
 def detect_red_flags(
-    history: list[Financials], sector: Sector = Sector.GENERAL
+    history: list[Financials],
+    sector: Sector = Sector.GENERAL,
+    market: Market | None = None,
 ) -> list[RedFlag]:
     """연도 오름차순 재무 이력에서 위험 신호를 찾는다.
+
+    `market` 은 상장 시장 — 관련 규정 안내를 고르는 데만 쓴다. 모르면(미국 기업 등) 안내 없이 신호만.
 
     금융업에는 이자보상배율 기반 판정을 적용하지 않는다 — 이자비용이 차입 원가가
     아니라 영업의 원가여서 1 미만이 정상이다.
@@ -63,7 +120,7 @@ def detect_red_flags(
                 "full_capital_impairment",
                 "완전자본잠식",
                 f"{latest.bsns_year}년 자기자본이 {money(latest.total_equity)}으로 0 이하다.",
-                "완전자본잠식은 상장폐지 사유에 해당한다.",
+                reference_for("full_capital_impairment", market),
             )
         )
     elif (rate := latest.capital_impairment_rate) is not None and rate >= IMPAIRMENT_RATE_MIN:
@@ -72,7 +129,7 @@ def detect_red_flags(
                 "partial_capital_impairment",
                 f"자본잠식률 {IMPAIRMENT_RATE_MIN}% 이상",
                 f"{latest.bsns_year}년 자본잠식률이 {rate:.1f}%다.",
-                "자본잠식률 50% 이상은 관리종목 지정 요건 중 하나다.",
+                reference_for("partial_capital_impairment", market),
             )
         )
 
@@ -84,10 +141,7 @@ def detect_red_flags(
                 "consecutive_operating_loss",
                 f"{streak}년 연속 영업손실",
                 f"{ordered[-streak].bsns_year}~{latest.bsns_year}년 영업이익이 연속 음수다.",
-                # KRX 「코스닥상장법인 정기결산 관련 투자유의사항」(2025-02) 기준. 예전의 4년 연속
-                # → 관리종목 요건은 2022년 말 코스닥시장 상장규정 개정으로 삭제됐다.
-                "코스닥 시장에서는 5년 연속 영업손실이 투자주의환기종목 지정 사유다 "
-                "(예전의 '4년 연속 → 관리종목' 요건은 2022년 말 규정 개정으로 없어졌다).",
+                reference_for("consecutive_operating_loss", market),
             )
         )
 

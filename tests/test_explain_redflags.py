@@ -88,3 +88,18 @@ def test_no_banned_phrase():
     texts = list(banned.iter_strings(red_flag_explainers()))
     texts += [e.title for e in red_flag_explainers()] + [e.detection for e in red_flag_explainers()]
     assert [(t, p) for t in texts for p in banned.find(t)] == []
+
+
+def test_why_matters_follows_current_listing_rules():
+    """규정 안내(metrics.redflags.REFERENCES)와 해설이 같은 사실을 말한다 (#45, 2026-12-06 원문 대조).
+
+    2026년 5월 개정으로 반기말 자본전액잠식이 두 시장 모두 상장적격성 실질심사 사유가 됐고, 자본잠식률
+    50% 는 두 시장 모두 관리종목 지정 사유, 반기 기준 투자주의환기종목은 코스닥만, 5년 연속 영업손실
+    요건도 코스닥만이다.
+    """
+    full = get_red_flag_explainer("full_capital_impairment").why_matters
+    assert "유가증권" in full and "코스닥" in full and "반기말" in full and "실질심사" in full
+    partial = get_red_flag_explainer("partial_capital_impairment").why_matters
+    assert "관리종목" in partial and "코스닥" in partial and "투자주의환기종목" in partial
+    loss = get_red_flag_explainer("consecutive_operating_loss").why_matters
+    assert "5사업연도" in loss and "투자주의환기종목" in loss and "유가증권시장에는" in loss

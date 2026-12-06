@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
+
 from fin_checkup.metrics.redflags import detect_red_flags
-from fin_checkup.models import Financials, FsDiv, ReportCode
+from fin_checkup.models import Financials, FsDiv, Market, ReportCode
 
 
 def fin(year: int, **kwargs) -> Financials:
@@ -153,11 +155,69 @@ def test_zombie_streak_fires_on_cash_flow_interest_paid():
 def test_loss_streak_reference_matches_current_kosdaq_rule():
     """코스닥 '4년 연속 영업손실 → 관리종목' 요건은 2022년 말 상장규정 개정으로 없어졌다.
 
-    지금은 5년 연속 영업손실이 투자주의환기종목 지정 사유다 (KRX 「코스닥상장법인 정기결산 관련
-    투자유의사항」 2025-02). 없어진 규정을 사실처럼 적으면 신호 하나가 거짓 규제 결과를 말한다.
+    지금은 최근 5사업연도 연속 영업손실이 투자주의환기종목 지정 사유다 — 코스닥시장 상장규정
+    제52조제1항제2호사목(「2025 코스닥시장 공시·상장관리 해설서」). 없어진 규정을 사실처럼 적으면
+    신호 하나가 거짓 규제 결과를 말한다.
     """
     history = [fin(y, operating_income=-10) for y in range(2020, 2025)]
-    flag = next(f for f in detect_red_flags(history) if f.key == "consecutive_operating_loss")
-    assert "관리종목 지정 요건이다" not in flag.reference
-    assert "없어졌다" in flag.reference
-    assert "5년 연속 영업손실" in flag.reference and "투자주의환기종목" in flag.reference
+    flag = next(
+        f for f in detect_red_flags(history, market=Market.KOSDAQ)
+        if f.key == "consecutive_operating_loss"
+    )
+    assert "관리종목" not in flag.reference
+    assert "5사업연도 연속 영업손실" in flag.reference and "투자주의환기종목" in flag.reference
+    assert "제52조제1항제2호사목" in flag.reference
+
+
+# ── 관련 규정 안내는 그 회사가 상장된 시장의 규정만 (#45) ─────────────────
+
+#: 세 신호가 다 뜨는 이력 — 완전자본잠식은 부분 잠식과 함께 뜨지 않아 따로 만든다.
+LOSSES = [fin(y, operating_income=-10) for y in range(2020, 2024)]
+FULL = [*LOSSES, fin(2024, operating_income=-10, total_equity=-100, capital_stock=500)]
+PARTIAL = [*LOSSES, fin(2024, operating_income=-10, total_equity=400, capital_stock=1000)]
+RULEBOOK = {Market.KOSPI: "유가증권시장 상장규정", Market.KOSDAQ: "코스닥시장 상장규정"}
+
+
+def _flags(history, market):
+    return {f.key: f for f in detect_red_flags(history, market=market)}
+
+
+def test_reference_cites_the_listing_market_rule_and_article():
+    for market, rulebook in RULEBOOK.items():
+        flags = {**_flags(FULL, market), **_flags(PARTIAL, market)}
+        assert set(flags) == {
+            "full_capital_impairment", "partial_capital_impairment", "consecutive_operating_loss",
+        }
+        for flag in flags.values():
+            assert flag.reference.startswith(rulebook), (market, flag.key, flag.reference)
+            other = next(r for m, r in RULEBOOK.items() if m is not market)
+            assert other not in flag.reference, (market, flag.key)
+            if flag.key != "consecutive_operating_loss" or market is Market.KOSDAQ:
+                assert re.search(r"제\d+조", flag.reference), (market, flag.key)
+
+
+def test_no_krx_reference_outside_kospi_and_kosdaq():
+    # 미국 기업(cli us)·코넥스(규정이 따로 있다)·상장 시장을 모르는 회사에 한국거래소 유가증권·코스닥
+    # 규정 문장을 붙이면 그 자체로 오정보다. 신호(사실)는 그대로 두고 안내만 뺀다.
+    for market in (None, Market.KONEX, Market.OTHER):
+        flags = {**_flags(FULL, market), **_flags(PARTIAL, market)}
+        assert len(flags) == 3
+        assert all(f.reference == "" for f in flags.values()), market
+
+
+def test_full_impairment_reference_includes_2026_half_year_rule():
+    # 2026-05-13 개정(코스닥 제2440호, 유가증권 같은 날): 반기말 자본전액잠식도 상장적격성 실질심사 사유.
+    for market in RULEBOOK:
+        ref = _flags(FULL, market)["full_capital_impairment"].reference
+        assert "상장폐지 사유" in ref and "반기말" in ref and "실질심사" in ref
+
+
+def test_kospi_has_no_operating_loss_year_rule():
+    ref = _flags(FULL, Market.KOSPI)["consecutive_operating_loss"].reference
+    assert "투자주의환기종목" not in ref and "관리종목" not in ref
+    assert "요건이 없다" in ref
+
+
+def test_kosdaq_partial_impairment_mentions_half_year_watch_rule():
+    ref = _flags(PARTIAL, Market.KOSDAQ)["partial_capital_impairment"].reference
+    assert "관리종목" in ref and "제52조제1항제2호아목" in ref
