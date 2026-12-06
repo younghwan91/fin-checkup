@@ -118,6 +118,9 @@ async def cmd_collect(args: argparse.Namespace) -> int:
 
 
 async def cmd_checkup(args: argparse.Namespace) -> int:
+    if not settings.has_api_key:
+        return await _checkup_from_site(args)
+    year = args.year if args.year is not None else default_fiscal_year()
     with Cache(settings.fin_checkup_db_path) as cache:
         service = CheckupService(cache)
         await service.ensure_corp_codes()
@@ -128,9 +131,9 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
             return 1
         corp = matches[0]
 
-        data = await service.run(corp, end_year=args.year, years=args.years)
+        data = await service.run(corp, end_year=year, years=args.years)
         if data is None:
-            print(f"{corp.corp_name}의 {args.year}년 재무제표를 찾지 못했습니다.")
+            print(f"{corp.corp_name}의 {year}년 재무제표를 찾지 못했습니다.")
             return 1
 
         latest = data.history[-1]
@@ -142,6 +145,87 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
             data.red_flags,
             data.result.currency,
         )
+    return 0
+
+
+#: 키 없이 공개 사이트로 볼 때 덧붙이는 안내. 다른 연도·사이트에 없는 회사는 개인 키로 DART 에서 받는다.
+KEYLESS_HINT = (
+    "DART 인증키를 넣으면(`fin-checkup setup`, 무료 발급) 다른 사업연도와 사이트에 없는 회사도 "
+    "DART 에서 직접 받습니다."
+)
+
+
+async def _checkup_from_site(args: argparse.Namespace) -> int:
+    """DART 인증키가 없으면 공개 사이트가 매일 빌드한 JSON 으로 진단한다.
+
+    MCP 서버와 같은 길(`mcp.core.diagnose_company`)이라 회사 찾기·판정이 사이트와 같다. 값을 다시
+    계산하지 않고 사이트의 신호를 그대로 옮기며, 출처와 기준일을 화면에 적는다.
+    """
+    from fin_checkup.mcp import core
+    from fin_checkup.mcp.client import DEFAULT_BASE_URL, SiteSource, SourceError, default_cache_dir
+    from fin_checkup.metrics.engine import CheckupResult
+    from fin_checkup.metrics.redflags import RedFlag
+
+    base_url = os.environ.get("FIN_CHECKUP_MCP_BASE_URL") or DEFAULT_BASE_URL
+    source = SiteSource(base_url, cache_dir=default_cache_dir())
+    try:
+        out = await core.diagnose_company(source, args.query, args.year)
+        doc = (await source.company(out["company"]["stock_code"])).data if out["status"] == "ok" else None
+    except SourceError as exc:
+        print(f"DART 인증키가 없어 공개 사이트({base_url})에서 읽으려 했지만 실패했습니다: {exc}")
+        print(KEYLESS_HINT)
+        return 1
+    finally:
+        await source.aclose()
+
+    status = out["status"]
+    if doc is None:
+        company = out.get("company") or {}
+        name = company.get("name")
+        if status == "ambiguous":
+            print(f"'{args.query}'에 맞는 회사가 여럿입니다. 정확한 이름이나 종목코드로 다시 불러 주세요.")
+            for c in out["candidates"]:
+                print(f"  {c['stock_code']}  {c['name']}")
+        elif status == "year_unavailable":
+            print(
+                f"공개 사이트는 {name}의 {out['available_fiscal_year']} 사업연도 하나만 싣습니다. "
+                f"{args.year}년 값은 지어내지 않습니다."
+            )
+            print(KEYLESS_HINT)
+        elif status == "no_data":
+            print(f"{name}({company.get('stock_code')})의 진단 데이터가 공개 사이트에 없습니다.")
+            print(KEYLESS_HINT)
+        else:
+            print(f"'{args.query}'에 맞는 상장사를 공개 사이트에서 찾지 못했습니다.")
+            print(KEYLESS_HINT)
+        return 1
+
+    metrics = [core._metric_from_json(m) for m in doc.get("metrics") or []]
+    currency = doc.get("currency") or "KRW"
+    result = CheckupResult(
+        corp_code=str(out["company"]["stock_code"]), bsns_year=doc["fiscal_year"],
+        metrics=metrics, currency=currency,
+    )
+    flags = [
+        RedFlag(f.get("key", ""), f.get("label", ""), f.get("detail", ""), f.get("reference") or "")
+        for f in doc.get("red_flags") or []
+    ]
+    report = doc.get("report") or {}
+    basis = "연결" if report.get("fs_div") == "CFS" else "개별"
+    freshness = out["data_freshness"]
+    source_line = (
+        f"출처: 공개 사이트 {out['company']['page_url']} (기준일 {doc.get('built_on')}) — "
+        "DART 인증키가 없어 매일 빌드한 공개 데이터를 읽었습니다."
+    )
+    if freshness.get("stale"):
+        source_line += " " + freshness["note"]
+    _print_checkup(
+        f"{out['company']['name']} ({out['company']['stock_code']}) — {doc['fiscal_year']}년",
+        f"{report.get('label', '')} · {basis}재무제표 기준\n{source_line}",
+        result,
+        flags,
+        currency,
+    )
     return 0
 
 
@@ -758,7 +842,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_check = sub.add_parser("checkup", help="종목코드 또는 회사명으로 건강검진")
     p_check.add_argument("query", help="종목코드(6자리) 또는 회사명")
-    p_check.add_argument("--year", type=int, default=default_fiscal_year(), help="기준 사업연도")
+    p_check.add_argument(
+        "--year", type=int, default=None,
+        help="기준 사업연도 (기본: 직전 사업연도. DART 인증키가 없으면 공개 사이트의 사업연도)",
+    )
     p_check.add_argument("--years", type=int, default=5, help="추이를 볼 연수")
     p_check.set_defaults(func=cmd_checkup)
 

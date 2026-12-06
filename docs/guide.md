@@ -40,9 +40,9 @@
 
 ```bash
 uv sync --all-extras
-uv run python -m fin_checkup.cli setup          # DART 키 넣기 — 화면·로그에 남기지 않음 (사이트·에이전트는 키 불필요)
-uv run python -m fin_checkup.cli sync           # 종목 목록 (최초 1회)
-uv run python -m fin_checkup.cli checkup 005930 # 국내 건강검진
+uv run python -m fin_checkup.cli checkup 005930 # 국내 건강검진 — 키가 없으면 공개 사이트 데이터(최근 사업연도)로
+uv run python -m fin_checkup.cli setup          # DART 키 넣기 — 화면·로그에 남기지 않음. 다른 연도·사이트에 없는 회사용
+uv run python -m fin_checkup.cli sync           # 종목 목록 (키를 넣은 뒤 최초 1회)
 uv run python -m fin_checkup.cli us AAPL        # 미국 (SEC_USER_AGENT 필요)
 uv run python -m fin_checkup.cli --help         # watch · poll · serve · site build …
 ```
