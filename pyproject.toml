@@ -84,7 +84,9 @@ ignore = ["UP042"]
 [tool.mypy]
 # CI 의 typecheck 잡이 쓴다(지금은 막지 않음 — 래칫 계획은 .github/workflows/ci.yml).
 # mypy 는 lock 에 없다: `uv run --with mypy==<버전> mypy` 로 잠깐 얹어 돌린다.
-python_version = "3.11"
+# 3.11 로 두면 numpy 스텁의 `type` 문(3.12+)을 못 읽어 우리 코드를 보기 전에 멈춘다. 3.11 호환은
+# ruff(target-version = "py311")와 test (3.11) 잡이 지킨다.
+python_version = "3.13"
 mypy_path = "src"
 files = ["src/fin_checkup"]
 # 타입 스텁이 없는 서드파티(duckdb 일부·plotly·streamlit 등)는 Any 로 본다.
