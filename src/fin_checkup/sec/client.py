@@ -15,7 +15,7 @@ import httpx
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
 from fin_checkup.models import Financials
-from fin_checkup.sec.normalize import normalize_company_facts
+from fin_checkup.sec.normalize import latest_fiscal_year, normalize_company_facts
 
 logger = logging.getLogger(__name__)
 
@@ -135,11 +135,16 @@ class SecClient:
         return normalize_company_facts(facts, fiscal_year, cik=cik)
 
     async def fetch_history(
-        self, cik: str, end_year: int, years: int = 5
+        self, cik: str, end_year: int | None, years: int = 5
     ) -> list[Financials]:
-        """연도 오름차순. companyfacts를 한 번만 받아 여러 해를 뽑는다."""
+        """연도 오름차순. companyfacts를 한 번만 받아 여러 해를 뽑는다.
+
+        `end_year` 가 None 이면 그 회사의 가장 최근 10-K 회계연도까지(`latest_fiscal_year`).
+        """
         facts = await self.fetch_company_facts(cik)
         if facts is None:
+            return []
+        if end_year is None and (end_year := latest_fiscal_year(facts)) is None:
             return []
         collected: list[Financials] = []
         for year in range(end_year - years + 1, end_year + 1):

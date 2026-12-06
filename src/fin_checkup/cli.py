@@ -202,7 +202,8 @@ async def cmd_us(args: argparse.Namespace) -> int:
             sic = await client.fetch_sic(cik) if history else None
 
     if not history:
-        print(f"{title}의 {args.year}년 10-K를 찾지 못했습니다.")
+        which = f"{args.year}년 " if args.year is not None else ""
+        print(f"{title}의 {which}10-K를 찾지 못했습니다.")
         return 1
 
     latest = history[-1]
@@ -763,7 +764,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_us = sub.add_parser("us", help="미국 상장기업 건강검진 (SEC EDGAR)")
     p_us.add_argument("ticker", help="티커 (예: AAPL)")
-    p_us.add_argument("--year", type=int, default=default_fiscal_year(), help="기준 회계연도")
+    p_us.add_argument(
+        "--year", type=int, default=None,
+        help="기준 회계연도 (기본: 그 회사의 가장 최근 10-K — 결산월이 회사마다 달라서)",
+    )
     p_us.add_argument("--years", type=int, default=5, help="추이를 볼 연수")
     p_us.set_defaults(func=cmd_us)
 

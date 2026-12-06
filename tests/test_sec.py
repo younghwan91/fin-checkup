@@ -423,6 +423,52 @@ async def test_fetch_history_makes_one_request_for_many_years(client: SecClient)
     await client.aclose()
 
 
+# ── 기본 회계연도: 가장 최근 10-K (#46) ─────────────────────────────────────
+# 회계연도가 12월에 끝나지 않는 회사(AAPL 9월·MSFT 6월·WMT 1월)는 달력 기준 기본값으로 보면
+# 이미 낸 최신 10-K 를 건너뛰고 한 해 전을 보여 준다.
+
+from fin_checkup.sec.normalize import latest_fiscal_year  # noqa: E402
+
+
+def test_latest_fiscal_year_is_the_newest_10k_period():
+    data = facts(
+        Assets=units(
+            entry("2024-09-28", 1.0),
+            entry("2025-09-27", 2.0, filed="2025-10-31"),
+            entry("2026-03-28", 3.0, form="10-Q", filed="2026-05-01"),
+        )
+    )
+    assert latest_fiscal_year(data) == 2025
+
+
+def test_latest_fiscal_year_follows_the_early_january_rule():
+    # 52/53주 결산으로 1월 초에 끝난 해는 전년도다 — normalize 와 같은 규칙이어야 그 해를 찾는다.
+    data = facts(Assets=units(entry("2026-01-03", 1.0)))
+    assert latest_fiscal_year(data) == 2025
+
+
+def test_latest_fiscal_year_is_none_without_a_10k():
+    assert latest_fiscal_year(facts(Assets=units(entry("2026-03-28", 1.0, form="10-Q")))) is None
+    assert latest_fiscal_year({"facts": {}}) is None
+
+
+@respx.mock
+async def test_fetch_history_without_end_year_ends_at_the_latest_10k(client: SecClient):
+    data = facts(
+        Assets=units(
+            entry("2024-09-28", 1.0),
+            entry("2025-09-27", 2.0),
+            entry("2026-09-26", 3.0, filed="2026-10-30"),
+        )
+    )
+    respx.get("https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json").mock(
+        return_value=httpx.Response(200, json=data)
+    )
+    history = await client.fetch_history("320193", end_year=None, years=2)
+    assert [f.bsns_year for f in history] == [2025, 2026]
+    await client.aclose()
+
+
 # ── 업종: SEC SIC 코드 → 국내와 같은 업종 규칙 (#46, JPM) ─────────────────
 
 from fin_checkup.metrics.sector import Sector, sector_for_sic  # noqa: E402

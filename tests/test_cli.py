@@ -94,7 +94,7 @@ def _bank_facts() -> dict:
     }}}
 
 
-def _run_us(db, capsys, submissions):
+def _run_us(db, capsys, submissions, args: tuple[str, ...] = ("--year", "2025"), facts=None):
     import httpx
     import respx
 
@@ -102,10 +102,10 @@ def _run_us(db, capsys, submissions):
         cache.save_sec_tickers([("19617", "JPM", "JPMorgan Chase & Co.")])
     with respx.mock:
         respx.get("https://data.sec.gov/api/xbrl/companyfacts/CIK0000019617.json").mock(
-            return_value=httpx.Response(200, json=_bank_facts())
+            return_value=httpx.Response(200, json=facts or _bank_facts())
         )
         respx.get("https://data.sec.gov/submissions/CIK0000019617.json").mock(return_value=submissions)
-        assert main(["us", "JPM", "--year", "2025", "--years", "1"]) == 0
+        assert main(["us", "JPM", *args, "--years", "1"]) == 0
     return capsys.readouterr().out
 
 
@@ -128,3 +128,18 @@ def test_us_checkup_still_runs_when_sic_lookup_fails(db, capsys):
     out = _run_us(db, capsys, httpx.Response(503))
     assert "업종 정보 없음" in out
     assert "🔴" in _line(out, "부채비율")  # 업종을 모르면 일반 기준 — 그 사실을 화면에 적는다
+
+
+def _september_facts() -> dict:
+    """9월 결산 회사 모양 — FY2026 10-K 를 2026-10-30 에 냈다."""
+    point = {"units": {"USD": [{"end": "2026-09-26", "val": 100e6, "fy": 2026, "fp": "FY",
+                                "form": "10-K", "filed": "2026-10-30"}]}}
+    return {"cik": 19617, "entityName": "September Co.", "facts": {"us-gaap": {"Assets": point}}}
+
+
+def test_us_without_year_shows_the_latest_10k(db, capsys):
+    """--year 없이 부르면 달력이 아니라 그 회사가 낸 가장 최근 10-K 의 회계연도를 본다(#46)."""
+    import httpx
+
+    out = _run_us(db, capsys, httpx.Response(503), args=(), facts=_september_facts())
+    assert "FY2026" in out
