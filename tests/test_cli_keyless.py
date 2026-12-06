@@ -92,3 +92,23 @@ def test_keyless_checkup_says_clearly_when_the_site_is_down(no_key, capsys):
     out = capsys.readouterr().out
     assert "공개 사이트" in out and "setup" in out
     assert "🟢" not in out
+
+
+def test_every_metric_line_shows_its_formula_and_thresholds(site, capsys):
+    """신호등은 계산식·경계값과 함께 나간다(docs/REGULATORY.md) — 터미널도 같다."""
+    from fin_checkup.metrics.engine import METRIC_DEFS
+    from fin_checkup.metrics.sector import Sector
+    from fin_checkup.presentation import band_phrase
+
+    defs = {d.key: d for d in METRIC_DEFS}
+    for code in ("005930", "105560"):
+        assert main(["checkup", code]) == 0
+        out = capsys.readouterr().out
+        doc = fixture(f"api_c_{code}.json")
+        sector = Sector(doc["company"]["sector"])
+        for raw in doc["metrics"]:
+            assert f"계산식: {raw['formula']}" in out, raw["key"]
+            band = defs[raw["key"]].band_for(sector)
+            if raw["signal"]["key"] != "not_applicable" and band is not None:
+                # 사이트(엔진 경계값)와 같은 문장 — JSON 의 8 을 8.0 으로 옮기면 '주의 0.0%' 가 된다.
+                assert f"기준: {band_phrase(band, raw['unit'])}" in out, raw["key"]

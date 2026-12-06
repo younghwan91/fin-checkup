@@ -45,7 +45,7 @@ uv sync --all-extras
 uv run python -m fin_checkup.cli checkup 005930
 ```
 
-Outputs 17 traffic-light ratios with formulas, thresholds, and sector medians for a Korean listed company.
+Outputs 17 traffic-light ratios for a Korean listed company, each with its formula and thresholds. Sector medians are on the site's company page.
 No DART API key is needed: without one, the CLI reads the public site's daily build (latest fiscal year) and prints the source and build date. Add a key with `cli setup` to fetch other years from DART.
 
 ## What you get

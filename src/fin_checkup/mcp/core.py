@@ -230,13 +230,18 @@ def _finite(value: Any) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+def _bound(value: Any) -> float:
+    return value if isinstance(value, int) and not isinstance(value, bool) else float(value)
+
+
 def _metric_from_json(raw: dict[str, Any]) -> Metric:
     """사이트 JSON 의 지표 한 칸 → `Metric` (판정은 다시 하지 않는다 — signal 그대로)."""
     thresholds = raw.get("thresholds")
+    # JSON 의 7 을 7.0 으로 바꾸지 않는다 — 경계값 문장(band_text)이 사이트와 같아야 한다('주의 0.0%' 가 아니라 '0%').
     band = (
         Band(
-            good=float(thresholds["good"]),
-            warn=float(thresholds["warn"]),
+            good=_bound(thresholds["good"]),
+            warn=_bound(thresholds["warn"]),
             higher_is_better=bool(thresholds.get("higher_is_better", True)),
         )
         if isinstance(thresholds, dict)
