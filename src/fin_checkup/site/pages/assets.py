@@ -13,6 +13,15 @@ STATIC = files("fin_checkup.site") / "static"
 
 
 def _walk(node: Traversable, prefix: str) -> Iterator[tuple[str, Traversable]]:
+    """폴더를 이름순으로 돈다. '.'·'_' 로 시작하는 것은 건너뛴다.
+
+    Args:
+        node: 돌 폴더.
+        prefix: 출력 경로 앞에 붙일 것.
+
+    Yields:
+        (출력 경로, 파일).
+    """
     for child in sorted(node.iterdir(), key=lambda c: c.name):
         if child.name.startswith((".", "_")):
             continue
@@ -24,5 +33,13 @@ def _walk(node: Traversable, prefix: str) -> Iterator[tuple[str, Traversable]]:
 
 @page("assets")
 def asset_files(site: Site) -> Iterator[Output]:
+    """`site/static/` 의 파일을 `assets/` 아래로 그대로.
+
+    Args:
+        site: 이번 빌드 (쓰지 않는다 — 페이지 빌더 모양을 맞춘다).
+
+    Yields:
+        정적 파일 출력.
+    """
     for path, resource in _walk(STATIC, "assets/"):
         yield Output(path, resource.read_bytes())

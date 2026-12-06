@@ -14,6 +14,7 @@ import html
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Any
 
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache
@@ -59,6 +60,14 @@ class Reply:
 
 
 def _argument(text: str) -> str:
+    """명령 뒤의 인자 부분을 꺼낸다.
+
+    Args:
+        text: '/watch 005930' 같은 명령 한 줄.
+
+    Returns:
+        첫 단어 뒤 나머지(앞뒤 공백 제거). 인자가 없으면 빈 문자열.
+    """
     parts = text.strip().split(maxsplit=1)
     return parts[1].strip() if len(parts) > 1 else ""
 
@@ -66,7 +75,14 @@ def _argument(text: str) -> str:
 def _esc(text: str) -> str:
     """답장은 HTML parse_mode 로 나간다. 사용자 입력과 회사명을 그대로 끼우면 '/watch <b'
     같은 입력이나 'F&F'·'삼성E&A' 같은 회사명에서 텔레그램이 400 으로 거절한다 — 사용자는
-    답장을 못 받고 봇이 죽은 줄 안다."""
+    답장을 못 받고 봇이 죽은 줄 안다.
+
+    Args:
+        text: 사용자 입력이나 회사명.
+
+    Returns:
+        `&`·`<`·`>` 를 이스케이프한 문자열(따옴표는 그대로).
+    """
     return html.escape(text, quote=False)
 
 
@@ -76,6 +92,14 @@ def handle_command(
     """명령 한 줄을 처리한다. 우리가 응답할 게 없으면 None.
 
     네트워크를 타지 않아 대화 흐름을 그대로 테스트할 수 있다.
+
+    Args:
+        service: 회사 검색과 관심종목 캐시를 쓰는 서비스.
+        chat_id: 명령을 보낸 대화방 ID.
+        text: 받은 메시지 원문.
+
+    Returns:
+        보낼 답장. 현재 구현은 언제나 `Reply` 를 돌려준다(명령이 아니면 사용법 안내).
     """
     text = (text or "").strip()
     if not text.startswith("/"):
@@ -145,6 +169,12 @@ def extract_message(update: dict) -> tuple[str, str] | None:
     """텔레그램 update에서 (chat_id, text)를 꺼낸다. 다룰 게 없으면 None.
 
     채널 게시물·사진·스티커 등은 무시한다.
+
+    Args:
+        update: getUpdates 결과의 update 한 건.
+
+    Returns:
+        (chat_id 문자열, 메시지 텍스트). 텍스트 메시지가 아니거나 chat id 가 없으면 None.
     """
     message = update.get("message") or update.get("edited_message")
     if not isinstance(message, dict):
@@ -163,10 +193,18 @@ class TelegramBot:
     def __init__(
         self,
         cache: Cache,
-        notifier,
+        notifier: Any,
         service: CheckupService | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        """봇을 만든다.
+
+        Args:
+            cache: offset 과 관심종목을 저장하는 캐시.
+            notifier: `get_updates`·`send` 를 가진 채널(`TelegramNotifier` 또는 테스트 대역).
+            service: 명령 처리에 쓸 서비스. None 이면 `cache` 로 새로 만든다.
+            sleep: getUpdates 실패 뒤 대기 함수(테스트에서 바꿔 끼운다).
+        """
         self.cache = cache
         self.notifier = notifier
         self.service = service or CheckupService(cache)
@@ -176,6 +214,11 @@ class TelegramBot:
 
     @property
     def offset(self) -> int:
+        """다음에 받을 update_id.
+
+        Returns:
+            캐시에 저장된 offset. 없거나 읽을 수 없으면 0.
+        """
         raw = self.cache.get_meta(OFFSET_KEY)
         try:
             return int(raw) if raw else 0
@@ -183,11 +226,20 @@ class TelegramBot:
             return 0
 
     def _remember_offset(self, update_id: int) -> None:
+        """처리한 update 다음 번호를 offset 으로 저장한다.
+
+        Args:
+            update_id: 방금 처리한 update 의 ID.
+        """
         # 텔레그램은 offset 이전 update를 지운다. 처리한 다음 것부터 달라고 한다.
         self.cache.set_meta(OFFSET_KEY, str(update_id + 1))
 
     def backoff_seconds(self) -> float:
-        """실패가 이어질 때 쉬는 시간. 5초에서 시작해 두 배씩, 최대 60초."""
+        """실패가 이어질 때 쉬는 시간. 5초에서 시작해 두 배씩, 최대 60초.
+
+        Returns:
+            쉴 초.
+        """
         return min(POLL_BACKOFF_BASE * (2 ** max(self.consecutive_failures - 1, 0)), POLL_BACKOFF_MAX)
 
     async def process_once(self, timeout: int = 25) -> int:
@@ -196,6 +248,12 @@ class TelegramBot:
         getUpdates 가 실패하면(None) 잠시 쉰다. 성공 경로의 롱폴링은 텔레그램이 최대
         timeout 초 붙잡아 주지만 실패는 즉시 돌아오므로, 쉬지 않으면 토큰이 틀렸거나
         망이 끊긴 동안 초당 수백 번 때린다.
+
+        Args:
+            timeout: getUpdates 롱폴링 대기 초.
+
+        Returns:
+            답장을 보낸 건수. getUpdates 가 실패하면 0.
         """
         updates = await self.notifier.get_updates(offset=self.offset, timeout=timeout)
         if updates is None:
@@ -227,6 +285,14 @@ class TelegramBot:
         return handled
 
     async def run_forever(self, max_cycles: int | None = None) -> int:
+        """명령 처리를 반복한다. 한 묶음이 예외로 실패하면 5초 쉬고 이어 간다.
+
+        Args:
+            max_cycles: 돌 묶음 수. None 이면 끝없이 돈다(테스트용으로 제한).
+
+        Returns:
+            실행한 묶음 수.
+        """
         cycles = 0
         while max_cycles is None or cycles < max_cycles:
             try:

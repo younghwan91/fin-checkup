@@ -30,7 +30,14 @@ _TRAILING_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
 
 
 def has_final_consonant(text: str) -> bool:
-    """마지막 글자를 읽었을 때 받침이 있는가. 판단할 수 없으면 False."""
+    """마지막 글자를 읽었을 때 받침이 있는가. 판단할 수 없으면 False.
+
+    Args:
+        text: 검사할 낱말(끝의 괄호 덧말은 무시한다).
+
+    Returns:
+        받침이 있으면 True.
+    """
     word = _TRAILING_PAREN.sub("", text).rstrip()
     for ch in reversed(word):
         if "가" <= ch <= "힣":
@@ -45,27 +52,62 @@ def has_final_consonant(text: str) -> bool:
 
 
 def topic(text: str) -> str:
-    """'영업이익률' → '영업이익률은', 'ROE (자기자본이익률)' → 'ROE (자기자본이익률)는'."""
+    """'영업이익률' → '영업이익률은', 'ROE (자기자본이익률)' → 'ROE (자기자본이익률)는'.
+
+    Args:
+        text: 조사를 붙일 낱말.
+
+    Returns:
+        text 에 은/는 을 붙인 문자열.
+    """
     return text + ("은" if has_final_consonant(text) else "는")
 
 
 def because(text: str) -> str:
-    """'7% 이상' → '7% 이상이라', '100% 이하' → '100% 이하라'."""
+    """'7% 이상' → '7% 이상이라', '100% 이하' → '100% 이하라'.
+
+    Args:
+        text: 조사를 붙일 낱말.
+
+    Returns:
+        text 에 이라/라 를 붙인 문자열.
+    """
     return text + ("이라" if has_final_consonant(text) else "라")
 
 
 def if_(text: str) -> str:
-    """'7% 이상' → '7% 이상이면', '100% 이하' → '100% 이하면'."""
+    """'7% 이상' → '7% 이상이면', '100% 이하' → '100% 이하면'.
+
+    Args:
+        text: 조사를 붙일 낱말.
+
+    Returns:
+        text 에 이면/면 을 붙인 문자열.
+    """
     return text + ("이면" if has_final_consonant(text) else "면")
 
 
 def is_(text: str) -> str:
-    """'정상' → '정상이에요', '주의' → '주의예요'."""
+    """'정상' → '정상이에요', '주의' → '주의예요'.
+
+    Args:
+        text: 서술어를 붙일 낱말.
+
+    Returns:
+        text 에 이에요/예요 를 붙인 문자열.
+    """
     return text + ("이에요" if has_final_consonant(text) else "예요")
 
 
 def ro(text: str) -> str:
-    """'금융업' → '금융업으로', '은행·증권·금융지주' → '은행·증권·금융지주로'. ㄹ 받침은 '로'."""
+    """'금융업' → '금융업으로', '은행·증권·금융지주' → '은행·증권·금융지주로'. ㄹ 받침은 '로'.
+
+    Args:
+        text: 조사를 붙일 낱말.
+
+    Returns:
+        text 에 으로/로 를 붙인 문자열.
+    """
     word = _TRAILING_PAREN.sub("", text).rstrip()
     last = word[-1:] if word else ""
     rieul = last in "178" or ("가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 == 8)  # 일·칠·팔, ㄹ 받침

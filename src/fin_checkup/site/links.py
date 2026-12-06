@@ -32,17 +32,26 @@ _IGNORED_SCHEMES = frozenset({"mailto", "tel", "data", "javascript", "blob", "ab
 
 @dataclass(frozen=True)
 class BrokenLink:
+    """깨진 링크 하나 — 어느 파일의 어떤 주소가 왜 깨졌나."""
+
     #: 링크가 있는 파일 (출력 폴더 기준 POSIX 경로).
     source: str
     url: str
     reason: str
 
     def __str__(self) -> str:
+        """보고서 한 줄.
+
+        Returns:
+            `<파일>: <주소> — <이유>`.
+        """
         return f"{self.source}: {self.url} — {self.reason}"
 
 
 @dataclass
 class LinkReport:
+    """링크 검사 결과 — 검사한 페이지·내부 링크 수, 깨진 링크, 외부 주소."""
+
     pages: int = 0
     internal: int = 0
     broken: list[BrokenLink] = field(default_factory=list)
@@ -51,17 +60,31 @@ class LinkReport:
 
     @property
     def ok(self) -> bool:
+        """깨진 링크가 없는가.
+
+        Returns:
+            깨진 링크가 없으면 True.
+        """
         return not self.broken
 
 
 class _Collector(HTMLParser):
+    """HTML 한 페이지에서 주소(`href`·`src` 등)와 앵커 대상(`id`·`<a name>`)·`<base>` 를 모은다."""
+
     def __init__(self) -> None:
+        """빈 수집 결과로 시작한다 (문자 참조는 풀어서 받는다)."""
         super().__init__(convert_charrefs=True)
         self.urls: list[str] = []
         self.ids: set[str] = set()
         self.base: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """여는 태그 하나에서 앵커 대상·`<base>`·주소 속성(`srcset` 포함)·og:url/og:image 를 모은다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+            attrs: (속성 이름, 값) 목록.
+        """
         a = {k.lower(): (v or "") for k, v in attrs}
         if a.get("id"):
             self.ids.add(a["id"])
@@ -80,10 +103,24 @@ class _Collector(HTMLParser):
                 self.urls.extend(part.split()[0] for part in value.split(",") if part.strip())
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """스스로 닫는 태그(`<img … />`)도 여는 태그처럼 모은다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+            attrs: (속성 이름, 값) 목록.
+        """
         self.handle_starttag(tag, attrs)
 
 
 def _parse(path: Path) -> _Collector:
+    """HTML 파일 하나를 읽어 주소·앵커를 모은다.
+
+    Args:
+        path: HTML 파일.
+
+    Returns:
+        다 읽은 수집기.
+    """
     collector = _Collector()
     collector.feed(path.read_text(encoding="utf-8", errors="replace"))
     collector.close()
@@ -91,7 +128,14 @@ def _parse(path: Path) -> _Collector:
 
 
 def _page_url(rel: str) -> str:
-    """출력 파일 경로 → 사이트 루트 기준 URL 경로 (`c/005930/index.html` → `/c/005930/`)."""
+    """출력 파일 경로 → 사이트 루트 기준 URL 경로 (`c/005930/index.html` → `/c/005930/`).
+
+    Args:
+        rel: 출력 폴더 기준 POSIX 경로.
+
+    Returns:
+        `/` 로 시작하는 URL 경로.
+    """
     url = "/" + rel
     if url.endswith("/index.html"):
         url = url[: -len("index.html")]
@@ -99,7 +143,14 @@ def _page_url(rel: str) -> str:
 
 
 def _site_path(base_url: str) -> tuple[str, str]:
-    """(스킴+호스트, 경로 접두사). 상대 base_url(`/`, `/fin-checkup/`)이면 호스트가 비어 있다."""
+    """(스킴+호스트, 경로 접두사). 상대 base_url(`/`, `/fin-checkup/`)이면 호스트가 비어 있다.
+
+    Args:
+        base_url: `site build --base-url` 과 같은 값.
+
+    Returns:
+        (소문자 origin 또는 빈 문자열, '/' 로 끝나는 경로 접두사).
+    """
     parts = urlsplit(base_url or "/")
     origin = f"{parts.scheme}://{parts.netloc}".lower() if parts.netloc else ""
     prefix = parts.path or "/"
@@ -113,7 +164,16 @@ _ROOT = "http://site.invalid/__root__/"
 
 
 def _to_root(url: str, origin: str, prefix: str) -> str | None:
-    """사이트 안을 가리키는 절대·루트 기준 주소를 가짜 루트 기준으로 바꾼다. 사이트 밖이면 None."""
+    """사이트 안을 가리키는 절대·루트 기준 주소를 가짜 루트 기준으로 바꾼다. 사이트 밖이면 None.
+
+    Args:
+        url: 절대주소 또는 `/` 로 시작하는 주소.
+        origin: 사이트의 스킴+호스트 (상대 base 면 빈 문자열).
+        prefix: 사이트의 경로 접두사.
+
+    Returns:
+        `_ROOT` 기준 주소 (쿼리·앵커 유지). 사이트 밖이면 None.
+    """
     parts = urlsplit(url)
     if (parts.scheme or url.startswith("//")) and (
         not origin or f"{parts.scheme or 'https'}://{parts.netloc}".lower() != origin
@@ -128,7 +188,15 @@ def _to_root(url: str, origin: str, prefix: str) -> str | None:
 
 
 def _target_file(out: Path, site_path: str) -> Path | None:
-    """사이트 루트 기준 경로(`c/005930/`) → 출력 폴더의 파일. 없으면 None."""
+    """사이트 루트 기준 경로(`c/005930/`) → 출력 폴더의 파일. 없으면 None.
+
+    Args:
+        out: 빌드 출력 폴더.
+        site_path: 사이트 루트 기준 경로. 디렉터리면 그 안의 `index.html`.
+
+    Returns:
+        있는 파일 경로, 또는 None.
+    """
     candidate = out / site_path
     if site_path == "" or site_path.endswith("/") or candidate.is_dir():
         candidate = candidate / "index.html"
@@ -140,6 +208,13 @@ def check_links(out: Path, base_url: str = "/") -> LinkReport:
 
     base_url 은 `site build --base-url` 과 같은 값. 절대주소면 그 호스트·경로 아래 주소를 사이트 안으로 보고,
     루트 기준 주소(`/x`)는 그 경로 접두사(Pages 프로젝트 사이트면 `/fin-checkup/`) 아래여야 한다.
+
+    Args:
+        out: 빌드 출력 폴더.
+        base_url: `site build --base-url` 과 같은 값.
+
+    Returns:
+        검사 결과 (깨진 내부 링크, 외부 주소별 등장 파일 수).
     """
     out = Path(out)
     report = LinkReport()
@@ -150,6 +225,14 @@ def check_links(out: Path, base_url: str = "/") -> LinkReport:
     parsed: dict[Path, _Collector] = {}
 
     def collector_for(path: Path) -> _Collector:
+        """HTML 파일의 수집 결과 — 한 번만 읽는다.
+
+        Args:
+            path: HTML 파일.
+
+        Returns:
+            그 파일의 수집기.
+        """
         if path not in parsed:
             parsed[path] = _parse(path)
         return parsed[path]
@@ -208,6 +291,15 @@ def check_links(out: Path, base_url: str = "/") -> LinkReport:
 
 
 def format_report(report: LinkReport, limit: int = 50) -> Iterable[str]:
+    """검사 결과를 출력할 줄로 — 깨진 링크, 그다음 외부 주소 목록.
+
+    Args:
+        report: 링크 검사 결과.
+        limit: 종류마다 보여 줄 최대 줄 수. 넘으면 몇 건 더 있는지 적는다.
+
+    Yields:
+        출력할 줄.
+    """
     for broken in report.broken[:limit]:
         yield str(broken)
     if len(report.broken) > limit:

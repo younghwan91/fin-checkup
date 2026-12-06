@@ -12,6 +12,16 @@ MISSING = "—"
 
 
 def format_money(value: float | None, currency: str = "KRW", compact: bool = True) -> str:
+    """금액을 통화에 맞는 단위로 쓴다(원화는 조·억·만, 그 밖은 B·M·K).
+
+    Args:
+        value: 금액. None 이면 데이터 없음.
+        currency: 통화 코드.
+        compact: 큰 단위로 줄일지. False 면 원래 숫자에 쉼표.
+
+    Returns:
+        금액 문자열, value 가 None 이면 `MISSING`.
+    """
     if value is None:
         return MISSING
     if currency == "KRW":
@@ -20,6 +30,15 @@ def format_money(value: float | None, currency: str = "KRW", compact: bool = Tru
 
 
 def _format_krw(value: float, compact: bool) -> str:
+    """원화 금액을 조·억·만 원 단위로.
+
+    Args:
+        value: 금액.
+        compact: 큰 단위로 줄일지.
+
+    Returns:
+        "1.2조원" 같은 문자열.
+    """
     if not compact:
         return f"{value:,.0f}원"
     sign = "-" if value < 0 else ""
@@ -38,6 +57,16 @@ def _format_krw(value: float, compact: bool) -> str:
 
 
 def _format_usd(value: float, currency: str, compact: bool) -> str:
+    """원화가 아닌 금액을 B·M·K 단위로(달러면 $ 기호).
+
+    Args:
+        value: 금액.
+        currency: 통화 코드.
+        compact: 큰 단위로 줄일지.
+
+    Returns:
+        "$1.2B" 같은 문자열.
+    """
     symbol = "$" if currency == "USD" else f"{currency} "
     if not compact:
         return f"{symbol}{value:,.0f}"
@@ -57,7 +86,15 @@ def _format_usd(value: float, currency: str, compact: bool) -> str:
 
 
 def format_metric(metric: Metric, currency: str = "KRW") -> str:
-    """지표 값 한 줄 표시. 값이 없으면 '—'."""
+    """지표 값 한 줄 표시. 값이 없으면 '—'.
+
+    Args:
+        metric: 지표.
+        currency: 금액 지표에 쓸 통화.
+
+    Returns:
+        값과 단위를 붙인 문자열.
+    """
     if metric.value is None:
         return MISSING
     if metric.unit == MONEY:
@@ -70,6 +107,13 @@ def chart_scale(values: list[float | None], currency: str = "KRW") -> tuple[floa
 
     단위를 고정하면 삼성전자 매출 300조가 '3M 억원'으로 찍힌다. 실제 값의 크기를
     보고 조/억, B/M을 고른다.
+
+    Args:
+        values: 그래프에 그릴 금액들(None 은 건너뛴다).
+        currency: 통화 코드.
+
+    Returns:
+        (나눌 값, 축 라벨).
     """
     largest = max((abs(v) for v in values if v is not None), default=0.0)
     if currency == "KRW":

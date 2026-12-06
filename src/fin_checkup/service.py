@@ -6,10 +6,9 @@ UI(Streamlit)와 향후 FastAPI가 공통으로 쓰는 진입점. 여기까지�
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 
 import httpx
 
@@ -19,7 +18,7 @@ from fin_checkup.config import settings as default_settings
 from fin_checkup.dart.client import DartClient
 from fin_checkup.dart.normalize import normalize_statements
 from fin_checkup.fiscal import miss_ttl_days
-from fin_checkup.metrics.engine import MONEY, CheckupResult, checkup, comparison_base
+from fin_checkup.metrics.engine import MONEY, CheckupResult, Metric, checkup, comparison_base
 from fin_checkup.metrics.peers import (
     MIN_PEERS,
     PeerScope,
@@ -41,7 +40,15 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Checkup:
-    """한 기업의 건강검진 결과 묶음."""
+    """한 기업의 건강검진 결과 묶음.
+
+    Attributes:
+        company: 기업개황. 받지 못했으면 None.
+        corp: corp_code 매핑 행.
+        result: 최근 사업연도의 지표 판정.
+        red_flags: 이력에서 찾은 위험 신호.
+        history: 연도 오름차순 재무 이력.
+    """
 
     company: Company | None
     corp: CorpCode
@@ -61,9 +68,18 @@ class CallBudgetExhausted(RuntimeError):
 
 
 class CheckupService:
+    """캐시와 DART 를 묶어 기업 검색·재무 조회·건강검진을 하는 진입점."""
+
     def __init__(
         self, cache: Cache, settings: Settings | None = None, http: httpx.AsyncClient | None = None
     ) -> None:
+        """서비스를 만든다.
+
+        Args:
+            cache: 읽고 쓸 캐시.
+            settings: 설정. 없으면 전역 설정.
+            http: DART 요청에 같이 쓸 연결 풀. 없으면 조회마다 새 연결을 연다.
+        """
         self.cache = cache
         self.settings = settings or default_settings
         #: 주면 DART 요청이 이 연결 풀을 같이 쓴다(닫는 것은 준 쪽). 없으면 조회마다 새 연결을 연다.
@@ -75,6 +91,11 @@ class CheckupService:
         self.call_limit: int | None = None
 
     def _client(self) -> DartClient | None:
+        """호출 수를 세는 DART 클라이언트를 만든다.
+
+        Returns:
+            DART 클라이언트. 인증키가 없으면 None.
+        """
         if not self.settings.has_api_key:
             return None
         return DartClient(settings=self.settings, client=self.http, on_call=self._record_call)
@@ -83,6 +104,12 @@ class CheckupService:
         """DART 호출을 세고 캐시에 기록한다. 기록이 실패해도 조회를 막지는 않는다.
 
         DartClient 가 요청을 보내기 **전에** 부른다 — 여기서 올린 예외는 요청을 막는다.
+
+        Args:
+            endpoint: 부를 DART API 이름.
+
+        Raises:
+            CallBudgetExhausted: `call_limit` 만큼 이미 호출했을 때.
         """
         if self.call_limit is not None and self.calls_made >= self.call_limit:
             raise CallBudgetExhausted(f"DART 호출 예산 {self.call_limit:,}건을 다 썼다")
@@ -93,11 +120,22 @@ class CheckupService:
             logger.debug("[service] 호출량 기록 실패", exc_info=True)
 
     def dart_budget(self) -> tuple[int, int]:
-        """(오늘 사용한 호출 수, 일별 허용량). 허용량은 설정값이다."""
+        """(오늘 사용한 호출 수, 일별 허용량). 허용량은 설정값이다.
+
+        Returns:
+            오늘 사용한 호출 수와 일별 허용량.
+        """
         return self.cache.dart_calls_today(today_key()), self.settings.dart_daily_quota
 
-    def miss_ttl(self, today=None) -> timedelta:
-        """빈 응답 기록을 믿는 기간. 사업보고서 시즌엔 짧다 (`fiscal.miss_ttl_days`)."""
+    def miss_ttl(self, today: date | None = None) -> timedelta:
+        """빈 응답 기록을 믿는 기간. 사업보고서 시즌엔 짧다 (`fiscal.miss_ttl_days`).
+
+        Args:
+            today: 기준 날짜. 없으면 오늘(KST).
+
+        Returns:
+            빈 응답 기록을 믿는 기간.
+        """
         days = miss_ttl_days(
             today or kst_today(), self.settings.miss_ttl_days, self.settings.miss_ttl_season_days
         )
@@ -108,7 +146,14 @@ class CheckupService:
     # ------------------------------------------------------------------
 
     async def ensure_corp_codes(self, force: bool = False) -> int:
-        """corp_code 매핑이 없거나 오래됐으면 갱신. 갱신한 건수를 반환(0이면 그대로)."""
+        """corp_code 매핑이 없거나 오래됐으면 갱신. 갱신한 건수를 반환(0이면 그대로).
+
+        Args:
+            force: True 면 오래되지 않았어도 갱신한다.
+
+        Returns:
+            저장한 매핑 건수. 갱신하지 않았거나 인증키가 없으면 0.
+        """
         age = self.cache.corp_codes_age()
         ttl = timedelta(days=self.settings.corp_code_ttl_days)
         if not force and age is not None and age < ttl:
@@ -123,6 +168,15 @@ class CheckupService:
         return self.cache.save_corp_codes(codes)
 
     def search(self, keyword: str, limit: int = 20) -> list[CorpCode]:
+        """회사 이름이나 6자리 종목코드로 캐시에서 찾는다.
+
+        Args:
+            keyword: 회사 이름 일부나 6자리 종목코드.
+            limit: 이름 검색 결과의 최대 개수.
+
+        Returns:
+            찾은 회사 목록. 빈 검색어면 빈 목록.
+        """
         keyword = keyword.strip()
         if not keyword:
             return []
@@ -139,7 +193,16 @@ class CheckupService:
     async def fetch_key_accounts(
         self, corp_codes: list[str], bsns_year: int, reprt_code: ReportCode
     ) -> list[KeyAccountRow]:
-        """다중회사 주요계정 한 묶음(최대 100곳)을 DART 에서 받는다. 저장은 부르는 쪽이."""
+        """다중회사 주요계정 한 묶음(최대 100곳)을 DART 에서 받는다. 저장은 부르는 쪽이.
+
+        Args:
+            corp_codes: 물어볼 회사의 corp_code 목록.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 종류.
+
+        Returns:
+            받은 주요계정 행. 인증키가 없으면 빈 목록.
+        """
         client = self._client()
         if client is None:
             return []
@@ -157,6 +220,16 @@ class CheckupService:
         """캐시 우선. 없으면 DART에서 받아 캐시에 넣고 정규화해 반환.
 
         빈 응답 기록이 `miss_ttl`(기본 `self.miss_ttl()`) 안이면 그 구분(CFS/OFS)은 다시 묻지 않는다.
+
+        Args:
+            corp_code: 회사 corp_code.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 종류.
+            allow_fetch: False 면 캐시만 본다.
+            miss_ttl: 빈 응답 기록을 믿는 기간. 없으면 `self.miss_ttl()`.
+
+        Returns:
+            정규화한 재무. 캐시에도 DART 에도 없으면 None.
         """
         raw = self.cache.get_statements(corp_code, bsns_year, reprt_code)
         if raw is not None:
@@ -192,6 +265,15 @@ class CheckupService:
 
         단위 오류(×1000) 의심 연도에는 `unit_suspect` 를 단다(`metrics.units`). 가르려면 앞뒤 보고서가
         필요해 범위 밖 두 해씩을 캐시에서만 더 읽는다 — DART 는 부르지 않는다.
+
+        Args:
+            corp_code: 회사 corp_code.
+            end_year: 마지막 사업연도.
+            years: 볼 연도 수. 2015 이전으로는 가지 않는다.
+            allow_fetch: False 면 캐시만 본다.
+
+        Returns:
+            찾은 해의 재무. 연도 오름차순.
         """
         # DART 전체 재무제표는 2015 사업연도부터 제공된다.
         start = max(2015, end_year - years + 1)
@@ -205,7 +287,15 @@ class CheckupService:
         return [marked[year] for year in sorted(collected)]
 
     def _cached_reports(self, corp_code: str, years: list[int]) -> dict[int, Financials]:
-        """캐시에 있는 해의 사업보고서만 (DART 호출 없음)."""
+        """캐시에 있는 해의 사업보고서만 (DART 호출 없음).
+
+        Args:
+            corp_code: 회사 corp_code.
+            years: 읽을 사업연도들.
+
+        Returns:
+            연도 → 정규화한 재무. 캐시에 없는 해는 빠진다.
+        """
         found: dict[int, Financials] = {}
         for year in years:
             raw = self.cache.get_statements(corp_code, year)
@@ -220,6 +310,14 @@ class CheckupService:
 
         앞뒤 한 해씩은 호출자가 한꺼번에 읽어 온다(`known`). 1,000배 쌍이 보일 때만(드물다 — 실데이터
         12,903 회사-연도 중 2) 어느 쪽인지 가르려고 두 해 밖을 더 읽는다.
+
+        Args:
+            corp_code: 회사 corp_code.
+            year: 볼 사업연도.
+            known: 그해와 앞뒤 해의 재무.
+
+        Returns:
+            단위 오류 의심을 단 연도 → 재무. 1,000배 쌍이 없으면 `known` 그대로.
         """
         if not any(
             pair_scale(known.get(y), known.get(y + 1)) not in (None, 1.0) for y in (year - 1, year)
@@ -229,7 +327,15 @@ class CheckupService:
         return mark_unit_suspects({**known, **extra})
 
     async def ensure_company(self, corp_code: str, allow_fetch: bool = True) -> Company | None:
-        """기업개황을 캐시 우선으로 확보한다. 업종 비교에 industry_code가 필요하다."""
+        """기업개황을 캐시 우선으로 확보한다. 업종 비교에 industry_code가 필요하다.
+
+        Args:
+            corp_code: 회사 corp_code.
+            allow_fetch: False 면 캐시만 본다.
+
+        Returns:
+            기업개황. 캐시에도 DART 에도 없으면 None.
+        """
         cached = self.cache.get_company(corp_code)
         if cached is not None or not allow_fetch:
             return cached
@@ -254,6 +360,17 @@ class CheckupService:
         years: int = 5,
         allow_fetch: bool = True,
     ) -> Checkup | None:
+        """한 회사의 건강검진 결과를 만든다.
+
+        Args:
+            corp: 볼 회사.
+            end_year: 마지막 사업연도.
+            years: 이력으로 볼 연도 수.
+            allow_fetch: False 면 캐시만 본다.
+
+        Returns:
+            건강검진 결과. 재무가 한 해도 없으면 None.
+        """
         had_cache = self.cache.get_statements(corp.corp_code, end_year) is not None
         history = await self.load_history(
             corp.corp_code, end_year, years, allow_fetch=allow_fetch
@@ -297,6 +414,14 @@ class CheckupService:
 
         대조군만으로는 부족하다 — 업종 전체가 나빠진 해에는 상위 20%여도 작년보다
         나쁠 수 있고, 사용자가 알고 싶은 건 그쪽이다.
+
+        Args:
+            result: 올해 지표 판정.
+            prior: 작년 재무. 없으면 견주지 않는다.
+            sector: 지표를 잴 업종.
+
+        Returns:
+            지표 key → 작년과 견준 결과. ⊘·대체 계정 지표는 빠진다.
         """
         if prior is None:
             return {}
@@ -330,6 +455,14 @@ class CheckupService:
 
         캐시에 있는 기업만 쓴다 — 화면을 여는 동안 수십 개사를 DART에서 새로
         받아오지 않는다. 그건 `cli.py collect`로 미리 채워두는 일이다.
+
+        Args:
+            company: 보는 회사의 기업개황. 없으면 비교하지 않는다.
+            result: 보는 회사의 지표 판정.
+            bsns_year: 견줄 사업연도.
+
+        Returns:
+            지표 key → 대조군 분포. 표본이 모자란 지표는 빠진다.
         """
         if company is None:
             return {}
@@ -392,6 +525,15 @@ class CheckupService:
 
         아직 안 채워진 캐시에서도 동작해야 하므로 비어 있으면 원본에서 계산한다
         (`cli.py backfill`로 채우면 그 경로는 안 탄다).
+
+        Args:
+            corp_codes: 대조군 회사의 corp_code 목록.
+            bsns_year: 사업연도.
+            sector: 미리 계산한 값이 없을 때, 업종을 모르는 회사에 쓸 업종.
+            exclude: 대조군에서 뺄 corp_code.
+
+        Returns:
+            지표 key → 대조군 값 목록.
         """
         precomputed = self.cache.peer_metric_values(corp_codes, bsns_year, exclude=exclude)
         if precomputed:
@@ -419,6 +561,13 @@ class CheckupService:
 
         전년 재무를 함께 넘긴다 — 안 넘기면 성장성 지표가 통째로 빠져서 대조군에
         나타나지 않는다. 화면에서 성장성 카드만 휑하게 비는 걸로 드러났다.
+
+        Args:
+            bsns_year: 채울 사업연도.
+            batch: 한 번에 읽을 회사 수.
+
+        Returns:
+            값을 하나 이상 저장한 회사 수.
         """
         corp_codes = self.cache.list_with_statements(bsns_year, listed_only=False)
         done = 0
@@ -453,9 +602,24 @@ class CheckupService:
 
 
 def _neighbours(
-    code: str, year: int, raw: RawStatements, before: dict, after: dict
+    code: str,
+    year: int,
+    raw: RawStatements,
+    before: dict[str, RawStatements],
+    after: dict[str, RawStatements],
 ) -> dict[int, Financials]:
-    """그해와, 한꺼번에 읽어 둔 앞뒤 해 보고서(있으면)를 정규화한 것."""
+    """그해와, 한꺼번에 읽어 둔 앞뒤 해 보고서(있으면)를 정규화한 것.
+
+    Args:
+        code: 회사 corp_code.
+        year: 그해 사업연도.
+        raw: 그해 원본 재무제표.
+        before: corp_code → 전년 원본 재무제표.
+        after: corp_code → 다음 해 원본 재무제표.
+
+    Returns:
+        연도 → 정규화한 재무.
+    """
     known = {year: normalize_statements(raw)}
     for other, bulk in ((year - 1, before), (year + 1, after)):
         if code in bulk:
@@ -463,7 +627,7 @@ def _neighbours(
     return known
 
 
-def _comparable(metric, currency: str) -> bool:
+def _comparable(metric: Metric, currency: str) -> bool:
     """비율은 통화와 무관하다. 금액 지표는 대조군(원화)과 같은 통화일 때만 견준다.
 
     대체 계정으로 낸 값(금융원가 이자보상배율)은 대조군에 넣지도, 대조군에 견주지도 않는다.
@@ -472,14 +636,14 @@ def _comparable(metric, currency: str) -> bool:
     ⊘(그 업종엔 뜻이 없는 값)도 같다 — 은행 부채비율 1,000%·증권사 영업이익률(영업수익이 평가·처분이익
     총액)이 같은 묶음(64·66)이나 시장 전체 분포에 섞이면 다른 회사의 대조군이 거짓말을 한다. 사이트의 업종
     분포(`site.groups`)는 처음부터 ⊘ 를 뺐다.
+
+    Args:
+        metric: 견줄 지표.
+        currency: 그 회사의 공시 통화.
+
+    Returns:
+        대조군에 넣거나 견줄 수 있으면 True.
     """
     if metric.proxy or metric.signal is Signal.NOT_APPLICABLE:
         return False
     return metric.unit != MONEY or currency == "KRW"
-
-
-# ── Streamlit 등 동기 호출자를 위한 얇은 래퍼 ─────────────────────────
-
-
-def run_sync(coro):
-    return asyncio.run(coro)

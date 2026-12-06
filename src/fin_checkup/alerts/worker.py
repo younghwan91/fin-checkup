@@ -62,6 +62,12 @@ def _collapse_same_event(
     반환값의 두 번째는 {대표 접수번호: [묶여서 빠진 접수번호들]}이다. 대표를 보낸 뒤
     이것들도 함께 발송 기록에 남겨야 한다 — 안 그러면 다음 회차에 남은 게 대표가 돼서
     결국 같은 사건이 두 번 나간다.
+
+    Args:
+        risks: 묶을 위험 공시 목록.
+
+    Returns:
+        (접수번호 순으로 정렬한 대표 목록, {대표 접수번호: [묶여서 빠진 접수번호들]}).
     """
     kept: dict[tuple[str, str, str], RiskDisclosure] = {}
     absorbed: dict[str, list[str]] = {}
@@ -88,6 +94,11 @@ class PollReport:
     truncated: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
+        """로그 한 줄용 요약.
+
+        Returns:
+            확인·위험·발송·중복 제외·실패 건수를 담은 문장.
+        """
         return (
             f"공시 {self.scanned}건 확인 · 위험 {self.risky}건 · "
             f"발송 {self.sent}건 · 중복 제외 {self.skipped_duplicate}건 · 실패 {self.failed}건"
@@ -95,6 +106,8 @@ class PollReport:
 
 
 class AlertWorker:
+    """관심종목·채널에 위험 공시 알림을 보내는 워커."""
+
     def __init__(
         self,
         cache: Cache,
@@ -103,6 +116,15 @@ class AlertWorker:
         min_severity: Severity | None = None,
         record: bool = True,
     ) -> None:
+        """워커를 만든다.
+
+        Args:
+            cache: 관심종목·발송 기록(notified)을 담은 캐시.
+            notifier: 메시지를 보낼 채널.
+            settings: DART 인증키 등 설정. None 이면 전역 설정.
+            min_severity: 관심종목 알림의 강도 하한. None 이면 MEDIUM(전부).
+            record: False 면 발송 기록을 남기지 않는다(미리보기·콘솔 출력용).
+        """
         self.cache = cache
         self.notifier = notifier
         self.settings = settings or default_settings
@@ -113,6 +135,12 @@ class AlertWorker:
         self.record = record
 
     def _mark(self, chat_id: str, rcept_no: str) -> None:
+        """`record` 가 켜져 있을 때만 발송 기록을 남긴다.
+
+        Args:
+            chat_id: 보낸 대화방(채널) ID.
+            rcept_no: 보낸 공시의 접수번호.
+        """
         if self.record:
             self.cache.mark_notified(chat_id, rcept_no)
 
@@ -127,6 +155,18 @@ class AlertWorker:
 
         관심종목 알림과 채널 브로드캐스트가 이 수집을 공유한다. 둘이 각자 DART를
         긁으면 호출량이 두 배가 된다.
+
+        Args:
+            days: 오늘을 포함해 거슬러 볼 일수.
+            today: 기준일. None 이면 KST 오늘.
+            report: 확인 건수·잘린 구간을 채워 넣을 보고서.
+            only_corp_codes: 주면 이 회사들의 공시만 남긴다.
+
+        Returns:
+            접수번호 기준으로 중복을 뺀 위험 공시 목록. 인증키가 없으면 None.
+
+        Raises:
+            DartError: DART 조회가 실패하면 잡지 않고 올린다(스케줄러가 다음 회차에 다시 본다).
         """
         if not self.settings.has_api_key:
             logger.warning("[worker] DART 인증키가 없어 공시를 조회할 수 없다")
@@ -182,6 +222,20 @@ class AlertWorker:
 
         max_per_run은 폭주 방지다. 며칠 밀렸다가 한꺼번에 수백 건이 나가면 채널이
         죽는다 — 넘치면 오래된 것부터 보내고 나머지는 다음 회차로 넘긴다.
+
+        Args:
+            channel_id: 보낼 채널 ID.
+            days: 오늘을 포함해 거슬러 볼 일수.
+            today: 기준일. None 이면 KST 오늘.
+            min_severity: 채널에 내보낼 강도 하한.
+            max_per_run: 한 회차에 보낼 최대 건수.
+            bot_username: 메시지 끝 관심종목 봇 안내에 쓸 사용자명. 비면 안내를 넣지 않는다.
+
+        Returns:
+            이번 회차 보고서. 인증키가 없으면 빈 보고서.
+
+        Raises:
+            DartError: DART 조회가 실패하면 `collect` 에서 그대로 올라온다.
         """
         report = PollReport()
         risks = await self.collect(days, today, report)
@@ -227,7 +281,18 @@ class AlertWorker:
         return report
 
     async def poll(self, days: int = 1, today: date | None = None) -> PollReport:
-        """최근 N일치 공시를 훑어 알림을 보낸다."""
+        """최근 N일치 공시를 훑어 알림을 보낸다.
+
+        Args:
+            days: 오늘을 포함해 거슬러 볼 일수.
+            today: 기준일. None 이면 KST 오늘.
+
+        Returns:
+            이번 회차 보고서. 관심종목이 없거나 인증키가 없으면 빈 보고서.
+
+        Raises:
+            DartError: DART 조회가 실패하면 `collect` 에서 그대로 올라온다.
+        """
         report = PollReport()
         watchers = self.cache.all_watchers()
         if not watchers:

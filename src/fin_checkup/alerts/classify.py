@@ -25,14 +25,26 @@ class Severity(str, Enum):
 
     @property
     def rank(self) -> int:
+        """강도 순서값.
+
+        Returns:
+            medium 1, high 2, critical 3 — 클수록 강하다.
+        """
         return {"medium": 1, "high": 2, "critical": 3}[self.value]
 
     @property
     def emoji(self) -> str:
+        """알림 문구 앞에 붙는 강도 표시.
+
+        Returns:
+            강도별 이모지 한 글자.
+        """
         return {"critical": "🚨", "high": "🔴", "medium": "🟡"}[self.value]
 
 
 class RiskKind(str, Enum):
+    """위험 공시의 종류. 제목 패턴(`PATTERNS`)이 이 값 중 하나로 분류한다."""
+
     DISTRESS = "distress"
     LISTING_STATUS = "listing_status"
     AUDIT_OPINION = "audit_opinion"
@@ -44,6 +56,11 @@ class RiskKind(str, Enum):
 
     @property
     def label(self) -> str:
+        """알림·화면에 보이는 종류 이름.
+
+        Returns:
+            한글 종류 이름.
+        """
         return {
             "distress": "부도·영업정지·회생·파산",
             "listing_status": "관리종목·상장폐지 관련",
@@ -57,7 +74,11 @@ class RiskKind(str, Enum):
 
     @property
     def why(self) -> str:
-        """왜 알림 대상인지에 대한 사실 진술. 행동 지시가 아니다."""
+        """왜 알림 대상인지에 대한 사실 진술. 행동 지시가 아니다.
+
+        Returns:
+            종류별 사실 설명 문장.
+        """
         return {
             "distress": "기업의 존속에 직접 영향을 주는 사건이 신고됐다.",
             "listing_status": "상장 지위와 관련된 공시다.",
@@ -76,6 +97,11 @@ class RiskKind(str, Enum):
 
     @property
     def severity(self) -> Severity:
+        """이 종류의 알림 강도.
+
+        Returns:
+            종류에 고정된 `Severity`.
+        """
         return {
             "distress": Severity.CRITICAL,
             "listing_status": Severity.CRITICAL,
@@ -90,6 +116,8 @@ class RiskKind(str, Enum):
 
 @dataclass(frozen=True)
 class RiskDisclosure:
+    """위험 공시로 분류된 공시 한 건과 분류 근거."""
+
     disclosure: Disclosure
     kind: RiskKind
     #: 제목에서 실제로 걸린 표현. 왜 이렇게 분류됐는지 보여주기 위해 남긴다.
@@ -98,10 +126,20 @@ class RiskDisclosure:
 
     @property
     def severity(self) -> Severity:
+        """분류된 종류의 알림 강도.
+
+        Returns:
+            `kind.severity` 와 같다.
+        """
         return self.kind.severity
 
     @property
     def why(self) -> str:
+        """분류된 종류의 사실 설명.
+
+        Returns:
+            `kind.why` 와 같다.
+        """
         return self.kind.why
 
 
@@ -143,12 +181,26 @@ _RELEASE_SUFFIX = re.compile(r"(지정|사유)?(해제|해소)")
 
 
 def _squash(text: str) -> str:
-    """공백을 없애 '유상증자 결정' 같은 표기 흔들림을 흡수한다."""
+    """공백을 없애 '유상증자 결정' 같은 표기 흔들림을 흡수한다.
+
+    Args:
+        text: 공시 제목 등 원문 문자열.
+
+    Returns:
+        모든 공백을 뺀 문자열.
+    """
     return "".join(text.split())
 
 
 def classify(disclosure: Disclosure) -> RiskDisclosure | None:
-    """위험 공시면 분류 결과, 아니면 None."""
+    """위험 공시면 분류 결과, 아니면 None.
+
+    Args:
+        disclosure: 분류할 공시 한 건.
+
+    Returns:
+        처음 걸린 패턴으로 만든 `RiskDisclosure`. 걸린 게 없거나 상장 지위 해제 공시면 None.
+    """
     title = _squash(disclosure.report_nm)
     is_correction = bool(_CORRECTION.search(title))
 
@@ -167,7 +219,14 @@ def classify(disclosure: Disclosure) -> RiskDisclosure | None:
 
 
 def classify_all(disclosures: list[Disclosure]) -> list[RiskDisclosure]:
-    """위험 공시만 골라 심각도 높은 순으로."""
+    """위험 공시만 골라 심각도 높은 순으로.
+
+    Args:
+        disclosures: 분류할 공시 목록.
+
+    Returns:
+        위험 공시만, 강도 높은 순(같으면 접수일 최신 순).
+    """
     found = [r for r in (classify(d) for d in disclosures) if r is not None]
     found.sort(key=lambda r: (r.severity.rank, r.disclosure.rcept_dt), reverse=True)
     return found
@@ -179,7 +238,14 @@ MARKET_WIDE_MIN_SEVERITY = Severity.CRITICAL
 
 
 def is_market_wide(kind: RiskKind) -> bool:
-    """시장 전체 목록에 올리는 유형인가 (부도·회생 등, 관리종목·상장폐지 관련)."""
+    """시장 전체 목록에 올리는 유형인가 (부도·회생 등, 관리종목·상장폐지 관련).
+
+    Args:
+        kind: 위험 공시 종류.
+
+    Returns:
+        강도가 `MARKET_WIDE_MIN_SEVERITY` 이상이면 True.
+    """
     return kind.severity.rank >= MARKET_WIDE_MIN_SEVERITY.rank
 
 
@@ -187,5 +253,13 @@ def same_event_key(corp_code: str, rcept_dt: str, kind: RiskKind) -> tuple[str, 
     """한 사건이 여러 공시로 쪼개져 올 때 묶는 열쇠 — 같은 회사·같은 날·같은 종류.
 
     묶인 것 중에는 접수번호가 가장 빠른 것 하나를 대표로 남긴다 (`worker._collapse_same_event`).
+
+    Args:
+        corp_code: DART 고유번호.
+        rcept_dt: 접수일(YYYYMMDD).
+        kind: 위험 공시 종류.
+
+    Returns:
+        (회사, 접수일, 종류 값) 튜플.
     """
     return (corp_code, rcept_dt, kind.value)

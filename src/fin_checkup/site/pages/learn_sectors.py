@@ -33,6 +33,8 @@ from fin_checkup.site.related import next_reads
 
 @dataclass(frozen=True)
 class OwnBand:
+    """업종 경계값이 따로 있는 지표 하나 — 이름·경계값 문장·해설 페이지 경로."""
+
     label: str
     text: str
     path: str
@@ -40,6 +42,8 @@ class OwnBand:
 
 @dataclass(frozen=True)
 class SectorBlock:
+    """업종 구분 하나의 읽는 법 — 설명, ⊘ 지표, 업종 경계값, 일반 기준 지표, 업종 묶음."""
+
     reading: SectorReading
     caveats: tuple[Caveat, ...]
     own_bands: tuple[OwnBand, ...]
@@ -50,6 +54,15 @@ class SectorBlock:
 
 
 def sector_block(site: Site, reading: SectorReading) -> SectorBlock:
+    """업종 구분 하나의 블록 값.
+
+    Args:
+        site: 빌드 중인 사이트 (이 빌드에 있는 업종 묶음을 찾는다).
+        reading: 그 업종 구분의 설명 문장.
+
+    Returns:
+        ⊘ 지표·업종 경계값·일반 기준 지표·이 기준으로 판정된 회사가 있는 묶음.
+    """
     sector = reading.sector
     na = NOT_APPLICABLE_BY_SECTOR.get(sector, {})
     own, same = [], []
@@ -71,6 +84,14 @@ def sector_block(site: Site, reading: SectorReading) -> SectorBlock:
 
 
 def holding_group(site: Site) -> GroupLink | None:
+    """지주회사가 속한 업종 묶음 링크.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Returns:
+        이 빌드에 그 묶음이 없으면 None.
+    """
     code = HOLDING_COMPANY_CODE[:PEER_GROUP_DIGITS]
     members = peer_groups(site).get(code)
     return GroupLink(peer_group_info(code), sector_path(code), len(members)) if members else None
@@ -78,6 +99,14 @@ def holding_group(site: Site) -> GroupLink | None:
 
 @page("learn_sectors")
 def learn_sectors_page(site: Site) -> Iterator[Output]:
+    """업종별 읽는 법 `/learn/sectors/` 를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `learn/sectors/index.html` 하나.
+    """
     yield site.render(
         "learn/sectors.html",
         "learn/sectors/index.html",

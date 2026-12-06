@@ -17,7 +17,14 @@ PATH = "watch/index.html"
 
 
 def watch_entry(entry: CompanyEntry) -> dict[str, Any]:
-    """localStorage 항목 하나의 기준값 (watch.js 상단의 형식과 같다). `saved` 는 브라우저가 붙인다."""
+    """localStorage 항목 하나의 기준값 (watch.js 상단의 형식과 같다). `saved` 는 브라우저가 붙인다.
+
+    Args:
+        entry: 회사.
+
+    Returns:
+        `code`·`name`·`year`(최신 사업연도)·`signals`(지표 키 → 신호 키).
+    """
     data = entry.checkup
     return {
         "code": entry.stock_code,
@@ -29,9 +36,26 @@ def watch_entry(entry: CompanyEntry) -> dict[str, Any]:
 
 @company_context("watch")
 def watch_context(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """회사 페이지 '관심종목에 담기' 버튼이 저장할 값.
+
+    Args:
+        entry: 페이지를 만들 회사.
+        site: 빌드 중인 사이트 (쓰지 않는다 — 공급자 형식에 맞춘 인자).
+
+    Returns:
+        `watch_entry` 키 하나.
+    """
     return {"watch_entry": watch_entry(entry)}
 
 
 @page("watch")
 def watch_page(site: Site) -> Iterator[Output]:
+    """관심종목 빈 틀 `/watch/` 를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `watch/index.html` 하나.
+    """
     yield site.render("watch/index.html", PATH)

@@ -20,6 +20,7 @@ import os
 import sys
 from datetime import timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fin_checkup.alerts.bot import TelegramBot
 from fin_checkup.alerts.classify import Severity
@@ -32,7 +33,7 @@ from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.format import format_metric
-from fin_checkup.metrics.engine import Category, checkup
+from fin_checkup.metrics.engine import Category, Metric, checkup
 from fin_checkup.metrics.redflags import detect_red_flags
 from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
@@ -42,12 +43,34 @@ from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache, today_key
 from fin_checkup.storage.db import CacheLocked
 
+if TYPE_CHECKING:
+    # 모듈째 들여온다 — `_checkup_from_site` 가 CheckupResult·RedFlag 를 함수 안에서 같은 이름으로 들여온다.
+    from fin_checkup.metrics import engine, redflags
+    from fin_checkup.site.images.fonts import FontSet
 
-def _format(metric, currency: str = "KRW") -> str:
+
+def _format(metric: Metric, currency: str = "KRW") -> str:
+    """지표 값을 터미널에 보일 글자로 바꾼다.
+
+    Args:
+        metric: 표시할 지표.
+        currency: 금액 지표의 통화.
+
+    Returns:
+        `format.format_metric` 이 만든 표시용 문자열.
+    """
     return format_metric(metric, currency)
 
 
 async def cmd_setup(args: argparse.Namespace) -> int:
+    """`setup` — 설치 점검과 OpenDART 인증키 넣기 (onboarding.py).
+
+    Args:
+        args: `setup` 하위 명령의 인자.
+
+    Returns:
+        종료 코드 (`onboarding.run_setup` 의 반환값).
+    """
     from fin_checkup.onboarding import run_setup
 
     return await run_setup(
@@ -61,6 +84,14 @@ async def cmd_setup(args: argparse.Namespace) -> int:
 
 
 async def cmd_sync(args: argparse.Namespace) -> int:
+    """`sync` — corp_code 매핑을 갱신한다.
+
+    Args:
+        args: `sync` 하위 명령의 인자 (`force`).
+
+    Returns:
+        종료 코드. 인증키가 없으면 1.
+    """
     if not settings.has_api_key:
         print("DART_API_KEY가 없습니다. https://opendart.fss.or.kr 에서 발급 후 .env에 넣어주세요.")
         return 1
@@ -76,6 +107,12 @@ async def cmd_collect(args: argparse.Namespace) -> int:
 
     예산·일별 허용량(020)·시간에 걸려 멈춰도 받은 데까지는 캐시에 남고 0 으로 끝난다 — 다음 실행이
     이어받는다. 마지막 줄 `collect-summary {...}` 와 --summary-json 은 워크플로가 읽는다.
+
+    Args:
+        args: `collect` 하위 명령의 인자.
+
+    Returns:
+        종료 코드. 인증키가 없거나 오류가 이어져 멈췄으면 1.
     """
     import json
 
@@ -119,6 +156,14 @@ async def cmd_collect(args: argparse.Namespace) -> int:
 
 
 async def cmd_checkup(args: argparse.Namespace) -> int:
+    """`checkup` — 국내 상장사 건강검진. 인증키가 없으면 공개 사이트 데이터로 본다.
+
+    Args:
+        args: `checkup` 하위 명령의 인자 (`query`·`year`·`years`).
+
+    Returns:
+        종료 코드. 회사나 재무를 찾지 못하면 1.
+    """
     if not settings.has_api_key:
         return await _checkup_from_site(args)
     year = args.year if args.year is not None else default_fiscal_year()
@@ -161,6 +206,12 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
 
     MCP 서버와 같은 길(`mcp.core.diagnose_company`)이라 회사 찾기·판정이 사이트와 같다. 값을 다시
     계산하지 않고 사이트의 신호를 그대로 옮기며, 출처와 기준일을 화면에 적는다.
+
+    Args:
+        args: `checkup` 하위 명령의 인자 (`query`·`year`).
+
+    Returns:
+        종료 코드. 사이트를 읽지 못했거나 회사·연도 데이터가 없으면 1.
     """
     from fin_checkup.mcp import core
     from fin_checkup.mcp.client import SiteSource, SourceError
@@ -234,8 +285,15 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
     return 0
 
 
-def _basis(metric) -> str:
-    """지표 줄 아래의 근거 한 줄 — 신호등은 계산식·경계값과 함께 나간다(docs/REGULATORY.md)."""
+def _basis(metric: Metric) -> str:
+    """지표 줄 아래의 근거 한 줄 — 신호등은 계산식·경계값과 함께 나간다(docs/REGULATORY.md).
+
+    Args:
+        metric: 근거를 적을 지표.
+
+    Returns:
+        `계산식: … · 기준: …` 한 줄.
+    """
     if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
         # 사이트 문장('아래 대신 볼 것 참고')은 화면 배치를 가리킨다. 터미널에선 위 메모에
         # 이유·대신 볼 것이 있다.
@@ -245,7 +303,22 @@ def _basis(metric) -> str:
     return f"계산식: {metric.formula} · 기준: {threshold}"
 
 
-def _print_checkup(title: str, subtitle: str, result, red_flags, currency: str) -> None:
+def _print_checkup(
+    title: str,
+    subtitle: str,
+    result: engine.CheckupResult,
+    red_flags: list[redflags.RedFlag],
+    currency: str,
+) -> None:
+    """건강검진 결과를 터미널에 출력한다 — 지표·근거·위험 신호·신호 개수·면책 문구.
+
+    Args:
+        title: 첫 줄 제목.
+        subtitle: 제목 아래 기준 설명.
+        result: 지표 판정.
+        red_flags: 위험 신호.
+        currency: 금액 지표의 통화.
+    """
     print(f"\n{title}")
     print("=" * 64)
     print(subtitle)
@@ -277,7 +350,14 @@ def _print_checkup(title: str, subtitle: str, result, red_flags, currency: str) 
 
 
 async def cmd_us(args: argparse.Namespace) -> int:
-    """SEC EDGAR로 미국 상장기업 건강검진 (Phase 2)."""
+    """SEC EDGAR로 미국 상장기업 건강검진 (Phase 2).
+
+    Args:
+        args: `us` 하위 명령의 인자 (`ticker`·`year`·`years`).
+
+    Returns:
+        종료 코드. User-Agent 가 없거나 티커·10-K 를 찾지 못하면 1.
+    """
     if not settings.has_sec_user_agent:
         print(
             "SEC_USER_AGENT가 없습니다. SEC는 연락처가 담긴 User-Agent를 요구합니다.\n"
@@ -326,7 +406,14 @@ async def cmd_us(args: argparse.Namespace) -> int:
 
 
 async def cmd_watch(args: argparse.Namespace) -> int:
-    """관심종목 등록·조회·해제."""
+    """관심종목 등록·조회·해제.
+
+    Args:
+        args: `watch` 하위 명령의 인자 (`action`·`query`·`chat`).
+
+    Returns:
+        종료 코드. 검색어가 없거나 회사를 찾지 못하면 1.
+    """
     with Cache(settings.fin_checkup_db_path) as cache:
         service = CheckupService(cache)
 
@@ -364,6 +451,12 @@ async def cmd_account(args: argparse.Namespace) -> int:
 
     /accounts 는 이메일을 검증하지 않아 같은 이메일로 두 번 만들 수 없다(409). 키를 잃은
     사용자는 API 로는 복구할 길이 없다 — DB 에 손이 닿는 운영자가 여기서 새 키를 준다.
+
+    Args:
+        args: `account issue-key` 하위 명령의 인자 (`email`).
+
+    Returns:
+        종료 코드. 이메일 형식이 아니면 1.
     """
     try:
         email = normalize_email(args.email)
@@ -381,7 +474,14 @@ async def cmd_account(args: argparse.Namespace) -> int:
 
 
 async def cmd_poll(args: argparse.Namespace) -> int:
-    """관심종목의 최근 위험 공시를 훑어 알림을 보낸다."""
+    """관심종목의 최근 위험 공시를 훑어 알림을 보낸다.
+
+    Args:
+        args: `poll` 하위 명령의 인자.
+
+    Returns:
+        종료 코드. 인증키가 없으면 1.
+    """
     if not settings.has_api_key:
         print("DART_API_KEY가 없습니다.")
         return 1
@@ -431,6 +531,12 @@ async def cmd_bot(args: argparse.Namespace) -> int:
 
     한 프로세스에서 도는 이유는 DuckDB가 단일 writer라서다. 봇(관심종목 등록)과
     채널(시장 전체 CRITICAL)이 DART 수집을 공유해 호출량도 아낀다.
+
+    Args:
+        args: `bot` 하위 명령의 인자 (`channel`·`interval`).
+
+    Returns:
+        종료 코드. 텔레그램 토큰이나 인증키가 없거나 토큰을 확인하지 못하면 1.
     """
     if not settings.has_telegram:
         print(
@@ -465,7 +571,10 @@ async def cmd_bot(args: argparse.Namespace) -> int:
         scheduler = AlertScheduler(cache, worker, interval_seconds=args.interval)
 
         async def poll_disclosures() -> None:
-            """관심종목 알림 + 채널 브로드캐스트."""
+            """관심종목 알림 + 채널 브로드캐스트.
+
+            `args.interval` 초마다 끝없이 돈다. 채널 발송 실패는 출력만 하고 계속한다.
+            """
             while True:
                 await scheduler.run_once()
                 if args.channel:
@@ -495,6 +604,12 @@ async def cmd_serve(args: argparse.Namespace) -> int:
 
     이 프로세스가 캐시를 소유하고 알림 워커를 안에서 함께 돌린다. DuckDB가 단일
     writer라 워커를 따로 띄우면 락에서 부딪히기 때문이다.
+
+    Args:
+        args: `serve` 하위 명령의 인자 (`host`·`port`·`no_worker`).
+
+    Returns:
+        종료 코드. API 의존성이 없으면 1.
     """
     try:
         import uvicorn
@@ -519,6 +634,12 @@ async def cmd_backfill(args: argparse.Namespace) -> int:
 
     대조군을 매 조회마다 원본에서 다시 계산하면 12만 줄을 파싱하게 된다. 한 번
     채워두면 조회는 집계 쿼리 한 방으로 끝난다. DART 호출은 하지 않는다.
+
+    Args:
+        args: `backfill` 하위 명령의 인자 (`year`·`years`).
+
+    Returns:
+        종료 코드 (늘 0).
     """
     with Cache(settings.fin_checkup_db_path) as cache:
         service = CheckupService(cache)
@@ -530,7 +651,14 @@ async def cmd_backfill(args: argparse.Namespace) -> int:
 
 
 async def cmd_snapshot(args: argparse.Namespace) -> int:
-    """공개 스냅샷 export/import. 허용목록 테이블만 다룬다 (snapshot.py)."""
+    """공개 스냅샷 export/import. 허용목록 테이블만 다룬다 (snapshot.py).
+
+    Args:
+        args: `snapshot export|import` 하위 명령의 인자.
+
+    Returns:
+        종료 코드. 스냅샷 오류면 1.
+    """
     from fin_checkup.snapshot import SnapshotError, export_snapshot, import_snapshot
 
     try:
@@ -552,7 +680,14 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
 
 
 async def cmd_disclosures(args: argparse.Namespace) -> int:
-    """시장 전체 최근 위험 공시를 JSON 으로 쓴다 (사이트 재료). 호출은 dart_call_log 에 센다."""
+    """시장 전체 최근 위험 공시를 JSON 으로 쓴다 (사이트 재료). 호출은 dart_call_log 에 센다.
+
+    Args:
+        args: `disclosures fetch` 하위 명령의 인자 (`days`·`out`·`max_pages`).
+
+    Returns:
+        종료 코드. 인증키가 없거나, 일별 허용량을 넘을 수 있거나 넘었으면 1.
+    """
     from fin_checkup.dart.client import DartClient
     from fin_checkup.disclosures import fetch_recent_risks, worst_case_calls, write_json
 
@@ -570,6 +705,11 @@ async def cmd_disclosures(args: argparse.Namespace) -> int:
             return 1
 
         def record(endpoint: str) -> None:
+            """DART 호출 한 번을 캐시의 호출 기록에 남긴다.
+
+            Args:
+                endpoint: 부른 DART API 이름.
+            """
             cache.record_dart_call(endpoint, today_key())
 
         try:
@@ -590,7 +730,14 @@ async def cmd_disclosures(args: argparse.Namespace) -> int:
 
 
 async def cmd_budget(args: argparse.Namespace) -> int:
-    """오늘 DART를 몇 번 호출했는지."""
+    """오늘 DART를 몇 번 호출했는지.
+
+    Args:
+        args: `budget` 하위 명령의 인자 (쓰지 않는다).
+
+    Returns:
+        종료 코드 (늘 0).
+    """
     with Cache(settings.fin_checkup_db_path) as cache:
         service = CheckupService(cache)
         used, quota = service.dart_budget()
@@ -608,7 +755,14 @@ async def cmd_budget(args: argparse.Namespace) -> int:
 
 
 async def cmd_site_build(args: argparse.Namespace) -> int:
-    """캐시만 읽어 정적 사이트를 만든다. DART 를 부르지 않는다."""
+    """캐시만 읽어 정적 사이트를 만든다. DART 를 부르지 않는다.
+
+    Args:
+        args: `site build` 하위 명령의 인자.
+
+    Returns:
+        종료 코드. 캐시 DB·스냅샷 manifest 가 없거나 출력 폴더 문제로 멈추면 1.
+    """
     from fin_checkup.site.build import build_site
     from fin_checkup.site.buildinfo import read_snapshot_info
     from fin_checkup.site.context import OG_IMAGE_PAGE
@@ -629,6 +783,12 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
             return 1
 
     def progress(done: int, total: int) -> None:
+        """건강검진 진행 상황을 200곳마다, 그리고 끝에 출력한다.
+
+        Args:
+            done: 끝낸 회사 수.
+            total: 전체 회사 수.
+        """
         if done % 200 == 0 or done == total:
             print(f"  건강검진 {done:,}/{total:,}", flush=True)
 
@@ -690,7 +850,14 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
 
 
 async def cmd_site_check(args: argparse.Namespace) -> int:
-    """빌드된 사이트가 넘지 않는 선(면책·계산식·CSP·외부 스크립트·저장소·인증키)과 검색 노출 요소."""
+    """빌드된 사이트가 넘지 않는 선(면책·계산식·CSP·외부 스크립트·저장소·인증키)과 검색 노출 요소.
+
+    Args:
+        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`).
+
+    Returns:
+        종료 코드. 위반이 하나라도 있으면 1.
+    """
     from fin_checkup.site.buildinfo import check_freshness
     from fin_checkup.site.guard import check_coverage, check_site
     from fin_checkup.site.seo import check_seo
@@ -714,7 +881,14 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
 
 
 async def cmd_site_links(args: argparse.Namespace) -> int:
-    """빌드된 사이트의 내부 링크가 실제 파일·앵커로 이어지는지. 외부 링크는 목록만."""
+    """빌드된 사이트의 내부 링크가 실제 파일·앵커로 이어지는지. 외부 링크는 목록만.
+
+    Args:
+        args: `site links` 하위 명령의 인자 (`out_dir`·`base_url`).
+
+    Returns:
+        종료 코드. 폴더가 없거나 깨진 내부 링크가 있으면 1.
+    """
     from fin_checkup.site.links import check_links, format_report
 
     out = Path(args.out_dir)
@@ -734,7 +908,14 @@ async def cmd_site_links(args: argparse.Namespace) -> int:
 
 
 async def cmd_site_cards(args: argparse.Namespace) -> int:
-    """회사 한 곳의 카드뉴스 PNG 를 만든다. 캐시만 읽고, 어디에도 올리지 않는다 (docs/card-news.md)."""
+    """회사 한 곳의 카드뉴스 PNG 를 만든다. 캐시만 읽고, 어디에도 올리지 않는다 (docs/card-news.md).
+
+    Args:
+        args: `site cards` 하위 명령의 인자. `market` 이면 시장 전체 카드를 만든다.
+
+    Returns:
+        종료 코드. 인자가 둘 다 있거나 없으면 2, 글꼴·캐시·회사·재무가 없으면 1.
+    """
     import time
 
     from fin_checkup.site.build import HISTORY_YEARS, _offline_service
@@ -778,8 +959,17 @@ async def cmd_site_cards(args: argparse.Namespace) -> int:
     return 0
 
 
-async def _site_market_cards(args: argparse.Namespace, db_path: Path, fonts) -> int:
-    """시장 전체 카드뉴스 — 모집단·분포는 `/market/` 과 같다 (`collect_companies` · `site.groups`)."""
+async def _site_market_cards(args: argparse.Namespace, db_path: Path, fonts: FontSet) -> int:
+    """시장 전체 카드뉴스 — 모집단·분포는 `/market/` 과 같다 (`collect_companies` · `site.groups`).
+
+    Args:
+        args: `site cards --market` 의 인자 (`year`·`out`·`base_url`).
+        db_path: 읽을 캐시 DB.
+        fonts: 카드에 쓸 글꼴.
+
+    Returns:
+        종료 코드. 그 사업연도 재무가 있는 회사가 없으면 1.
+    """
     import time
 
     from fin_checkup.site.build import collect_companies
@@ -804,6 +994,16 @@ async def _site_market_cards(args: argparse.Namespace, db_path: Path, fonts) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
+    """명령줄을 해석해 하위 명령을 실행한다.
+
+    캐시 잠금·DART 오류·Ctrl+C 는 트레이스백 대신 한 줄 안내와 종료 코드로 바꾼다.
+
+    Args:
+        argv: 명령줄 인자. 없으면 `sys.argv[1:]`.
+
+    Returns:
+        종료 코드. 캐시 잠금·DART 오류는 1, Ctrl+C 는 130.
+    """
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 
     parser = argparse.ArgumentParser(prog="fin-checkup", description="DART 재무 건강검진")

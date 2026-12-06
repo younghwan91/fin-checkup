@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     )
 
     def __init__(self, **values: Any) -> None:
+        """설정을 읽는다. `_env_file` 을 주지 않으면 `onboarding.env_files()` 의 파일 목록을 쓴다.
+
+        Args:
+            **values: pydantic-settings 에 그대로 넘길 필드 값과 `_env_file` 같은 옵션.
+
+        Raises:
+            pydantic.ValidationError: 읽은 값이 필드 타입과 맞지 않을 때.
+        """
         if "_env_file" not in values:
             from fin_checkup.onboarding import env_files
 
@@ -66,14 +74,29 @@ class Settings(BaseSettings):
 
     @property
     def has_api_key(self) -> bool:
+        """DART 인증키가 비어 있지 않은지.
+
+        Returns:
+            공백을 뺀 `dart_api_key` 가 있으면 True.
+        """
         return bool(self.dart_api_key.strip())
 
     @property
     def has_telegram(self) -> bool:
+        """텔레그램 봇 토큰이 비어 있지 않은지.
+
+        Returns:
+            공백을 뺀 `telegram_bot_token` 이 있으면 True.
+        """
         return bool(self.telegram_bot_token.strip())
 
     @property
     def has_sec_user_agent(self) -> bool:
+        """SEC 가 요구하는 User-Agent(연락처)가 비어 있지 않은지.
+
+        Returns:
+            공백을 뺀 `sec_user_agent` 가 있으면 True.
+        """
         return bool(self.sec_user_agent.strip())
 
 

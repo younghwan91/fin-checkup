@@ -35,12 +35,30 @@ _END = "끝에 면책 문구와 회사 페이지 링크를 붙여 줘."
 
 @dataclass(frozen=True)
 class Prompt:
+    """서비스 하나에 붙여 넣는 프롬프트.
+
+    Attributes:
+        service: 서비스 이름(ChatGPT·Claude …).
+        how: 붙여 넣는 법 한 줄.
+        text: 붙여 넣을 프롬프트 본문.
+    """
+
     service: str
     how: str
     text: str
 
 
 def prompts(base: str, first: str, second: str) -> list[Prompt]:
+    """서비스별 프롬프트 목록을 만든다.
+
+    Args:
+        base: `llms.txt` 앞에 붙일 사이트 절대주소(끝에 `/`).
+        first: 진단 예시로 넣을 첫 회사 이름.
+        second: 비교 예시로 넣을 두 번째 회사 이름.
+
+    Returns:
+        ChatGPT·Claude·Perplexity·비교 순서의 프롬프트.
+    """
     llms = base + LLMS
     return [
         Prompt(
@@ -69,6 +87,14 @@ def prompts(base: str, first: str, second: str) -> list[Prompt]:
 
 @page("agents")
 def agents_page(site: Site) -> Iterator[Output]:
+    """`/agents/` 페이지를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `agents/index.html` 하나.
+    """
     base = site.base_url if site.has_absolute_base else PUBLIC_URL
     examples = example_entries(site)
     code = examples[0].stock_code if examples else "005930"

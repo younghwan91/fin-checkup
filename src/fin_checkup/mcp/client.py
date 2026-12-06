@@ -50,6 +50,8 @@ class NotFound(SourceError):
 
 @dataclass(frozen=True)
 class Fetched:
+    """출처에서 받은 JSON 문서 한 개와 받은 시각·신선도."""
+
     data: Any
     #: 받은 시각(epoch 초).
     fetched_at: float
@@ -64,18 +66,56 @@ class Source(Protocol):
     mode: str
     base_url: str
 
-    async def search_index(self) -> Fetched: ...
+    async def search_index(self) -> Fetched:
+        """회사 찾기 색인(`search-index.json`).
 
-    async def company(self, stock_code: str, year: int | None = None) -> Fetched: ...
+        Returns:
+            `{"year", "companies": [...]}` 문서.
+        """
+        ...
 
-    async def build_info(self) -> Fetched: ...
+    async def company(self, stock_code: str, year: int | None = None) -> Fetched:
+        """회사 하나의 진단 문서(`api/c/<코드>.json` 과 같은 스키마).
 
-    async def disclosures(self) -> Fetched: ...
+        Args:
+            stock_code: 6자리 종목코드.
+            year: 사업연도. None 이면 출처의 최신 연도.
 
-    async def aclose(self) -> None: ...
+        Returns:
+            회사 진단 문서.
+        """
+        ...
+
+    async def build_info(self) -> Fetched:
+        """데이터 신선도 문서(`build.json`).
+
+        Returns:
+            빌드 날짜·사업연도 등을 담은 문서.
+        """
+        ...
+
+    async def disclosures(self) -> Fetched:
+        """최근 위험 공시 문서(`data/disclosures.json`).
+
+        Returns:
+            위험 공시 목록 문서.
+        """
+        ...
+
+    async def aclose(self) -> None:
+        """출처가 연 연결·캐시를 닫는다."""
+        ...
 
 
 def _normalize_base(url: str) -> str:
+    """사이트 주소 끝에 '/' 를 붙인다(이미 있으면 그대로).
+
+    Args:
+        url: 사이트 주소.
+
+    Returns:
+        '/' 로 끝나는 주소.
+    """
     return url if url.endswith("/") else url + "/"
 
 
@@ -94,6 +134,16 @@ class SiteSource:
         clock: Callable[[], float] = time.time,
         timeout: float = 20.0,
     ) -> None:
+        """사이트 출처를 만든다. HTTP 연결은 처음 받을 때 연다.
+
+        Args:
+            base_url: 사이트 주소.
+            cache_dir: 디스크 캐시 폴더. None 이면 메모리 캐시만.
+            ttl: 받은 사본을 다시 묻지 않고 쓰는 시간(초).
+            http: 쓸 HTTP 클라이언트. None 이면 직접 만들고 `aclose` 에서 닫는다.
+            clock: 지금 시각(epoch 초)을 주는 함수(테스트에서 바꿔 끼운다).
+            timeout: 직접 만드는 HTTP 클라이언트의 요청 제한 시간(초).
+        """
         self.base_url = _normalize_base(base_url)
         self.cache_dir = cache_dir
         self.ttl = ttl
@@ -107,35 +157,108 @@ class SiteSource:
     # ── 공개 메서드 ────────────────────────────────────────────────
 
     async def search_index(self) -> Fetched:
+        """회사 찾기 색인(`search-index.json`).
+
+        Returns:
+            색인 문서.
+
+        Raises:
+            NotFound: 사이트가 404 를 줄 때.
+            SourceError: 받지 못했고 예전 사본도 없을 때.
+        """
         return await self.get_json("search-index.json")
 
     async def company(self, stock_code: str, year: int | None = None) -> Fetched:
+        """회사 하나의 진단 문서(`api/c/<코드>.json`).
+
+        Args:
+            stock_code: 6자리 종목코드.
+            year: 무시한다 — 사이트는 최신 사업연도 하나만 싣는다.
+
+        Returns:
+            회사 진단 문서.
+
+        Raises:
+            NotFound: 사이트에 그 회사 문서가 없을 때.
+            SourceError: 받지 못했고 예전 사본도 없을 때.
+        """
         # 사이트는 최신 사업연도 하나만 싣는다. 다른 연도는 core 가 '없다' 고 답한다.
         return await self.get_json(f"api/c/{stock_code}.json")
 
     async def build_info(self) -> Fetched:
+        """데이터 신선도 문서(`build.json`).
+
+        Returns:
+            빌드 정보 문서.
+
+        Raises:
+            NotFound: 사이트가 404 를 줄 때.
+            SourceError: 받지 못했고 예전 사본도 없을 때.
+        """
         return await self.get_json("build.json")
 
     async def disclosures(self) -> Fetched:
+        """최근 위험 공시 문서(`data/disclosures.json`).
+
+        Returns:
+            위험 공시 목록 문서.
+
+        Raises:
+            NotFound: 사이트가 404 를 줄 때.
+            SourceError: 받지 못했고 예전 사본도 없을 때.
+        """
         return await self.get_json("data/disclosures.json")
 
     async def aclose(self) -> None:
+        """직접 만든 HTTP 클라이언트면 닫는다. 넘겨받은 클라이언트는 그대로 둔다."""
         if self._http is not None and self._owns_http:
             await self._http.aclose()
             self._http = None
 
     def url_for(self, path: str) -> str:
+        """사이트 안 경로의 전체 주소.
+
+        Args:
+            path: 사이트 루트 기준 경로(앞의 '/' 는 무시).
+
+        Returns:
+            `base_url` 을 붙인 주소.
+        """
         return self.base_url + path.lstrip("/")
 
     # ── 캐시 ─────────────────────────────────────────────────────
 
     async def get_json(self, path: str) -> Fetched:
+        """경로 하나의 JSON 을 캐시를 거쳐 받는다. 같은 주소의 동시 요청은 하나로 줄 세운다.
+
+        Args:
+            path: 사이트 루트 기준 경로.
+
+        Returns:
+            받은 문서(네트워크 장애 때 예전 사본이면 `stale=True`).
+
+        Raises:
+            NotFound: 사이트가 404 를 줄 때.
+            SourceError: 받지 못했고 예전 사본도 없을 때.
+        """
         url = self.url_for(path)
         lock = self._locks.setdefault(url, asyncio.Lock())
         async with lock:
             return await self._get(url)
 
     async def _get(self, url: str) -> Fetched:
+        """TTL 안이면 캐시, 지나면 ETag·Last-Modified 로 다시 묻고 304 면 사본을 쓴다.
+
+        Args:
+            url: 받을 주소.
+
+        Returns:
+            받은 문서(예전 사본이면 `stale=True`).
+
+        Raises:
+            NotFound: 404 일 때.
+            SourceError: 연결 실패·4xx/5xx·JSON 아닌 응답인데 예전 사본도 없을 때.
+        """
         now = self._clock()
         entry = self._memory.get(url) or self._read_disk(url)
         if entry is not None:
@@ -179,6 +302,19 @@ class SiteSource:
         return Fetched(data, now, url=url)
 
     def _fallback(self, url: str, entry: dict[str, Any] | None, reason: str) -> Fetched:
+        """새로 받지 못했을 때 — 예전 사본이 있으면 `stale` 로 쓰고, 없으면 오류.
+
+        Args:
+            url: 받으려던 주소.
+            entry: 메모리·디스크에 있던 사본. 없으면 None.
+            reason: 실패 이유(메시지에 들어간다).
+
+        Returns:
+            `stale=True` 인 예전 사본.
+
+        Raises:
+            SourceError: 예전 사본이 없을 때.
+        """
         if entry is not None:
             logger.warning("[mcp] %s 새로 받지 못해 예전 사본을 쓴다: %s", url, reason)
             return Fetched(entry["data"], entry["fetched_at"], stale=True, url=url)
@@ -188,6 +324,11 @@ class SiteSource:
         )
 
     def _client(self) -> httpx.AsyncClient:
+        """HTTP 클라이언트. 없으면 User-Agent·리다이렉트 설정으로 새로 만든다.
+
+        Returns:
+            쓸 HTTP 클라이언트.
+        """
         if self._http is None:
             self._http = httpx.AsyncClient(
                 timeout=self._timeout,
@@ -197,12 +338,28 @@ class SiteSource:
         return self._http
 
     def _disk_path(self, url: str) -> Path | None:
+        """주소의 디스크 캐시 파일 경로(주소 SHA-256 앞 32자).
+
+        Args:
+            url: 캐시할 주소.
+
+        Returns:
+            캐시 파일 경로. 디스크 캐시가 꺼져 있으면 None.
+        """
         if self.cache_dir is None:
             return None
         digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
         return self.cache_dir / f"{digest}.json"
 
     def _read_disk(self, url: str) -> dict[str, Any] | None:
+        """디스크 캐시에서 사본을 읽는다. 깨졌거나 다른 주소의 것이면 없는 것으로 친다.
+
+        Args:
+            url: 찾을 주소.
+
+        Returns:
+            url·etag·last_modified·fetched_at·data 사전. 없거나 못 읽으면 None.
+        """
         path = self._disk_path(url)
         if path is None or not path.is_file():
             return None
@@ -215,6 +372,12 @@ class SiteSource:
         return entry
 
     def _remember(self, url: str, entry: dict[str, Any]) -> None:
+        """사본을 메모리와 (켜져 있으면) 디스크에 남긴다. 디스크 쓰기 실패는 무시한다.
+
+        Args:
+            url: 주소.
+            entry: 남길 사본.
+        """
         self._memory[url] = entry
         path = self._disk_path(url)
         if path is None:
@@ -230,6 +393,7 @@ class SiteSource:
             logger.debug("[mcp] 디스크 캐시 쓰기 실패", exc_info=True)
 
     def _prune(self) -> None:
+        """디스크 캐시 파일이 `DISK_CACHE_MAX_FILES` 를 넘으면 오래된 것부터 지운다."""
         assert self.cache_dir is not None
         files = sorted(self.cache_dir.glob("*.json"), key=lambda p: p.stat().st_mtime)
         for old in files[: max(0, len(files) - DISK_CACHE_MAX_FILES)]:
@@ -245,6 +409,13 @@ class LocalSource:
     mode = "local"
 
     def __init__(self, db_path: Path | str, *, base_url: str = DEFAULT_BASE_URL, cache: Any = None) -> None:
+        """로컬 출처를 만든다. DB 는 처음 쓸 때 읽기 전용으로 연다.
+
+        Args:
+            db_path: DuckDB 캐시 파일 경로.
+            base_url: 결과 문서의 링크에 쓸 사이트 주소.
+            cache: 이미 연 `Cache`. None 이면 직접 열고 `aclose` 에서 닫는다.
+        """
         self.db_path = Path(db_path)
         self.base_url = _normalize_base(base_url)
         self._cache = cache
@@ -253,6 +424,14 @@ class LocalSource:
         self._index: Fetched | None = None
 
     def _open(self) -> Any:
+        """캐시 DB 를 (처음이면 읽기 전용으로 열어) 돌려준다.
+
+        Returns:
+            `Cache`.
+
+        Raises:
+            SourceError: DB 파일이 없거나, 다른 프로세스가 쓰고 있어 열지 못할 때.
+        """
         if self._cache is None:
             from fin_checkup.storage import Cache
 
@@ -271,6 +450,14 @@ class LocalSource:
         return self._cache
 
     def _service(self) -> Any:
+        """인증키를 비운 `CheckupService` — 캐시에 없는 값은 DART 에서 받지 않고 '없다' 로 끝낸다.
+
+        Returns:
+            `CheckupService`.
+
+        Raises:
+            SourceError: 캐시 DB 를 열지 못할 때(`_open`).
+        """
         from fin_checkup.config import Settings
         from fin_checkup.service import CheckupService
 
@@ -278,6 +465,14 @@ class LocalSource:
         return CheckupService(self._open(), settings=Settings(_env_file=None, dart_api_key=""))
 
     def latest_year(self) -> int:
+        """캐시에 재무가 있는 가장 최근 사업연도(기본 사업연도부터 4년 거슬러). 한 번 정하면 기억한다.
+
+        Returns:
+            사업연도. 4년 안에 하나도 없으면 기본 사업연도.
+
+        Raises:
+            SourceError: 캐시 DB 를 열지 못할 때.
+        """
         if self._year is None:
             from fin_checkup.fiscal import default_fiscal_year
 
@@ -290,6 +485,14 @@ class LocalSource:
         return self._year
 
     async def search_index(self) -> Fetched:
+        """최신 사업연도에 재무가 있는 상장사로 사이트와 같은 모양의 색인을 만든다. 한 번 만들면 기억한다.
+
+        Returns:
+            `{"year", "companies": [...]}` 문서(market·sector 는 None).
+
+        Raises:
+            SourceError: 캐시 DB 를 열지 못할 때.
+        """
         if self._index is None:
             from fin_checkup.site.hangul import chosung
 
@@ -309,6 +512,19 @@ class LocalSource:
         return self._index
 
     async def company(self, stock_code: str, year: int | None = None) -> Fetched:
+        """캐시만으로 진단해 사이트와 같은 모양(`company_json`)의 문서를 만든다.
+
+        Args:
+            stock_code: 6자리 종목코드.
+            year: 사업연도. None 이면 `latest_year()`.
+
+        Returns:
+            회사 진단 문서.
+
+        Raises:
+            NotFound: 캐시에 그 회사가 없거나, 그 사업연도 재무가 없을 때.
+            SourceError: 캐시 DB 를 열지 못할 때.
+        """
         from fin_checkup.clock import kst_today
         from fin_checkup.site.context import CompanyEntry
         from fin_checkup.site.pages.api import company_json
@@ -326,6 +542,14 @@ class LocalSource:
         return Fetched(doc, time.time())
 
     async def build_info(self) -> Fetched:
+        """로컬 캐시의 신선도 — DB 경로와 재무가 있는 사업연도들.
+
+        Returns:
+            source·db_path·fiscal_year·fiscal_years_in_data 문서.
+
+        Raises:
+            SourceError: 캐시 DB 를 열지 못할 때.
+        """
         year = self.latest_year()
         years = [y for y in range(year - 4, year + 1) if self._open().list_listed_with_statements(y)]
         return Fetched(
@@ -339,15 +563,26 @@ class LocalSource:
         )
 
     async def disclosures(self) -> Fetched:
+        """로컬 모드에는 위험 공시 목록이 없다 — 값을 돌려주지 않고 언제나 예외를 낸다.
+
+        Raises:
+            NotFound: 언제나.
+        """
         raise NotFound("로컬 모드는 최근 위험 공시 목록을 갖고 있지 않다 — 공개 사이트 모드에서 쓸 수 있다")
 
     async def aclose(self) -> None:
+        """직접 연 캐시 DB 면 닫는다. 넘겨받은 캐시는 그대로 둔다."""
         if self._cache is not None and self._owns_cache:
             self._cache.close()
             self._cache = None
 
 
 def _settings() -> Any:
+    """전역 설정을 새로 읽는다. `fin_checkup.config` 는 여기서야 import 한다(모듈 docstring 참고).
+
+    Returns:
+        `config.Settings`.
+    """
     from fin_checkup.config import Settings
 
     return Settings()
@@ -365,6 +600,13 @@ def source_from_env(env: Mapping[str, str] | None = None, settings: Any = None) 
     파일 — CLI 와 같은 캐시. 전에는 파일에 적은 값을 무시하고 `data/fin_checkup.duckdb` 를 열었다).
     `site+dart`·`dart` 의 개인 캐시는 환경변수가 없으면 `<캐시 폴더>/dart.duckdb` — 설정 파일의 CLI 캐시를 쓰지 않는다
     (DuckDB 는 writer 가 하나라 `serve`·수집과 부딪치지 않게).
+
+    Args:
+        env: 읽을 환경변수 사전. None 이면 `os.environ`.
+        settings: `config.Settings`. None 이면 필요할 때 새로 읽는다.
+
+    Returns:
+        `LocalSource`·`SiteSource`·`DartLiveSource` 중 하나.
     """
     mcp = McpSettings.from_env(env)
     if mcp.source == "local":

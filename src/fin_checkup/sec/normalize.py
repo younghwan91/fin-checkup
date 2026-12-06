@@ -31,6 +31,15 @@ MIN_ANNUAL_DAYS = 300
 
 @dataclass(frozen=True)
 class TagSpec:
+    """`Financials` 필드 하나를 채울 US-GAAP 태그 후보와 읽는 방법.
+
+    Attributes:
+        field: 채울 `Financials` 필드 이름.
+        tags: 우선순위 순 US-GAAP 태그.
+        is_flow: 기간 값(손익·현금흐름)이면 True, 시점 값(재무상태표)이면 False.
+        absolute: 절댓값으로 바꿔 쓸지.
+    """
+
     field: str
     #: 우선순위 순서. 앞에 있는 태그가 먼저 잡힌다.
     tags: tuple[str, ...]
@@ -108,6 +117,14 @@ TAG_SPECS: tuple[TagSpec, ...] = (
 
 
 def _parse_date(value: Any) -> date | None:
+    """`YYYY-MM-DD` 문자열을 날짜로. 형식이 다르면 None.
+
+    Args:
+        value: companyfacts 항목의 `start`·`end` 값.
+
+    Returns:
+        파싱한 날짜. 10자리 문자열이 아니거나 날짜가 아니면 None.
+    """
     if not isinstance(value, str) or len(value) != 10:
         return None
     try:
@@ -136,7 +153,15 @@ RECEIVABLE_TAG_SOURCE = {
 }
 
 
-def _is_annual_form(entry: dict) -> bool:
+def _is_annual_form(entry: dict[str, Any]) -> bool:
+    """10-K 계열(10-K·10-K/A 등) 공시에서 온 값인지.
+
+    Args:
+        entry: companyfacts `units.USD` 의 항목 하나.
+
+    Returns:
+        `form` 이 "10-K" 로 시작하면 True.
+    """
     return str(entry.get("form", "")).startswith("10-K")
 
 
@@ -146,13 +171,30 @@ EARLY_JANUARY_CUTOFF_DAY = 7
 
 
 def _fiscal_year_of(end: date) -> int:
+    """결산일이 속한 회계연도. 1월 초(`EARLY_JANUARY_CUTOFF_DAY` 이하) 결산은 전년도로 본다.
+
+    Args:
+        end: 회계기간 종료일.
+
+    Returns:
+        회계연도.
+    """
     if end.month == 1 and end.day <= EARLY_JANUARY_CUTOFF_DAY:
         return end.year - 1
     return end.year
 
 
-def _pick(units: list[dict], fiscal_year: int, is_flow: bool) -> float | None:
-    """해당 회계연도의 연간 값 하나를 고른다."""
+def _pick(units: list[dict[str, Any]], fiscal_year: int, is_flow: bool) -> float | None:
+    """해당 회계연도의 연간 값 하나를 고른다.
+
+    Args:
+        units: 한 태그의 `units.USD` 항목들.
+        fiscal_year: 고를 회계연도.
+        is_flow: 기간 값이면 True — 기간이 `MIN_ANNUAL_DAYS` 이상인 것만 연간으로 인정한다.
+
+    Returns:
+        조건에 맞는 항목 중 가장 나중에 제출된 값. 없으면 None.
+    """
     candidates: list[dict] = []
     for entry in units:
         if not _is_annual_form(entry):
@@ -176,18 +218,37 @@ def _pick(units: list[dict], fiscal_year: int, is_flow: bool) -> float | None:
     return float(candidates[-1]["val"])
 
 
-def _pick_tag(us_gaap: dict, tag: str, fiscal_year: int, is_flow: bool) -> float | None:
+def _pick_tag(us_gaap: dict[str, Any], tag: str, fiscal_year: int, is_flow: bool) -> float | None:
+    """태그 하나의 USD 값 중 해당 회계연도 연간 값을 고른다.
+
+    Args:
+        us_gaap: companyfacts 의 `facts.us-gaap` 객체.
+        tag: US-GAAP 태그 이름.
+        fiscal_year: 고를 회계연도.
+        is_flow: 기간 값이면 True.
+
+    Returns:
+        고른 값. 태그나 USD 단위가 없거나 맞는 값이 없으면 None.
+    """
     units = us_gaap.get(tag, {}).get("units", {}).get("USD")
     return _pick(units, fiscal_year, is_flow) if units else None
 
 
 def _interest_expense(
-    us_gaap: dict, fiscal_year: int, gross: float | None
+    us_gaap: dict[str, Any], fiscal_year: int, gross: float | None
 ) -> tuple[float | None, InterestSource | None]:
     """이자비용과 그 출처: 총액 태그 → 이자 지급액(InterestPaidNet) → 순이자비용(대체값).
 
     DART 와 같은 순서다. 지급 0 은 무차입의 증거가 아니라 다음으로 내려가고, 순액 0 은
     '이자비용 = 이자수익' 이라 이자가 없다는 뜻이 아니어서 쓰지 않는다.
+
+    Args:
+        us_gaap: companyfacts 의 `facts.us-gaap` 객체.
+        fiscal_year: 회계연도.
+        gross: `TAG_SPECS` 로 찾은 총액 이자비용(없으면 None).
+
+    Returns:
+        (이자비용, 출처). 어느 것도 못 쓰면 (None, None).
     """
     if gross is not None:
         return gross, InterestSource.INCOME_STATEMENT
@@ -216,11 +277,18 @@ TEMPORARY_EQUITY_PART_TAGS = (
 )
 
 
-def _derived_liabilities(us_gaap: dict, fiscal_year: int) -> float | None:
+def _derived_liabilities(us_gaap: dict[str, Any], fiscal_year: int) -> float | None:
     """부채및자본총계 − 자본(비지배지분 포함) − 임시자본.
 
     비지배지분 포함 자본 태그가 없으면 지배주주 몫 자본은 비지배지분이 없을 때만 쓴다 — 아니면 빼는 자본이
     모자라 부채가 부풀려진다. 그럴 땐 추정하지 않는다(⚫).
+
+    Args:
+        us_gaap: companyfacts 의 `facts.us-gaap` 객체.
+        fiscal_year: 회계연도.
+
+    Returns:
+        회계 항등식으로 되살린 총부채. 필요한 태그가 없으면 None.
     """
     total = _pick_tag(us_gaap, LIABILITIES_AND_EQUITY_TAG, fiscal_year, False)
     if total is None:
@@ -241,11 +309,17 @@ def _derived_liabilities(us_gaap: dict, fiscal_year: int) -> float | None:
     return total - equity - temporary
 
 
-def latest_fiscal_year(facts: dict) -> int | None:
+def latest_fiscal_year(facts: dict[str, Any]) -> int | None:
     """그 회사가 낸 가장 최근 10-K 의 회계연도. 10-K 가 없으면 None.
 
     회계연도가 12월에 끝나지 않는 회사(AAPL 9월·MSFT 6월·WMT 1월)는 달력으로 정한 기본값보다
     한 해 앞선 10-K 를 이미 냈을 수 있다(#46). 지표에 쓰는 태그의 10-K 기간 끝만 본다.
+
+    Args:
+        facts: companyfacts JSON 원본.
+
+    Returns:
+        가장 최근 10-K 회계연도. 없으면 None.
     """
     us_gaap = facts.get("facts", {}).get("us-gaap", {})
     years = [
@@ -259,13 +333,21 @@ def latest_fiscal_year(facts: dict) -> int | None:
 
 
 def normalize_company_facts(
-    facts: dict,
+    facts: dict[str, Any],
     fiscal_year: int,
     cik: str = "",
 ) -> Financials | None:
     """companyfacts 응답에서 한 회계연도를 뽑아 Financials로.
 
     필요한 계정을 하나도 못 찾으면 None (그 해 10-K가 없다는 뜻).
+
+    Args:
+        facts: companyfacts JSON 원본.
+        fiscal_year: 뽑을 회계연도.
+        cik: `corp_code` 자리에 넣을 CIK. 비우면 `facts["cik"]`.
+
+    Returns:
+        그 해 재무제표. us-gaap 객체가 없거나 계정을 하나도 못 찾으면 None.
     """
     us_gaap = facts.get("facts", {}).get("us-gaap", {})
     if not us_gaap:

@@ -39,17 +39,39 @@ SIGNAL_ORDER = (
 
 
 def peer_group_of(entry: CompanyEntry) -> str:
-    """회사의 업종 묶음 코드. 업종코드가 없으면 빈 문자열(업종 페이지 없음)."""
+    """회사의 업종 묶음 코드. 업종코드가 없으면 빈 문자열(업종 페이지 없음).
+
+    Args:
+        entry: 회사.
+
+    Returns:
+        업종 묶음 코드 (KSIC 앞 두 자리), 또는 빈 문자열.
+    """
     company = entry.checkup.company
     return peer_group_for(company.industry_code if company else None)
 
 
 def sector_path(code: str) -> str:
+    """업종 페이지의 사이트 내 경로.
+
+    Args:
+        code: 업종 묶음 코드.
+
+    Returns:
+        `s/<코드>/`.
+    """
     return f"s/{code}/"
 
 
 def by_name(entries: Iterable[CompanyEntry]) -> list[CompanyEntry]:
-    """이름순(같은 이름이면 종목코드순). 지표 값으로 정렬하는 목록은 만들지 않는다."""
+    """이름순(같은 이름이면 종목코드순). 지표 값으로 정렬하는 목록은 만들지 않는다.
+
+    Args:
+        entries: 회사들.
+
+    Returns:
+        이름순으로 정렬한 목록.
+    """
     return sorted(entries, key=lambda e: (e.name, e.stock_code))
 
 
@@ -60,6 +82,12 @@ def peer_groups(site: Site) -> dict[str, list[CompanyEntry]]:
     """묶음 코드 → 소속 회사(이름순), 코드순. 업종코드가 없는 회사는 빠진다.
 
     회사 페이지마다 부르므로 같은 빌드(같은 Site 객체)에서는 한 번만 계산한다.
+
+    Args:
+        site: 빌드 공유 상태.
+
+    Returns:
+        업종 묶음 코드 → 소속 회사(이름순). 코드순.
     """
     global _GROUPS_MEMO
     if _GROUPS_MEMO is not None and _GROUPS_MEMO[0] is site:
@@ -76,6 +104,8 @@ def peer_groups(site: Site) -> dict[str, list[CompanyEntry]]:
 
 @dataclass(frozen=True)
 class SignalShare:
+    """한 지표에서 신호 하나를 받은 회사 수와 비율."""
+
     signal: Signal
     count: int
     #: 전체(회사 수) 대비 %. 소수 첫째 자리.
@@ -108,15 +138,29 @@ class Distribution:
 
     @property
     def key(self) -> str:
+        """지표 key.
+
+        Returns:
+            `spec.key`.
+        """
         return self.spec.key
 
     @property
     def enough(self) -> bool:
+        """표본이 `MIN_PEERS` 이상이라 중앙값·사분위를 냈는가.
+
+        Returns:
+            중앙값이 있으면 True.
+        """
         return self.median is not None
 
     @property
     def excluded_text(self) -> str:
-        """분포에서 뺀 회사를 이유별로. 뺀 회사가 없으면 빈 문자열."""
+        """분포에서 뺀 회사를 이유별로. 뺀 회사가 없으면 빈 문자열.
+
+        Returns:
+            이유별 회사 수를 쉼표로 이은 문장.
+        """
         parts = []
         if self.missing:
             parts.append(f"값이 없는 ⚫ {self.missing:,}곳")
@@ -129,7 +173,14 @@ class Distribution:
         return ", ".join(parts)
 
     def text(self, value: float | None) -> str:
-        """분포 값 표시. 금액은 원화 축약(`format_money`), 비율은 소수 둘째 자리 + 단위."""
+        """분포 값 표시. 금액은 원화 축약(`format_money`), 비율은 소수 둘째 자리 + 단위.
+
+        Args:
+            value: 분포 값 (중앙값·사분위 등). 없으면 None.
+
+        Returns:
+            화면 문자열. None 이면 "—".
+        """
         if value is None:
             return "—"
         if self.spec.unit == MONEY:
@@ -138,6 +189,15 @@ class Distribution:
 
 
 def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
+    """지표 하나의 분포 — ⚫·⊘·원화 아닌 금액을 빼고, 표본이 충분하면 중앙값·사분위·10/90 분위.
+
+    Args:
+        spec: 지표 정의.
+        entries: 모집단 회사들.
+
+    Returns:
+        분포와 뺀 회사 수, 신호별 비율.
+    """
     values: list[float] = []
     counts: Counter[Signal] = Counter()
     missing = judged_without_value = not_applicable = other_currency = 0
@@ -188,5 +248,12 @@ def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
 
 
 def distributions(entries: list[CompanyEntry]) -> list[Distribution]:
-    """지표 17개, 엔진 정의 순서."""
+    """지표 17개, 엔진 정의 순서.
+
+    Args:
+        entries: 모집단 회사들.
+
+    Returns:
+        지표마다 분포 하나.
+    """
     return [distribution(spec, entries) for spec in METRIC_DEFS]

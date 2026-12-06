@@ -36,7 +36,11 @@ _CODE_SUFFIXES = frozenset({".py", ".html", ".xml", ".svg", ".css", ".js", ".jso
 
 @cache
 def code_version() -> str:
-    """`fin_checkup` 패키지 소스·템플릿·정적 파일의 내용 해시. 프로세스마다 한 번 계산한다."""
+    """`fin_checkup` 패키지 소스·템플릿·정적 파일의 내용 해시. 프로세스마다 한 번 계산한다.
+
+    Returns:
+        SHA-256 16진수 문자열.
+    """
     root = Path(fin_checkup.__file__).parent
     digest = hashlib.sha256()
     for path in sorted(p for p in root.rglob("*") if p.is_file() and p.suffix in _CODE_SUFFIXES):
@@ -50,7 +54,14 @@ def code_version() -> str:
 
 
 def data_fingerprint(cache_db: Any) -> str:
-    """빌드가 읽는 테이블의 내용 해시 (행 수 + 행 해시의 합). 스냅샷을 다시 들여와도 내용이 같으면 같다."""
+    """빌드가 읽는 테이블의 내용 해시 (행 수 + 행 해시의 합). 스냅샷을 다시 들여와도 내용이 같으면 같다.
+
+    Args:
+        cache_db: `table_fingerprint(table)` 을 가진 캐시 (`storage.db.Cache`).
+
+    Returns:
+        SHA-256 16진수 문자열.
+    """
     digest = hashlib.sha256()
     for table in DATA_TABLES:
         rows, total = cache_db.table_fingerprint(table)
@@ -59,7 +70,17 @@ def data_fingerprint(cache_db: Any) -> str:
 
 
 def fonts_id(fonts: Any) -> str:
-    """글꼴 한 벌의 정체 — 경로·번호에 파일 크기·수정 시각까지 (같은 경로에 다른 글꼴이 깔릴 수 있다)."""
+    """글꼴 한 벌의 정체 — 경로·번호에 파일 크기·수정 시각까지 (같은 경로에 다른 글꼴이 깔릴 수 있다).
+
+    Args:
+        fonts: `regular`·`bold` 글꼴(각각 `path`)을 가진 글꼴 한 벌.
+
+    Returns:
+        열쇠에 넣을 식별 문자열.
+
+    Raises:
+        OSError: 글꼴 경로를 `stat` 할 수 없을 때.
+    """
     parts = [repr(fonts)]
     for face in (getattr(fonts, "regular", None), getattr(fonts, "bold", None)):
         path = getattr(face, "path", None)
@@ -70,7 +91,14 @@ def fonts_id(fonts: Any) -> str:
 
 
 def key(*parts: object) -> str:
-    """열쇠 — 부분들의 repr 을 이어 해시한다. 부분은 repr 이 결정적인 값(문자열·숫자·frozen dataclass)만."""
+    """열쇠 — 부분들의 repr 을 이어 해시한다. 부분은 repr 이 결정적인 값(문자열·숫자·frozen dataclass)만.
+
+    Args:
+        *parts: 열쇠를 이루는 값들.
+
+    Returns:
+        SHA-256 16진수 문자열.
+    """
     digest = hashlib.sha256()
     for part in parts:
         digest.update(repr(part).encode())
@@ -82,6 +110,14 @@ class BuildCache:
     """내용 주소 객체 저장소. 같은 빌드 안에서 쓰인 열쇠를 기억했다가 `prune` 때 나머지를 지운다."""
 
     def __init__(self, root: Path | str) -> None:
+        """캐시 폴더를 열고(없으면 만든다) 이번 빌드의 사용 기록을 비운다.
+
+        Args:
+            root: 캐시 폴더.
+
+        Raises:
+            OSError: `objects` 폴더를 만들 수 없을 때.
+        """
         self.root = Path(root)
         self.objects = self.root / "objects"
         self.objects.mkdir(parents=True, exist_ok=True)
@@ -90,9 +126,25 @@ class BuildCache:
         self.misses = 0
 
     def _path(self, k: str) -> Path:
+        """열쇠의 객체 파일 경로 (`objects/<앞 2자리>/<열쇠>`).
+
+        Args:
+            k: 열쇠.
+
+        Returns:
+            객체 파일 경로.
+        """
         return self.objects / k[:2] / k
 
     def get_bytes(self, k: str) -> bytes | None:
+        """열쇠의 바이트를 읽는다. 쓰인 열쇠로 기억하고 재사용·누락 수를 센다.
+
+        Args:
+            k: 열쇠.
+
+        Returns:
+            저장된 바이트. 없으면 None.
+        """
         self.used.add(k)
         try:
             data = self._path(k).read_bytes()
@@ -103,6 +155,15 @@ class BuildCache:
         return data
 
     def put_bytes(self, k: str, data: bytes) -> None:
+        """열쇠에 바이트를 쓴다 (임시 파일에 쓰고 바꿔치기).
+
+        Args:
+            k: 열쇠.
+            data: 저장할 바이트.
+
+        Raises:
+            OSError: 파일을 쓸 수 없을 때.
+        """
         self.used.add(k)
         path = self._path(k)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -113,7 +174,14 @@ class BuildCache:
     _MISSING = object()
 
     def get_object(self, k: str) -> Any:
-        """없으면 `BuildCache.MISSING`. 깨진 객체도 없는 것으로 친다 (다시 계산하면 된다)."""
+        """없으면 `BuildCache.MISSING`. 깨진 객체도 없는 것으로 친다 (다시 계산하면 된다).
+
+        Args:
+            k: 열쇠.
+
+        Returns:
+            풀어낸 객체. 없거나 깨졌으면 모듈의 `MISSING`.
+        """
         data = self.get_bytes(k)
         if data is None:
             return MISSING
@@ -125,10 +193,24 @@ class BuildCache:
             return MISSING
 
     def put_object(self, k: str, value: Any) -> None:
+        """열쇠에 객체를 pickle 로 쓴다.
+
+        Args:
+            k: 열쇠.
+            value: 저장할 객체 (pickle 할 수 있어야 한다).
+
+        Raises:
+            pickle.PicklingError: 객체를 pickle 할 수 없을 때.
+            OSError: 파일을 쓸 수 없을 때.
+        """
         self.put_bytes(k, pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
 
     def prune(self) -> int:
-        """이번 빌드에서 쓰지 않은 객체를 지운다. 지운 수."""
+        """이번 빌드에서 쓰지 않은 객체를 지운다. 지운 수.
+
+        Returns:
+            지운 객체 수.
+        """
         removed = 0
         for path in self.objects.glob("*/*"):
             if path.name not in self.used:
@@ -137,6 +219,11 @@ class BuildCache:
         return removed
 
     def summary(self) -> str:
+        """빌드 로그에 찍을 재사용 요약 한 줄.
+
+        Returns:
+            `증분 캐시 재사용 <재사용>/<전체>` 문장.
+        """
         total = self.hits + self.misses
         return f"증분 캐시 재사용 {self.hits:,}/{total:,}"
 

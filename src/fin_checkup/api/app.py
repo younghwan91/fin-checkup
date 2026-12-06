@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class AppState:
+    """앱 수명 동안 공유하는 캐시·서비스·설정과 알림 워커 핸들."""
+
     cache: Cache
     service: CheckupService
     settings: Settings
@@ -51,6 +53,9 @@ def _report_worker_exit(task: asyncio.Task) -> None:
 
     create_task 로 띄운 태스크는 아무도 await 하지 않는다. 예외로 죽어도 서버는 멀쩡히
     돌고 알림만 조용히 멈춘다. 최소한 왜 멈췄는지는 로그에 남아야 한다.
+
+    Args:
+        task: 끝난 알림 워커 태스크. 취소로 끝났으면 아무것도 남기지 않는다.
     """
     if task.cancelled():
         return
@@ -60,7 +65,14 @@ def _report_worker_exit(task: asyncio.Task) -> None:
 
 
 def worker_status(state: AppState) -> str:
-    """off: 안 띄움 · running: 돌고 있음 · stopped: 띄웠는데 끝남(죽었음)."""
+    """off: 안 띄움 · running: 돌고 있음 · stopped: 띄웠는데 끝남(죽었음).
+
+    Args:
+        state: 앱 상태.
+
+    Returns:
+        "off"·"running"·"stopped" 중 하나.
+    """
     if state.worker_task is None:
         return "off"
     return "stopped" if state.worker_task.done() else "running"
@@ -71,10 +83,28 @@ def create_app(
     cache: Cache | None = None,
     run_worker: bool = True,
 ) -> FastAPI:
+    """FastAPI 앱을 만든다. 캐시를 소유하고, 조건이 맞으면 알림 워커를 백그라운드로 띄운다.
+
+    Args:
+        settings: 설정. None 이면 전역 설정.
+        cache: 쓸 캐시. None 이면 수명 시작 때 `settings.fin_checkup_db_path` 로 열고 끝날 때 닫는다.
+        run_worker: False 면 알림 워커를 띄우지 않는다. 켜도 DART 키·텔레그램 토큰이 모두 있어야 뜬다.
+
+    Returns:
+        라우트가 붙은 FastAPI 앱.
+    """
     settings = settings or default_settings
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        """앱 수명 동안 캐시·서비스·워커를 준비하고, 끝날 때 워커를 멈추고 자원을 닫는다.
+
+        Args:
+            app: 상태(`app.state.ctx`)를 붙일 앱.
+
+        Yields:
+            None. 양보한 동안 앱이 요청을 받는다.
+        """
         owned = cache is None
         active = cache or Cache(settings.fin_checkup_db_path)
         service = CheckupService(active, settings=settings)
@@ -162,6 +192,15 @@ def create_app(
         )
 
     def _issue_key(state: AppState, user_id: str) -> IssuedKeyOut:
+        """새 API 키를 만들어 해시만 저장하고 원문을 한 번 돌려준다.
+
+        Args:
+            state: 앱 상태.
+            user_id: 키를 묶을 사용자 ID.
+
+        Returns:
+            사용자 ID 와 키 원문.
+        """
         issued = generate_key(user_id)
         state.cache.save_api_key(issued.key_hash, user_id, issued.prefix)
         return IssuedKeyOut(user_id=user_id, api_key=issued.plaintext)

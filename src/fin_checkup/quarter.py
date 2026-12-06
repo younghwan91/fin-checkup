@@ -70,6 +70,13 @@ def interim_targets(today: date, count: int = 2) -> list[tuple[int, ReportCode]]
     """수집할 분기보고서 (사업연도, 보고서), 최근 것부터.
 
     분기가 끝난 것만 — 아직 안 끝난 분기는 물어도 비어 온다.
+
+    Args:
+        today: 기준 날짜.
+        count: 돌려줄 보고서 수.
+
+    Returns:
+        (사업연도, 보고서 코드) 목록, 최근 것부터.
     """
     periods = [
         (year, code)
@@ -81,6 +88,14 @@ def interim_targets(today: date, count: int = 2) -> list[tuple[int, ReportCode]]
 
 
 def _parse_date(text: str) -> date | None:
+    """DART 날짜 문자열("2026.09.30", 기간이면 끝 날짜)을 date 로.
+
+    Args:
+        text: 날짜 또는 기간 문자열.
+
+    Returns:
+        끝 날짜, 읽을 수 없으면 None.
+    """
     found = _DATE.findall(text or "")
     if not found:
         return None
@@ -92,7 +107,14 @@ def _parse_date(text: str) -> date | None:
 
 
 def _quarter_label(end: date) -> str:
-    """기준일로 끝나는 석 달. 2026-09-30 → '2026년 7~9월', 2026-02-28 → '2025년 12월~2026년 2월'."""
+    """기준일로 끝나는 석 달. 2026-09-30 → '2026년 7~9월', 2026-02-28 → '2025년 12월~2026년 2월'.
+
+    Args:
+        end: 분기 말 기준일.
+
+    Returns:
+        석 달 기간 이름.
+    """
     start_month = end.month - 2
     if start_month >= 1:
         return f"{end.year}년 {start_month}~{end.month}월"
@@ -100,6 +122,15 @@ def _quarter_label(end: date) -> str:
 
 
 def _shift_year(day: date, years: int) -> date:
+    """날짜를 years 해만큼 옮긴다(2월 29일은 28일로).
+
+    Args:
+        day: 옮길 날짜.
+        years: 옮길 햇수(음수면 과거).
+
+    Returns:
+        옮긴 날짜.
+    """
     try:
         return day.replace(year=day.year + years)
     except ValueError:  # 2월 29일
@@ -108,6 +139,8 @@ def _shift_year(day: date, years: int) -> date:
 
 @dataclass(frozen=True)
 class QuarterLine:
+    """분기 주요계정 한 줄 — 이번 값과 비교 기준 값."""
+
     key: str
     label: str
     current: float | None
@@ -116,15 +149,29 @@ class QuarterLine:
 
     @property
     def current_text(self) -> str:
+        """이번 값을 통화 단위로.
+
+        Returns:
+            금액 문자열(없으면 '—').
+        """
         return format_money(self.current, self.currency)
 
     @property
     def prior_text(self) -> str:
+        """비교 기준 값을 통화 단위로.
+
+        Returns:
+            금액 문자열(없으면 '—').
+        """
         return format_money(self.prior, self.currency)
 
     @property
     def change(self) -> str:
-        """1년 전 같은 분기(재무상태는 직전 사업연도 말) 대비. 판정 없이 퍼센트나 '흑자 전환' 같은 사실만."""
+        """1년 전 같은 분기(재무상태는 직전 사업연도 말) 대비. 판정 없이 퍼센트나 '흑자 전환' 같은 사실만.
+
+        Returns:
+            "+12.3%"·"흑자 전환" 같은 문자열, 말할 수 없으면 빈 문자열.
+        """
         now, before = self.current, self.prior
         if now is None or before is None:
             return ""
@@ -160,33 +207,81 @@ class LatestQuarter:
 
     @property
     def report_label(self) -> str:
+        """"2026년 3분기보고서" 같은 보고서 이름.
+
+        Returns:
+            보고서 이름.
+        """
         return f"{self.bsns_year}년 {self.reprt_code.label}"
 
     @property
     def statement_label(self) -> str:
+        """재무제표 구분의 한국어 이름.
+
+        Returns:
+            "연결재무제표" 또는 "개별재무제표".
+        """
         return "연결재무제표" if self.fs_div == "CFS" else "개별재무제표"
 
     @property
     def period_label(self) -> str:
+        """이번 분기 석 달의 이름.
+
+        Returns:
+            기간 이름.
+        """
         return _quarter_label(self.period_end)
 
     @property
     def prior_period_label(self) -> str:
+        """1년 전 같은 분기 석 달의 이름.
+
+        Returns:
+            기간 이름.
+        """
         return _quarter_label(_shift_year(self.period_end, -1))
 
     @property
     def prior_year_end_label(self) -> str:
+        """직전 사업연도 말 날짜(없으면 "직전 사업연도 말").
+
+        Returns:
+            "YYYY.MM.DD" 또는 대신 쓰는 말.
+        """
         return self.prior_year_end.strftime("%Y.%m.%d") if self.prior_year_end else "직전 사업연도 말"
 
     @property
     def dart_url(self) -> str:
+        """분기보고서의 DART 원문 링크.
+
+        Returns:
+            URL, 접수번호가 없으면 빈 문자열.
+        """
         return f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={self.rcept_no}" if self.rcept_no else ""
 
     def line(self, key: str) -> QuarterLine:
+        """항목 키의 줄.
+
+        Args:
+            key: `ACCOUNTS` 의 항목 키.
+
+        Returns:
+            그 항목의 줄.
+
+        Raises:
+            StopIteration: 없는 키일 때.
+        """
         return next(ln for ln in (*self.flows, *self.stocks) if ln.key == key)
 
     def debt_ratio(self, which: str = "current") -> float | None:
-        """부채총계 ÷ 자본총계 × 100. 자본이 0 이하(완전잠식)면 뜻이 없어 None."""
+        """부채총계 ÷ 자본총계 × 100. 자본이 0 이하(완전잠식)면 뜻이 없어 None.
+
+        Args:
+            which: "current"(이번 분기 말) 또는 "prior"(직전 사업연도 말).
+
+        Returns:
+            부채비율(%), 계산할 수 없으면 None.
+        """
         debt = getattr(self.line("total_liabilities"), which)
         equity = getattr(self.line("total_equity"), which)
         if debt is None or equity is None or equity <= 0:
@@ -195,6 +290,11 @@ class LatestQuarter:
 
     @property
     def has_any(self) -> bool:
+        """이번 값이 하나라도 있는가.
+
+        Returns:
+            값이 있는 줄이 있으면 True.
+        """
         return any(ln.current is not None for ln in (*self.flows, *self.stocks))
 
 
@@ -205,6 +305,12 @@ def debt_ratio_not_applicable(result: Any) -> str | None:
 
     은행·금융지주는 예금이 부채라 부채비율이 1,000% 를 넘는 게 보통이다 — 연간엔 ⊘ 인데 분기 표에만
     숫자가 나오면 같은 페이지가 스스로 어긋난다.
+
+    Args:
+        result: 사업보고서 진단 결과(`metrics` 속성을 가진 것).
+
+    Returns:
+        ⊘ 사유 한 줄, ⊘ 가 아니면 None.
     """
     metric = next((m for m in getattr(result, "metrics", []) if m.key == "debt_ratio"), None)
     if metric is None or metric.signal is not Signal.NOT_APPLICABLE:
@@ -212,12 +318,28 @@ def debt_ratio_not_applicable(result: Any) -> str | None:
     return " ".join((metric.note or "이 업종에는 뜻이 없는 지표입니다.").split())
 
 
-def quarter_json(q: LatestQuarter | None, debt_ratio_na: str | None = None) -> dict | None:
-    """`api/c/<code>.json` 의 `latest_quarter`. 판정 없이 값만, 없는 값은 null (0 이 아니다)."""
+def quarter_json(q: LatestQuarter | None, debt_ratio_na: str | None = None) -> dict[str, Any] | None:
+    """`api/c/<code>.json` 의 `latest_quarter`. 판정 없이 값만, 없는 값은 null (0 이 아니다).
+
+    Args:
+        q: 최근 분기. None 이면 None 을 돌려준다.
+        debt_ratio_na: 부채비율이 ⊘ 일 때의 사유(`debt_ratio_not_applicable`).
+
+    Returns:
+        JSON 으로 쓸 dict, q 가 없으면 None.
+    """
     if q is None:
         return None
 
-    def lines(items: tuple[QuarterLine, ...]) -> dict:
+    def lines(items: tuple[QuarterLine, ...]) -> dict[str, dict[str, Any]]:
+        """줄들을 항목 키 → {label, value, prior} 로.
+
+        Args:
+            items: 분기 주요계정 줄들.
+
+        Returns:
+            항목 키 → 값 dict.
+        """
         return {ln.key: {"label": ln.label, "value": ln.current, "prior": ln.prior} for ln in items}
 
     return {
@@ -252,6 +374,16 @@ def quarter_json(q: LatestQuarter | None, debt_ratio_na: str | None = None) -> d
 
 
 def _pick(rows: list[KeyAccountRow], sj_div: str, names: tuple[str, ...]) -> KeyAccountRow | None:
+    """재무제표 구분이 같고 계정명이 후보와 같은 첫 줄(후보 순서대로 찾는다).
+
+    Args:
+        rows: ord 순으로 정렬한 줄들.
+        sj_div: 재무제표 구분("BS"·"IS").
+        names: 계정명 후보.
+
+    Returns:
+        찾은 줄, 없으면 None.
+    """
     for name in names:
         for row in rows:  # ord 순 — 같은 이름이 두 번 나오면(당기순이익) 앞의 것
             if row.sj_div == sj_div and row.account_nm == name:
@@ -260,7 +392,17 @@ def _pick(rows: list[KeyAccountRow], sj_div: str, names: tuple[str, ...]) -> Key
 
 
 def build_quarter(rows: list[KeyAccountRow]) -> LatestQuarter | None:
-    """한 회사·한 보고서의 줄들 → 화면용 값. 연결이 있으면 연결, 없으면 개별 (사업보고서와 같은 규칙)."""
+    """한 회사·한 보고서의 줄들 → 화면용 값. 연결이 있으면 연결, 없으면 개별 (사업보고서와 같은 규칙).
+
+    Args:
+        rows: 한 회사·한 보고서의 `fnlttMultiAcnt` 줄들.
+
+    Returns:
+        화면용 최근 분기, 줄이 없거나 기준일을 못 읽으면 None.
+
+    Raises:
+        ValueError: reprt_code 가 ReportCode 값이 아닐 때.
+    """
     if not rows:
         return None
     divs = {r.fs_div for r in rows}
@@ -277,6 +419,14 @@ def build_quarter(rows: list[KeyAccountRow]) -> LatestQuarter | None:
     currency = rows[0].currency or "KRW"
 
     def line(key: str) -> QuarterLine:
+        """항목 키의 줄을 고른 행에서 만든다(못 찾은 계정은 None).
+
+        Args:
+            key: `ACCOUNTS` 의 항목 키.
+
+        Returns:
+            분기 주요계정 한 줄.
+        """
         row = picked[key]
         return QuarterLine(
             key=key,
@@ -302,12 +452,33 @@ def build_quarter(rows: list[KeyAccountRow]) -> LatestQuarter | None:
 
 
 def _order(row: KeyAccountRow) -> tuple[int, int]:
+    """보고서의 최근 순 정렬 키 — (사업연도, 분기 차례).
+
+    Args:
+        row: 보고서의 한 줄.
+
+    Returns:
+        (사업연도, `INTERIM_ORDER` 안의 자리 또는 -1).
+
+    Raises:
+        ValueError: reprt_code 가 ReportCode 값이 아닐 때.
+    """
     code = ReportCode(row.reprt_code)
     return (row.bsns_year, INTERIM_ORDER.index(code) if code in INTERIM_ORDER else -1)
 
 
 def latest_quarters(rows: list[KeyAccountRow]) -> dict[str, LatestQuarter]:
-    """회사별 가장 최근 분기. 값이 하나도 없는 보고서는 건너뛰고 그 앞 분기를 쓴다."""
+    """회사별 가장 최근 분기. 값이 하나도 없는 보고서는 건너뛰고 그 앞 분기를 쓴다.
+
+    Args:
+        rows: 여러 회사·보고서의 `fnlttMultiAcnt` 줄들.
+
+    Returns:
+        고유번호 → 최근 분기.
+
+    Raises:
+        ValueError: reprt_code 가 ReportCode 값이 아닐 때.
+    """
     by_report: dict[tuple[str, int, str], list[KeyAccountRow]] = {}
     for row in rows:
         if ReportCode(row.reprt_code) not in INTERIM_ORDER:
@@ -325,7 +496,15 @@ def latest_quarters(rows: list[KeyAccountRow]) -> dict[str, LatestQuarter]:
 
 
 def newer_than_annual(quarter: LatestQuarter | None, annual_year: int) -> LatestQuarter | None:
-    """사업보고서보다 뒤의 분기만. 같은 사업연도의 분기는 사업보고서가 이미 담고 있다."""
+    """사업보고서보다 뒤의 분기만. 같은 사업연도의 분기는 사업보고서가 이미 담고 있다.
+
+    Args:
+        quarter: 최근 분기.
+        annual_year: 사업보고서의 사업연도.
+
+    Returns:
+        사업연도가 더 뒤면 quarter, 아니면 None.
+    """
     if quarter is None or quarter.bsns_year <= annual_year:
         return None
     return quarter

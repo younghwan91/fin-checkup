@@ -3,9 +3,11 @@ from __future__ import annotations
 import functools
 import logging
 import threading
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
+from typing import Any
 
 import duckdb
 
@@ -30,7 +32,14 @@ _LISTED_SQL = "market IN ({})".format(", ".join(f"'{m.value}'" for m in LISTED_M
 
 
 def today_key(when: date | None = None) -> str:
-    """날짜로 나뉜 테이블(dart_call_log 등)의 키. DART 일별 한도는 한국 날짜로 돈다."""
+    """날짜로 나뉜 테이블(dart_call_log 등)의 키. DART 일별 한도는 한국 날짜로 돈다.
+
+    Args:
+        when: 날짜. None 이면 오늘(KST).
+
+    Returns:
+        `YYYY-MM-DD` 문자열.
+    """
     return (when or kst_today()).isoformat()
 
 
@@ -216,11 +225,19 @@ class Cache:
     read_only=True로 열면 쓰기를 하는 프로세스가 없을 때 여러 곳에서 함께 읽을 수 있다.
     """
 
-    def _bulk_insert(self, table: str, rows: list[tuple], columns: int) -> int:
+    def _bulk_insert(self, table: str, rows: list[tuple[Any, ...]], columns: int) -> int:
         """여러 행을 한 INSERT 문으로 묶어 넣는다.
 
         executemany는 행마다 왕복해서 11만 행에 수 분이 걸린다. 값 목록을 묶으면
         문장 수가 수만 개에서 수십 개로 줄어 같은 일이 초 단위로 끝난다.
+
+        Args:
+            table: 테이블 이름(코드 상수만 — SQL 에 그대로 들어간다).
+            rows: 테이블 열 순서대로 채운 행.
+            columns: 한 행의 열 수.
+
+        Returns:
+            넣은 행 수.
         """
         if not rows:
             return 0
@@ -235,6 +252,16 @@ class Cache:
         return inserted
 
     def __init__(self, db_path: Path | str, read_only: bool = False) -> None:
+        """DB 파일을 연다. 쓰기 모드면 스키마를 만들고 데이터 정정(migration)을 적용한다.
+
+        Args:
+            db_path: DuckDB 파일 경로. 상위 폴더가 없으면 만든다.
+            read_only: 읽기 전용으로 열지.
+
+        Raises:
+            CacheLocked: 다른 프로세스가 파일 락을 잡고 있을 때.
+            duckdb.IOException: 락이 아닌 이유로 파일을 열지 못했을 때.
+        """
         self.db_path = Path(db_path)
         self.read_only = read_only
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -268,6 +295,9 @@ class Cache:
         엔드포인트를 스레드풀에서 돌리므로 요청 두 개가 겹치면 A 의 키로 B 의 user_id 가
         돌아오는 일이 실제로 났다. 연결을 만든 스레드는 원본을, 다른 스레드는 각자
         `cursor()` 로 복제한 연결을 쓴다. 같은 DB 인스턴스를 공유하므로 쓰기는 서로 보인다.
+
+        Returns:
+            만든 스레드면 원본 연결, 아니면 그 스레드의 복제 연결.
         """
         if threading.get_ident() == self._owner_thread:
             return self._root
@@ -306,6 +336,11 @@ class Cache:
             self.set_meta(_MIGRATION_CAPEX_SOURCE, "done")
 
     def __enter__(self) -> Cache:
+        """`with` 진입.
+
+        Returns:
+            이 캐시 자신.
+        """
         return self
 
     def __exit__(
@@ -314,9 +349,17 @@ class Cache:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        """`with` 종료 — 연결을 모두 닫는다.
+
+        Args:
+            exc_type: 블록에서 난 예외 타입(없으면 None).
+            exc: 블록에서 난 예외(없으면 None).
+            tb: 트레이스백(없으면 None).
+        """
         self.close()
 
     def close(self) -> None:
+        """복제 연결과 원본 연결을 모두 닫아 파일 락을 푼다."""
         # 복제 연결이 하나라도 살아 있으면 파일 락이 풀리지 않는다. 전부 닫는다.
         with self._cursors_lock:
             cursors, self._cursors = self._cursors, []
@@ -336,6 +379,12 @@ class Cache:
 
         반환값은 실제로 저장된 행 수다. 요청 건수를 그대로 돌려주면 중간에 유실돼도
         성공한 것처럼 보인다.
+
+        Args:
+            codes: 고유번호 목록. corp_code 가 빈 것은 버린다.
+
+        Returns:
+            저장 뒤 테이블의 행 수.
         """
         now = datetime.now()
         deduped = {
@@ -348,16 +397,33 @@ class Cache:
         return self.count_corp_codes()
 
     def count_corp_codes(self) -> int:
+        """캐시에 있는 고유번호 수.
+
+        Returns:
+            corp_codes 테이블의 행 수.
+        """
         return int(self.conn.execute("SELECT count(*) FROM corp_codes").fetchone()[0])
 
     def corp_codes_age(self) -> timedelta | None:
-        """마지막 갱신으로부터 지난 시간. 비어 있으면 None."""
+        """마지막 갱신으로부터 지난 시간. 비어 있으면 None.
+
+        Returns:
+            가장 최근 `fetched_at` 부터 지금까지의 시간. 테이블이 비었으면 None.
+        """
         row = self.conn.execute("SELECT max(fetched_at) FROM corp_codes").fetchone()
         if row is None or row[0] is None:
             return None
         return datetime.now() - row[0]
 
     def find_by_stock_code(self, stock_code: str) -> CorpCode | None:
+        """종목코드로 고유번호를 찾는다.
+
+        Args:
+            stock_code: 6자리 종목코드(앞뒤 공백은 무시).
+
+        Returns:
+            찾은 고유번호. 없으면 None.
+        """
         row = self.conn.execute(
             "SELECT corp_code, corp_name, stock_code, modify_date "
             "FROM corp_codes WHERE stock_code = ?",
@@ -366,7 +432,15 @@ class Cache:
         return None if row is None else CorpCode(**dict(zip(_CORP_FIELDS, row, strict=True)))
 
     def search_by_name(self, keyword: str, limit: int = 20) -> list[CorpCode]:
-        """상장기업만, 이름 부분일치로 검색."""
+        """상장기업만, 이름 부분일치로 검색.
+
+        Args:
+            keyword: 회사명 일부(대소문자 무시).
+            limit: 최대 건수.
+
+        Returns:
+            종목코드가 있는 회사 중 이름이 짧은 순.
+        """
         rows = self.conn.execute(
             "SELECT corp_code, corp_name, stock_code, modify_date FROM corp_codes "
             "WHERE stock_code <> '' AND corp_name ILIKE ? "
@@ -379,6 +453,9 @@ class Cache:
         """종목코드가 있는 회사 전부, 이름순.
 
         corpCode.xml 은 상장폐지 회사의 옛 코드도 남긴다 — 상장 여부는 모른다.
+
+        Returns:
+            종목코드가 있는 고유번호, 회사명순.
         """
         rows = self.conn.execute(
             "SELECT corp_code, corp_name, stock_code, modify_date FROM corp_codes "
@@ -387,7 +464,11 @@ class Cache:
         return [CorpCode(**dict(zip(_CORP_FIELDS, r, strict=True))) for r in rows]
 
     def statement_years(self) -> list[int]:
-        """재무제표가 캐시에 있는 사업연도들, 오름차순."""
+        """재무제표가 캐시에 있는 사업연도들, 오름차순.
+
+        Returns:
+            사업연도 목록.
+        """
         rows = self.conn.execute("SELECT DISTINCT bsns_year FROM statement_lines ORDER BY 1").fetchall()
         return [int(r[0]) for r in rows]
 
@@ -396,6 +477,11 @@ class Cache:
     # ------------------------------------------------------------------
 
     def save_company(self, company: Company) -> None:
+        """기업개황 한 곳을 갈아끼운다.
+
+        Args:
+            company: 저장할 기업개황.
+        """
         self.conn.execute("DELETE FROM companies WHERE corp_code = ?", [company.corp_code])
         self.conn.execute(
             "INSERT INTO companies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -414,6 +500,14 @@ class Cache:
         )
 
     def get_company(self, corp_code: str) -> Company | None:
+        """캐시된 기업개황.
+
+        Args:
+            corp_code: DART 고유번호.
+
+        Returns:
+            기업개황. 없으면 None.
+        """
         row = self.conn.execute(
             "SELECT corp_code, corp_name, stock_code, market, industry_code, ceo_name, "
             "established_date, fiscal_month, homepage FROM companies WHERE corp_code = ?",
@@ -438,6 +532,12 @@ class Cache:
 
         접두사로 찾는다 — 5자리 원본 코드로 정확히 맞추면 업종이 318개로 쪼개져
         절반이 비교 표본을 못 채운다(실측).
+
+        Args:
+            industry_prefix: 업종코드 접두사.
+
+        Returns:
+            상장 기업 corp_code, 오름차순. 접두사가 비었으면 빈 목록.
         """
         prefix = (industry_prefix or "").strip()
         if not prefix:
@@ -459,6 +559,14 @@ class Cache:
 
         대조군은 수백 개사를 한꺼번에 본다. 한 곳씩 꺼내면 왕복이 수백 번이 되고
         실제로 16초가 걸렸다. 기업당 연결(CFS)을 우선하고 없는 곳만 개별(OFS)을 쓴다.
+
+        Args:
+            corp_codes: DART 고유번호 목록.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드(기본 사업보고서).
+
+        Returns:
+            corp_code → 원본 계정 줄 묶음. 재무가 없는 회사는 빠진다.
         """
         if not corp_codes:
             return {}
@@ -501,6 +609,16 @@ class Cache:
     def save_metric_values(
         self, corp_code: str, bsns_year: int, values: dict[str, float]
     ) -> int:
+        """한 회사·연도의 계산된 지표 값을 갈아끼운다.
+
+        Args:
+            corp_code: DART 고유번호.
+            bsns_year: 사업연도.
+            values: 지표 키 → 값.
+
+        Returns:
+            넣은 행 수.
+        """
         self.conn.execute(
             "DELETE FROM metric_values WHERE corp_code = ? AND bsns_year = ?",
             [corp_code, bsns_year],
@@ -512,7 +630,16 @@ class Cache:
     def peer_metric_values(
         self, corp_codes: list[str], bsns_year: int, exclude: str = ""
     ) -> dict[str, list[float]]:
-        """대조군의 지표별 값 목록. 한 번의 집계 쿼리로 끝난다."""
+        """대조군의 지표별 값 목록. 한 번의 집계 쿼리로 끝난다.
+
+        Args:
+            corp_codes: 대조군 corp_code 목록.
+            bsns_year: 사업연도.
+            exclude: 대조군에서 뺄 corp_code(진단 대상 자신).
+
+        Returns:
+            지표 키 → 값 목록. 대조군이 비었으면 빈 dict.
+        """
         if not corp_codes:
             return {}
         placeholders = ", ".join(["?"] * len(corp_codes))
@@ -527,6 +654,14 @@ class Cache:
         return grouped
 
     def metric_values_count(self, bsns_year: int) -> int:
+        """지표 값이 계산돼 있는 회사 수.
+
+        Args:
+            bsns_year: 사업연도.
+
+        Returns:
+            그 해 metric_values 에 있는 서로 다른 corp_code 수.
+        """
         row = self.conn.execute(
             "SELECT count(DISTINCT corp_code) FROM metric_values WHERE bsns_year = ?",
             [bsns_year],
@@ -540,6 +675,13 @@ class Cache:
         조용히 잘랐다(상장사 ~2,540곳). 잘린 쪽이 늦게 등록된 회사들이라 중앙값이 치우쳤다.
 
         `listed_only=False` 는 지표 미리 계산(backfill)용 — 상장 여부와 무관하게 재무가 있는 전부.
+
+        Args:
+            bsns_year: 사업연도.
+            listed_only: 상장 시장(KOSPI·KOSDAQ·KONEX) 회사만 볼지.
+
+        Returns:
+            corp_code 목록, 오름차순.
         """
         listed = (
             f"AND corp_code IN (SELECT corp_code FROM companies WHERE {_LISTED_SQL}) "
@@ -556,7 +698,15 @@ class Cache:
     def corp_codes_with_statements(
         self, bsns_year: int, reprt_code: ReportCode = ReportCode.ANNUAL
     ) -> set[str]:
-        """해당 연도·보고서의 재무가 캐시에 있는 corp_code (상장 여부 무관). 증분 수집이 빈 곳을 찾는다."""
+        """해당 연도·보고서의 재무가 캐시에 있는 corp_code (상장 여부 무관). 증분 수집이 빈 곳을 찾는다.
+
+        Args:
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드(기본 사업보고서).
+
+        Returns:
+            corp_code 집합.
+        """
         rows = self.conn.execute(
             "SELECT DISTINCT corp_code FROM statement_lines WHERE bsns_year = ? AND reprt_code = ?",
             [bsns_year, reprt_code.value],
@@ -568,6 +718,9 @@ class Cache:
 
         종목코드만으로는 상장사가 아니다(상장폐지 회사의 옛 코드가 남는다) — 시장 구분이 None 이면
         개황을 먼저 받아 봐야 안다. 증분 수집(collect.py)의 모집단.
+
+        Returns:
+            (고유번호, 시장 구분 값 또는 None) 목록, 종목코드순.
         """
         rows = self.conn.execute(
             "SELECT c.corp_code, c.corp_name, c.stock_code, c.modify_date, co.market "
@@ -583,6 +736,13 @@ class Cache:
 
         종목코드만으로는 상장사를 가를 수 없다 — corpCode.xml 은 상장폐지 회사의 옛 코드를 남긴다.
         시장 구분(`companies.market`)이 KOSPI·KOSDAQ·KONEX 인 회사만. 모르면 넣지 않는다.
+
+        Args:
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드(기본 사업보고서).
+
+        Returns:
+            상장사 고유번호, 종목코드순.
         """
         rows = self.conn.execute(
             "SELECT c.corp_code, c.corp_name, c.stock_code, c.modify_date FROM corp_codes c "
@@ -600,6 +760,15 @@ class Cache:
 
         행 순서와 무관하고, 스냅샷을 다시 들여와도 내용이 같으면 같다. `fetched_at` 은 받아 온 시각이지
         내용이 아니라 뺀다 — 같은 공시를 다시 받았다고 캐시 전체가 무효가 되지 않게.
+
+        Args:
+            table: 테이블 이름. `_FINGERPRINT_TABLES` 안의 것만.
+
+        Returns:
+            (행 수, 해시 합의 문자열).
+
+        Raises:
+            ValueError: 지문을 내지 않는 테이블일 때.
         """
         if table not in _FINGERPRINT_TABLES:
             raise ValueError(f"지문을 내지 않는 테이블: {table}")
@@ -622,6 +791,14 @@ class Cache:
     # ------------------------------------------------------------------
 
     def save_statements(self, raw: RawStatements) -> int:
+        """한 보고서(회사·연도·보고서·연결구분)의 원본 계정 줄을 갈아끼운다.
+
+        Args:
+            raw: 원본 계정 줄 묶음.
+
+        Returns:
+            넣은 계정 줄 수.
+        """
         key = (raw.corp_code, raw.bsns_year, raw.reprt_code.value, raw.fs_div.value)
         self.conn.execute(
             "DELETE FROM statement_lines WHERE corp_code = ? AND bsns_year = ? "
@@ -657,7 +834,17 @@ class Cache:
         reprt_code: ReportCode = ReportCode.ANNUAL,
         fs_div: FsDiv | None = None,
     ) -> RawStatements | None:
-        """fs_div를 생략하면 연결(CFS) 우선, 없으면 개별(OFS)."""
+        """fs_div를 생략하면 연결(CFS) 우선, 없으면 개별(OFS).
+
+        Args:
+            corp_code: DART 고유번호.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드(기본 사업보고서).
+            fs_div: 연결구분. None 이면 CFS → OFS 순.
+
+        Returns:
+            원본 계정 줄 묶음(ord 순). 없으면 None.
+        """
         divs = [fs_div] if fs_div is not None else [FsDiv.CFS, FsDiv.OFS]
         for div in divs:
             rows = self.conn.execute(
@@ -690,7 +877,14 @@ class Cache:
     # ------------------------------------------------------------------
 
     def save_key_accounts(self, rows: list[KeyAccountRow]) -> int:
-        """받은 줄을 (회사, 연도, 보고서) 단위로 바꿔 넣는다. 넣은 회사 수."""
+        """받은 줄을 (회사, 연도, 보고서) 단위로 바꿔 넣는다. 넣은 회사 수.
+
+        Args:
+            rows: 다중회사 주요계정 줄.
+
+        Returns:
+            줄을 넣은 서로 다른 회사 수.
+        """
         keys = sorted({(r.corp_code, r.bsns_year, r.reprt_code) for r in rows})
         for key in keys:
             self.conn.execute(
@@ -712,6 +906,15 @@ class Cache:
         return len({k[0] for k in keys})
 
     def corp_codes_with_key_accounts(self, bsns_year: int, reprt_code: ReportCode) -> set[str]:
+        """해당 연도·보고서의 분기 주요계정이 캐시에 있는 회사.
+
+        Args:
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드.
+
+        Returns:
+            corp_code 집합.
+        """
         rows = self.conn.execute(
             "SELECT DISTINCT corp_code FROM key_accounts WHERE bsns_year = ? AND reprt_code = ?",
             [bsns_year, reprt_code.value],
@@ -719,7 +922,14 @@ class Cache:
         return {r[0] for r in rows}
 
     def key_account_rows(self, corp_codes: list[str] | None = None) -> list[KeyAccountRow]:
-        """저장된 분기 주요계정 전부 (corp_codes 를 주면 그 회사들만)."""
+        """저장된 분기 주요계정 전부 (corp_codes 를 주면 그 회사들만).
+
+        Args:
+            corp_codes: 볼 회사. None 이면 전부, 빈 목록이면 아무것도.
+
+        Returns:
+            주요계정 줄, 모든 열 기준 정렬.
+        """
         query = (
             "SELECT corp_code, bsns_year, reprt_code, fs_div, sj_div, account_nm, ord, thstrm_dt, "
             "thstrm_amount, frmtrm_dt, frmtrm_amount, currency, rcept_no FROM key_accounts"
@@ -747,6 +957,14 @@ class Cache:
     def record_miss(
         self, corp_code: str, bsns_year: int, reprt_code: ReportCode, fs_div: FsDiv
     ) -> None:
+        """조회했지만 데이터가 없었던 조합을 지금 시각으로 기록한다.
+
+        Args:
+            corp_code: DART 고유번호.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드.
+            fs_div: 연결구분.
+        """
         key = [corp_code, bsns_year, reprt_code.value, fs_div.value]
         self.conn.execute(
             "DELETE FROM fetch_misses WHERE corp_code = ? AND bsns_year = ? "
@@ -763,6 +981,18 @@ class Cache:
         fs_div: FsDiv,
         ttl: timedelta = timedelta(days=30),
     ) -> bool:
+        """`ttl` 안에 '데이터 없음' 으로 기록된 조합인지.
+
+        Args:
+            corp_code: DART 고유번호.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드.
+            fs_div: 연결구분.
+            ttl: 기록을 믿는 기간.
+
+        Returns:
+            기록이 있고 `ttl` 이 지나지 않았으면 True.
+        """
         row = self.conn.execute(
             "SELECT fetched_at FROM fetch_misses WHERE corp_code = ? AND bsns_year = ? "
             "AND reprt_code = ? AND fs_div = ?",
@@ -778,7 +1008,15 @@ class Cache:
     # ------------------------------------------------------------------
 
     def create_account(self, user_id: str, email: str) -> bool:
-        """새 계정이면 True, 이미 있으면 False."""
+        """새 계정이면 True, 이미 있으면 False.
+
+        Args:
+            user_id: 사용자 ID.
+            email: 이메일(소유 검증은 하지 않는다).
+
+        Returns:
+            새로 만들었으면 True, 같은 user_id 가 이미 있으면 False.
+        """
         if self.get_account(user_id) is not None:
             return False
         self.conn.execute(
@@ -787,19 +1025,43 @@ class Cache:
         return True
 
     def get_account(self, user_id: str) -> tuple[str, str, datetime] | None:
+        """계정 한 줄.
+
+        Args:
+            user_id: 사용자 ID.
+
+        Returns:
+            (user_id, email, created_at). 없으면 None.
+        """
         row = self.conn.execute(
             "SELECT user_id, email, created_at FROM accounts WHERE user_id = ?", [user_id]
         ).fetchone()
         return None if row is None else (row[0], row[1], row[2])
 
     def save_api_key(self, key_hash: str, user_id: str, prefix: str) -> None:
+        """API 키를 해시로 저장한다. 원문은 받지 않는다.
+
+        Args:
+            key_hash: 키 원문의 해시.
+            user_id: 키 주인.
+            prefix: 사람이 알아볼 키 앞부분.
+        """
         self.conn.execute(
             "INSERT INTO api_keys VALUES (?, ?, ?, ?, NULL, NULL)",
             [key_hash, user_id, prefix, datetime.now()],
         )
 
     def resolve_api_key(self, key_hash: str) -> str | None:
-        """유효한 키면 user_id, 없거나 폐기됐으면 None."""
+        """유효한 키면 user_id, 없거나 폐기됐으면 None.
+
+        유효하면 `last_used_at` 을 지금으로 고친다.
+
+        Args:
+            key_hash: 키 원문의 해시.
+
+        Returns:
+            키 주인의 user_id. 없거나 폐기된 키면 None.
+        """
         row = self.conn.execute(
             "SELECT user_id, revoked_at FROM api_keys WHERE key_hash = ?", [key_hash]
         ).fetchone()
@@ -811,6 +1073,14 @@ class Cache:
         return row[0]
 
     def revoke_api_key(self, key_hash: str) -> bool:
+        """API 키를 폐기한다.
+
+        Args:
+            key_hash: 키 원문의 해시.
+
+        Returns:
+            이번에 폐기했으면 True. 없거나 이미 폐기된 키면 False.
+        """
         row = self.conn.execute(
             "SELECT revoked_at FROM api_keys WHERE key_hash = ?", [key_hash]
         ).fetchone()
@@ -822,7 +1092,14 @@ class Cache:
         return True
 
     def list_api_keys(self, user_id: str) -> list[tuple[str, str, datetime, datetime | None]]:
-        """(key_hash, prefix, created_at, revoked_at). 원문은 어디에도 없다."""
+        """(key_hash, prefix, created_at, revoked_at). 원문은 어디에도 없다.
+
+        Args:
+            user_id: 키 주인.
+
+        Returns:
+            그 사용자의 키 목록, 최근 만든 순.
+        """
         rows = self.conn.execute(
             "SELECT key_hash, prefix, created_at, revoked_at FROM api_keys "
             "WHERE user_id = ? ORDER BY created_at DESC",
@@ -835,10 +1112,24 @@ class Cache:
     # ------------------------------------------------------------------
 
     def set_meta(self, key: str, value: str) -> None:
+        """운영 상태 값 하나를 갈아끼운다.
+
+        Args:
+            key: 상태 키.
+            value: 값.
+        """
         self.conn.execute("DELETE FROM meta WHERE key = ?", [key])
         self.conn.execute("INSERT INTO meta VALUES (?, ?, ?)", [key, value, datetime.now()])
 
     def get_meta(self, key: str) -> str | None:
+        """운영 상태 값 하나.
+
+        Args:
+            key: 상태 키.
+
+        Returns:
+            저장된 값. 없으면 None.
+        """
         row = self.conn.execute("SELECT value FROM meta WHERE key = ?", [key]).fetchone()
         return None if row is None else row[0]
 
@@ -847,7 +1138,16 @@ class Cache:
     # ------------------------------------------------------------------
 
     def record_dart_call(self, endpoint: str, day: str, count: int = 1) -> int:
-        """호출 1건을 기록하고 그날 그 엔드포인트의 누적 횟수를 반환."""
+        """호출 1건을 기록하고 그날 그 엔드포인트의 누적 횟수를 반환.
+
+        Args:
+            endpoint: DART API 경로.
+            day: 날짜 키(`today_key()`).
+            count: 더할 호출 수.
+
+        Returns:
+            더한 뒤의 그날 그 엔드포인트 누적 호출 수.
+        """
         current = self.conn.execute(
             "SELECT count FROM dart_call_log WHERE day = ? AND endpoint = ?", [day, endpoint]
         ).fetchone()
@@ -859,18 +1159,42 @@ class Cache:
         return total
 
     def dart_calls_today(self, day: str) -> int:
+        """그날의 DART 호출 수 합계.
+
+        Args:
+            day: 날짜 키(`today_key()`).
+
+        Returns:
+            모든 엔드포인트 호출 수의 합.
+        """
         row = self.conn.execute(
             "SELECT coalesce(sum(count), 0) FROM dart_call_log WHERE day = ?", [day]
         ).fetchone()
         return int(row[0]) if row else 0
 
     def dart_calls_by_endpoint(self, day: str) -> dict[str, int]:
+        """그날의 엔드포인트별 DART 호출 수.
+
+        Args:
+            day: 날짜 키(`today_key()`).
+
+        Returns:
+            엔드포인트 → 호출 수, 많은 순.
+        """
         rows = self.conn.execute(
             "SELECT endpoint, count FROM dart_call_log WHERE day = ? ORDER BY count DESC", [day]
         ).fetchall()
         return {r[0]: int(r[1]) for r in rows}
 
     def count_watch(self, chat_id: str) -> int:
+        """관심종목 수.
+
+        Args:
+            chat_id: 알림 대상.
+
+        Returns:
+            그 대상의 관심종목 수.
+        """
         row = self.conn.execute(
             "SELECT count(*) FROM watchlist WHERE chat_id = ?", [chat_id]
         ).fetchone()
@@ -881,7 +1205,14 @@ class Cache:
     # ------------------------------------------------------------------
 
     def save_sec_tickers(self, rows: list[tuple[str, str, str]]) -> int:
-        """(cik, ticker, title) 목록을 통째로 갈아끼운다. 같은 티커가 두 번 오면 뒤가 이긴다."""
+        """(cik, ticker, title) 목록을 통째로 갈아끼운다. 같은 티커가 두 번 오면 뒤가 이긴다.
+
+        Args:
+            rows: (cik, ticker, title) 목록. 티커는 대문자로 바꾸고 빈 티커는 버린다.
+
+        Returns:
+            저장 뒤 테이블의 행 수.
+        """
         now = datetime.now()
         deduped: dict[str, tuple[str, str, str, object]] = {}
         for cik, ticker, title in rows:
@@ -893,13 +1224,25 @@ class Cache:
         return self.conn.execute("SELECT count(*) FROM sec_tickers").fetchone()[0]
 
     def sec_tickers_age(self) -> timedelta | None:
+        """SEC 티커 목록의 마지막 갱신으로부터 지난 시간.
+
+        Returns:
+            가장 최근 `fetched_at` 부터 지금까지의 시간. 테이블이 비었으면 None.
+        """
         row = self.conn.execute("SELECT max(fetched_at) FROM sec_tickers").fetchone()
         if row is None or row[0] is None:
             return None
         return datetime.now() - row[0]
 
     def find_cik(self, ticker: str) -> tuple[str, str] | None:
-        """티커로 (cik, title)을 찾는다."""
+        """티커로 (cik, title)을 찾는다.
+
+        Args:
+            ticker: 티커(대소문자·앞뒤 공백 무시).
+
+        Returns:
+            (cik, title). 없으면 None.
+        """
         row = self.conn.execute(
             "SELECT cik, title FROM sec_tickers WHERE ticker = ?", [ticker.strip().upper()]
         ).fetchone()
@@ -910,7 +1253,15 @@ class Cache:
     # ------------------------------------------------------------------
 
     def add_watch(self, chat_id: str, corp: CorpCode) -> bool:
-        """관심종목 등록. 이미 있으면 False."""
+        """관심종목 등록. 이미 있으면 False.
+
+        Args:
+            chat_id: 알림 대상.
+            corp: 등록할 회사.
+
+        Returns:
+            새로 등록했으면 True.
+        """
         if self.is_watching(chat_id, corp.corp_code):
             return False
         self.conn.execute(
@@ -920,6 +1271,15 @@ class Cache:
         return True
 
     def remove_watch(self, chat_id: str, corp_code: str) -> bool:
+        """관심종목 해제.
+
+        Args:
+            chat_id: 알림 대상.
+            corp_code: DART 고유번호.
+
+        Returns:
+            등록돼 있었으면 True.
+        """
         existed = self.is_watching(chat_id, corp_code)
         self.conn.execute(
             "DELETE FROM watchlist WHERE chat_id = ? AND corp_code = ?", [chat_id, corp_code]
@@ -927,6 +1287,15 @@ class Cache:
         return existed
 
     def is_watching(self, chat_id: str, corp_code: str) -> bool:
+        """관심종목으로 등록돼 있는지.
+
+        Args:
+            chat_id: 알림 대상.
+            corp_code: DART 고유번호.
+
+        Returns:
+            등록돼 있으면 True.
+        """
         row = self.conn.execute(
             "SELECT 1 FROM watchlist WHERE chat_id = ? AND corp_code = ?",
             [chat_id, corp_code],
@@ -934,6 +1303,14 @@ class Cache:
         return row is not None
 
     def list_watch(self, chat_id: str) -> list[CorpCode]:
+        """한 대상의 관심종목.
+
+        Args:
+            chat_id: 알림 대상.
+
+        Returns:
+            관심종목, 회사명순. `modify_date` 는 비어 있다.
+        """
         rows = self.conn.execute(
             "SELECT corp_code, corp_name, stock_code FROM watchlist "
             "WHERE chat_id = ? ORDER BY corp_name",
@@ -944,7 +1321,11 @@ class Cache:
         ]
 
     def all_watchers(self) -> dict[str, list[CorpCode]]:
-        """chat_id → 관심종목 목록. 워커가 한 번에 훑기 위한 것."""
+        """chat_id → 관심종목 목록. 워커가 한 번에 훑기 위한 것.
+
+        Returns:
+            chat_id → 관심종목 목록.
+        """
         rows = self.conn.execute(
             "SELECT chat_id, corp_code, corp_name, stock_code FROM watchlist ORDER BY chat_id"
         ).fetchall()
@@ -956,18 +1337,38 @@ class Cache:
         return grouped
 
     def watched_corp_codes(self) -> list[str]:
+        """누구든 관심종목으로 등록한 회사.
+
+        Returns:
+            중복 없는 corp_code, 오름차순.
+        """
         rows = self.conn.execute(
             "SELECT DISTINCT corp_code FROM watchlist ORDER BY corp_code"
         ).fetchall()
         return [r[0] for r in rows]
 
     def was_notified(self, chat_id: str, rcept_no: str) -> bool:
+        """이 공시를 이 대상에게 이미 알렸는지.
+
+        Args:
+            chat_id: 알림 대상.
+            rcept_no: 공시 접수번호.
+
+        Returns:
+            알림 기록이 있으면 True.
+        """
         row = self.conn.execute(
             "SELECT 1 FROM notified WHERE chat_id = ? AND rcept_no = ?", [chat_id, rcept_no]
         ).fetchone()
         return row is not None
 
     def mark_notified(self, chat_id: str, rcept_no: str) -> None:
+        """알림을 보냈다고 기록한다. 이미 있으면 그대로 둔다.
+
+        Args:
+            chat_id: 알림 대상.
+            rcept_no: 공시 접수번호.
+        """
         if self.was_notified(chat_id, rcept_no):
             return
         self.conn.execute(
@@ -979,9 +1380,28 @@ class Cache:
 _FINGERPRINT_TABLES = frozenset({"corp_codes", "companies", "statement_lines", "metric_values"})
 
 
-def _synchronized(method):
+def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
+    """메서드를 인스턴스의 RLock(`self._lock`) 안에서 돌게 감싼다.
+
+    Args:
+        method: 감쌀 `Cache` 메서드.
+
+    Returns:
+        이름·docstring 을 그대로 둔 감싼 메서드.
+    """
+
     @functools.wraps(method)
-    def wrapper(self, *args, **kwargs):
+    def wrapper(self: Cache, *args: Any, **kwargs: Any) -> Any:
+        """락을 잡고 원래 메서드를 부른다.
+
+        Args:
+            self: 캐시 인스턴스.
+            *args: 원래 메서드의 위치 인자.
+            **kwargs: 원래 메서드의 키워드 인자.
+
+        Returns:
+            원래 메서드의 반환값.
+        """
         with self._lock:
             return method(self, *args, **kwargs)
 

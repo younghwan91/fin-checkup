@@ -14,4 +14,12 @@ from fin_checkup.site.registry import Output, page
 
 @page("indexnow")
 def indexnow_key(site: Site) -> Iterator[Output]:
+    """IndexNow 열쇠 파일을 사이트 루트에 싣는다.
+
+    Args:
+        site: 빌드 중인 사이트 (쓰지 않는다 — 빌더 형식에 맞춘 인자).
+
+    Yields:
+        `<열쇠>.txt` 하나, 내용은 열쇠뿐.
+    """
     yield Output(KEY_FILE, KEY)

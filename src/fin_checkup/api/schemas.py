@@ -19,6 +19,8 @@ DISCLAIMER = (
 
 
 class MetricOut(BaseModel):
+    """지표 하나의 측정값·신호등·계산식·경계값."""
+
     key: str
     label: str
     category: str
@@ -36,6 +38,14 @@ class MetricOut(BaseModel):
 
     @classmethod
     def of(cls, metric: Metric) -> MetricOut:
+        """내부 지표를 응답 모델로 옮긴다. 금액 단위는 "currency" 로 바꾼다.
+
+        Args:
+            metric: 엔진이 계산한 지표.
+
+        Returns:
+            응답용 지표. 경계값이 없으면 band_* 는 None.
+        """
         band = metric.band
         return cls(
             key=metric.key,
@@ -55,6 +65,8 @@ class MetricOut(BaseModel):
 
 
 class RedFlagOut(BaseModel):
+    """적신호 한 건과 그 근거."""
+
     key: str
     label: str
     detail: str
@@ -62,10 +74,20 @@ class RedFlagOut(BaseModel):
 
     @classmethod
     def of(cls, flag: RedFlag) -> RedFlagOut:
+        """내부 적신호를 응답 모델로 옮긴다.
+
+        Args:
+            flag: 적신호 점검 결과 한 건.
+
+        Returns:
+            응답용 적신호.
+        """
         return cls(key=flag.key, label=flag.label, detail=flag.detail, reference=flag.reference)
 
 
 class YearlyFigure(BaseModel):
+    """한 사업연도의 주요 재무 수치. 못 찾은 값은 None."""
+
     year: int
     revenue: float | None = None
     operating_income: float | None = None
@@ -77,6 +99,8 @@ class YearlyFigure(BaseModel):
 
 
 class CheckupOut(BaseModel):
+    """회사 하나의 재무 진단 결과와 면책 문구."""
+
     corp_code: str
     corp_name: str
     stock_code: str = ""
@@ -93,6 +117,14 @@ class CheckupOut(BaseModel):
 
     @classmethod
     def of(cls, data: Checkup) -> CheckupOut:
+        """서비스의 진단 결과를 응답 모델로 옮긴다.
+
+        Args:
+            data: `CheckupService.run` 이 돌려준 진단 결과.
+
+        Returns:
+            지표·적신호·연도별 수치·신호등 개수·면책 문구를 담은 응답.
+        """
         result: CheckupResult = data.result
         return cls(
             corp_code=data.corp.corp_code,
@@ -123,12 +155,16 @@ class CheckupOut(BaseModel):
 
 
 class SearchHit(BaseModel):
+    """회사 검색 결과 한 건."""
+
     corp_code: str
     corp_name: str
     stock_code: str
 
 
 class WatchItem(BaseModel):
+    """관심종목 한 건."""
+
     corp_code: str
     corp_name: str
     stock_code: str
@@ -141,6 +177,8 @@ class AccountCreate(BaseModel):
 
 
 class AccountOut(BaseModel):
+    """계정 요약."""
+
     user_id: str
     watchlist_count: int
 
@@ -154,6 +192,8 @@ class IssuedKeyOut(BaseModel):
 
 
 class HealthOut(BaseModel):
+    """서버 상태 — 캐시·DART 호출량·알림 워커."""
+
     status: str
     corp_codes: int
     dart_calls_today: int

@@ -73,6 +73,19 @@ def why_color(
     """이 지표가 이 신호를 받은 이유를 쉬운 문장으로.
 
     sector 를 안 주면 ⊘ 메모(engine 이 '금융업에는 적용하지 않는다 — …' 로 남긴다)에서 읽는다.
+
+    Args:
+        metric: 신호를 받은 지표.
+        peer_stat: 같은 업종(또는 전체) 분포. 없으면 문장에서 뺀다.
+        delta: 작년의 자기 자신과의 비교. 없으면 문장에서 뺀다.
+        sector: 업종 구분. None 이면 ⊘ 메모에서 읽는다.
+        currency: 금액을 쓸 통화.
+
+    Returns:
+        이 색이 된 이유를 적은 한 문장.
+
+    Raises:
+        KeyError: 해설이 없는 지표 key 일 때(`get_explainer`).
     """
     explainer = get_explainer(metric.key)
     name = metric.label
@@ -125,10 +138,27 @@ def why_color(
 
 
 def _sector_from_note(note: str) -> Sector | None:
+    """⊘ 메모("<업종>에는 …")에서 업종을 읽는다.
+
+    Args:
+        note: 엔진 메모(Metric.note).
+
+    Returns:
+        메모가 가리키는 업종, 못 읽으면 None.
+    """
     return next((s for s in Sector if note.startswith(f"{s.label}에는")), None)
 
 
 def _not_applicable(metric: Metric, sector: Sector | None) -> str:
+    """⊘ 지표의 이유 문장 — 업종 해설이 있으면 그 이유와 대신 볼 것, 없으면 규칙·메모.
+
+    Args:
+        metric: ⊘ 신호를 받은 지표.
+        sector: 업종 구분(모르면 None).
+
+    Returns:
+        해당 없음의 이유 문장.
+    """
     explainer = get_explainer(metric.key)
     name = metric.label
     caveat = explainer.caveat_for(sector) if sector else None
@@ -143,6 +173,14 @@ def _not_applicable(metric: Metric, sector: Sector | None) -> str:
 
 
 def _missing_reason(metric: Metric) -> str:
+    """⚫ 지표의 이유 — 단위 의심·규칙·메모·계정을 못 찾음 중 맞는 것.
+
+    Args:
+        metric: ⚫ 신호를 받은 지표.
+
+    Returns:
+        데이터가 없는 이유 문장.
+    """
     explainer = get_explainer(metric.key)
     if UNIT_SUSPECT_MARKER in metric.note:
         # 자본잠식 같은 규칙 문장으로 바꿔 적으면 이유가 거짓이 된다.
@@ -161,13 +199,31 @@ def _missing_reason(metric: Metric) -> str:
 
 
 def last_year_text(delta: SelfDelta, currency: str = "KRW") -> str:
-    """작년 값을 설명 문장에 쓰는 모양으로 (10.88% · 4.0조원)."""
+    """작년 값을 설명 문장에 쓰는 모양으로 (10.88% · 4.0조원).
+
+    Args:
+        delta: 작년과의 비교.
+        currency: 금액 지표에 쓸 통화.
+
+    Returns:
+        작년 값 문자열.
+    """
     if delta.unit == MONEY:
         return format_money(delta.previous, currency)
     return f"{delta.previous:,.2f}{delta.unit}"
 
 
 def _context(peer: PeerStat | None, delta: SelfDelta | None, currency: str) -> str:
+    """괄호 속 맥락 — 업종 중앙값·순위와 작년 값.
+
+    Args:
+        peer: 업종(또는 전체) 분포. None 이면 뺀다.
+        delta: 작년과의 비교. None 이면 뺀다.
+        currency: 금액에 쓸 통화.
+
+    Returns:
+        "(…, 작년 …)" 문자열, 둘 다 없으면 빈 문자열.
+    """
     parts: list[str] = []
     if peer is not None:
         text = f"{peer.scope.label} {peer.sample_size}개사 중앙값 {peer.median_text}"

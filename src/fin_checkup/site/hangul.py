@@ -20,12 +20,26 @@ _NOISE = re.compile(r"\s+|\(주\)|㈜|주식회사")
 
 
 def normalize_name(name: str) -> str:
-    """검색용 이름: 소문자, 공백·`(주)`·`주식회사` 제거."""
+    """검색용 이름: 소문자, 공백·`(주)`·`주식회사` 제거.
+
+    Args:
+        name: 회사명.
+
+    Returns:
+        정규화한 검색용 이름.
+    """
     return _NOISE.sub("", name).lower()
 
 
 def chosung(text: str) -> str:
-    """한글 음절은 초성으로, 영숫자·자모는 그대로, 나머지(기호)는 버린다."""
+    """한글 음절은 초성으로, 영숫자·자모는 그대로, 나머지(기호)는 버린다.
+
+    Args:
+        text: 초성을 뽑을 문자열.
+
+    Returns:
+        초성·영숫자·자모만 남긴 문자열.
+    """
     out: list[str] = []
     for ch in text:
         code = ord(ch)

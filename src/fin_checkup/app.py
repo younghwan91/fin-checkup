@@ -58,7 +58,14 @@ TREND_SERIES: list[tuple[str, str]] = [
 
 @st.cache_resource
 def _open_cache() -> Cache:
-    """연결에 성공했을 때만 캐싱된다. 예외는 캐싱되지 않는다."""
+    """연결에 성공했을 때만 캐싱된다. 예외는 캐싱되지 않는다.
+
+    Returns:
+        설정의 DB 경로로 연 캐시.
+
+    Raises:
+        CacheLocked: 다른 프로세스가 캐시를 쓰고 있을 때.
+    """
     return Cache(settings.fin_checkup_db_path)
 
 
@@ -70,6 +77,9 @@ def get_cache() -> Cache | None:
 
     실패를 캐싱하지 않는 게 중요하다. None을 캐싱했더니 락이 풀린 뒤에도 앱이
     계속 막힌 채로 남아 재시작해야만 했다.
+
+    Returns:
+        연 캐시. 다른 프로세스가 쓰고 있으면 None.
     """
     try:
         return _open_cache()
@@ -78,11 +88,24 @@ def get_cache() -> Cache | None:
 
 
 def get_service() -> CheckupService | None:
+    """캐시를 연 건강검진 서비스를 만든다.
+
+    Returns:
+        서비스. 캐시를 열 수 없으면 None.
+    """
     cache = get_cache()
     return None if cache is None else CheckupService(cache)
 
 
 def _esc(text: str) -> str:
+    """HTML 로 이스케이프한다.
+
+    Args:
+        text: 이스케이프할 글자. None 이면 빈 문자열로 본다.
+
+    Returns:
+        이스케이프한 문자열.
+    """
     return html.escape(text or "")
 
 
@@ -90,6 +113,12 @@ def _tooltip(*lines: str) -> str:
     """title 속성에 들어갈 여러 줄 문자열.
 
     이스케이프한 뒤 줄바꿈을 엔티티로 바꾼다. 날것의 줄바꿈은 속성을 끊는다.
+
+    Args:
+        *lines: 툴팁의 줄들.
+
+    Returns:
+        `&#10;` 로 이은 이스케이프된 문자열.
     """
     return "&#10;".join(_esc(line) for line in lines)
 
@@ -104,6 +133,12 @@ def render_metric(
 
     신호는 색만으로 말하지 않는다. 좌측 띠(색) + 모양이 다른 점(●▲■▬⊘◌) + 판정 글자(정상·주의·위험…)를
     카드에 그대로 적는다 — 색각 이상이나 흑백 인쇄에서도 읽혀야 하고, 툴팁은 터치 화면에서 안 뜬다(#47).
+
+    Args:
+        metric: 그릴 지표.
+        peer: 대조군 분포. 없으면 대조군 줄을 그리지 않는다.
+        currency: 값을 표시할 통화.
+        delta: 작년과 견준 결과. 없거나 변화가 없으면 그리지 않는다.
     """
     color = SIGNAL_COLORS[metric.signal]
     tint = SIGNAL_TINTS[metric.signal]
@@ -165,6 +200,9 @@ def render_summary(data: Checkup) -> None:
 
     0인 항목까지 다 보여주면 눈이 갈 곳을 잃는다. 정상/주의/위험은 늘 보이고
     나머지는 실제로 있을 때만 나온다.
+
+    Args:
+        data: 건강검진 결과.
     """
     chips = summary_chips(data.result)
 
@@ -190,6 +228,12 @@ def summary_verdict(data: Checkup) -> str:
 
     종합 점수를 만들지 않는다 — 점수는 우리가 매긴 것이고, 대조군은 사실이다.
     "상위 몇 %인 지표가 몇 개"까지만 말하고 그 이상 해석하지 않는다.
+
+    Args:
+        data: 건강검진 결과.
+
+    Returns:
+        한 줄 요약. 백분위가 있는 지표가 3개 미만이면 빈 문자열.
     """
     ranked = [s for s in data.peers.values() if s.percentile is not None]
     if len(ranked) < 3:
@@ -208,6 +252,11 @@ def summary_verdict(data: Checkup) -> str:
 
 
 def render_red_flags(data: Checkup) -> None:
+    """재무제표에서 찾은 위험 신호를 그린다.
+
+    Args:
+        data: 건강검진 결과.
+    """
     if not data.red_flags:
         st.success("재무제표에서 확인되는 위험 신호는 없습니다.")
         return
@@ -218,6 +267,11 @@ def render_red_flags(data: Checkup) -> None:
 
 
 def render_changes(data: Checkup) -> None:
+    """직전 사업연도보다 급격히 나빠진 지표를 그린다.
+
+    Args:
+        data: 건강검진 결과.
+    """
     window = recent_changes(data)
     if window is None:
         st.info("급변을 판단하려면 직전 사업연도 데이터가 함께 있어야 합니다.")
@@ -234,6 +288,11 @@ def render_changes(data: Checkup) -> None:
 
 
 def render_trend(history: list[Financials]) -> None:
+    """주요 계정의 연도별 추이 그래프와 표를 그린다.
+
+    Args:
+        history: 연도 오름차순 재무 이력.
+    """
     currency = history[-1].currency if history else "KRW"
     divisor, unit_label = chart_scale(
         [getattr(f, field) for f in history for field, _ in TREND_SERIES], currency
@@ -307,6 +366,7 @@ EXAMPLES = [
 
 
 def render_landing() -> None:
+    """검색어가 없을 때의 첫 화면을 그린다."""
     st.markdown(
         '<div class="fc-hero">'
         "<h2>재무 건강검진</h2>"
@@ -326,6 +386,7 @@ def render_landing() -> None:
 
 
 def render_footnote() -> None:
+    """면책 문구를 그린다."""
     st.markdown(
         f'<div class="fc-footnote">{_esc(DISCLAIMER.strip())}</div>',
         unsafe_allow_html=True,
@@ -333,6 +394,7 @@ def render_footnote() -> None:
 
 
 def main() -> None:
+    """Streamlit 페이지 전체를 그린다."""
     st.set_page_config(page_title="fin-checkup 재무 건강검진", page_icon="🩺", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
 

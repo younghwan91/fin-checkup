@@ -57,6 +57,11 @@ logger = logging.getLogger(__name__)
 
 
 def _version() -> str:
+    """설치된 fin-checkup 패키지 버전.
+
+    Returns:
+        버전 문자열. 설치되지 않은 소스 트리에서 돌리면 "0".
+    """
     try:
         return version("fin-checkup")
     except PackageNotFoundError:  # pragma: no cover — 소스 트리에서 바로 돌릴 때
@@ -64,6 +69,11 @@ def _version() -> str:
 
 
 def _metrics_resource() -> str:
+    """`fin-checkup://metrics` 리소스 본문 — 지표 17개의 키·이름·묶음·계산식·경계값 표.
+
+    Returns:
+        면책 문구로 끝나는 마크다운.
+    """
     lines = [
         "# fin-checkup 지표 17개 (metrics)",
         "",
@@ -79,7 +89,14 @@ def _metrics_resource() -> str:
 
 
 def build_server(source: Source) -> MCPServer:
-    """도구·프롬프트·리소스를 붙인 서버. 테스트는 가짜 출처를 넣는다."""
+    """도구·프롬프트·리소스를 붙인 서버. 테스트는 가짜 출처를 넣는다.
+
+    Args:
+        source: 도구가 데이터를 읽을 출처.
+
+    Returns:
+        아직 띄우지 않은 MCP 서버.
+    """
     server = MCPServer(
         "fin-checkup",
         title="fin-checkup — 한국 상장사 재무 신호등",
@@ -89,6 +106,17 @@ def build_server(source: Source) -> MCPServer:
     )
 
     async def guarded(coro: Any) -> dict[str, Any]:
+        """도구 본문을 기다리고, 입력·출처 오류를 MCP 도구 오류로 바꾼다.
+
+        Args:
+            coro: `core` 의 도구 함수가 돌려준 코루틴.
+
+        Returns:
+            코루틴의 결과 사전.
+
+        Raises:
+            ToolError: `core.ToolInputError` 나 `SourceError` 가 났을 때(메시지는 그대로).
+        """
         try:
             return await coro
         except (core.ToolInputError, SourceError) as exc:
@@ -326,6 +354,9 @@ def drop_unset_key(environ: dict[str, str] | Any = os.environ) -> None:
     Claude Desktop 확장(.mcpb)은 선택 칸 `dart_api_key` 를 비워 두면 `DART_API_KEY=""` 로(기본값이 없으면
     `${user_config.dart_api_key}` 글자 그대로) 넘긴다. 환경변수는 설정 파일보다 앞서서, 그대로 두면
     `fin-checkup setup` 이 사용자 설정 파일에 넣어 둔 키까지 빈 값으로 덮인다.
+
+    Args:
+        environ: 고칠 환경변수 사전(기본: `os.environ`). 그 자리에서 `DART_API_KEY` 를 지운다.
     """
     value = environ.get("DART_API_KEY")
     if value is not None and (not value.strip() or value.strip().startswith("${")):
@@ -333,6 +364,11 @@ def drop_unset_key(environ: dict[str, str] | Any = os.environ) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """`fin-checkup-mcp` 진입점 — 인자를 읽고 stdio 또는 streamable-http 로 서버를 띄운다.
+
+    Args:
+        argv: 명령줄 인자. None 이면 `sys.argv[1:]`.
+    """
     parser = argparse.ArgumentParser(
         prog="fin-checkup-mcp",
         description="fin-checkup MCP 서버 — 한국 상장사 재무 신호등 (측정값, 투자권유·추천이 아닙니다.)",

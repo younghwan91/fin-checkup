@@ -38,11 +38,27 @@ _REF = "#/components/schemas/"
 
 
 def _ref(name: str) -> dict[str, str]:
+    """components 스키마 참조.
+
+    Args:
+        name: 스키마 이름.
+
+    Returns:
+        `{"$ref": "#/components/schemas/<name>"}`.
+    """
     return {"$ref": _REF + name}
 
 
 def _obj(props: dict[str, Any], description: str = "") -> dict[str, Any]:
-    """모든 필드가 늘 있는 객체 (값이 null 일 수는 있다)."""
+    """모든 필드가 늘 있는 객체 (값이 null 일 수는 있다).
+
+    Args:
+        props: 필드 이름 → 스키마. 전부 `required` 가 된다.
+        description: 스키마 설명, 비면 싣지 않는다.
+
+    Returns:
+        object 스키마.
+    """
     schema: dict[str, Any] = {"type": "object", "required": list(props), "properties": props}
     if description:
         schema["description"] = description
@@ -50,6 +66,14 @@ def _obj(props: dict[str, Any], description: str = "") -> dict[str, Any]:
 
 
 def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
+    """스키마에 null 을 허용한다.
+
+    Args:
+        schema: 원래 스키마 (참조면 `oneOf` 로 감싼다).
+
+    Returns:
+        null 도 받는 새 스키마. 원래 dict 는 바꾸지 않는다.
+    """
     if "$ref" in schema:
         return {"oneOf": [schema, {"type": "null"}]}
     out = dict(schema)
@@ -74,6 +98,15 @@ CODE = {
 
 
 def _enum(values: list[str], description: str = "") -> dict[str, Any]:
+    """문자열 열거 스키마.
+
+    Args:
+        values: 허용 값들.
+        description: 스키마 설명, 비면 싣지 않는다.
+
+    Returns:
+        string enum 스키마.
+    """
     schema: dict[str, Any] = {"type": "string", "enum": values}
     if description:
         schema["description"] = description
@@ -81,6 +114,11 @@ def _enum(values: list[str], description: str = "") -> dict[str, Any]:
 
 
 def schemas() -> dict[str, Any]:
+    """components 의 스키마 전부 — 열거값은 코드의 Enum·`METRIC_DEFS` 에서.
+
+    Returns:
+        스키마 이름 → 스키마.
+    """
     market = _enum([m.value for m in Market])
     signal = _obj(
         {
@@ -297,7 +335,25 @@ def schemas() -> dict[str, Any]:
     }
 
 
-def _get(op_id: str, summary: str, content: dict[str, Any], description: str = "", params=None) -> dict:
+def _get(
+    op_id: str,
+    summary: str,
+    content: dict[str, Any],
+    description: str = "",
+    params: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """GET 하나뿐인 path item.
+
+    Args:
+        op_id: operationId.
+        summary: 한 줄 요약.
+        content: 200 응답의 media type → 스키마.
+        description: 긴 설명, 비면 싣지 않는다.
+        params: 경로 파라미터들, 없으면 None.
+
+    Returns:
+        `{"get": <operation>}`.
+    """
     op: dict[str, Any] = {
         "operationId": op_id,
         "summary": summary,
@@ -311,10 +367,26 @@ def _get(op_id: str, summary: str, content: dict[str, Any], description: str = "
 
 
 def _json_body(name: str) -> dict[str, Any]:
+    """JSON 응답 본문 — components 스키마 참조.
+
+    Args:
+        name: 스키마 이름.
+
+    Returns:
+        `application/json` media type 객체.
+    """
     return {"application/json": {"schema": _ref(name)}}
 
 
 def _text(media: str) -> dict[str, Any]:
+    """문자열 응답 본문.
+
+    Args:
+        media: media type (`text/markdown` …).
+
+    Returns:
+        그 media type 의 string 스키마.
+    """
     return {media: {"schema": {"type": "string"}}}
 
 
@@ -330,6 +402,14 @@ DESCRIPTION = (
 
 
 def openapi_doc(site: Site) -> dict[str, Any]:
+    """`/openapi.json` 문서 (OpenAPI 3.1).
+
+    Args:
+        site: 빌드 중인 사이트 (서버 주소·판 번호의 날짜).
+
+    Returns:
+        info·servers·paths·components 를 담은 문서.
+    """
     server = site.base_url.rstrip("/") if site.has_absolute_base else "."
     return {
         "openapi": "3.1.0",
@@ -394,4 +474,12 @@ def openapi_doc(site: Site) -> dict[str, Any]:
 
 @page("openapi")
 def openapi_file(site: Site) -> Iterator[Output]:
+    """`/openapi.json` 을 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `openapi.json` 하나.
+    """
     yield Output(PATH, json.dumps(openapi_doc(site), ensure_ascii=False, indent=1) + "\n")

@@ -19,6 +19,11 @@ class Signal(str, Enum):
 
     @property
     def emoji(self) -> str:
+        """신호의 이모지(🟢🟡🔴⚪⊘⚫).
+
+        Returns:
+            이모지 한 글자.
+        """
         return {
             "green": "🟢",
             "yellow": "🟡",
@@ -30,6 +35,11 @@ class Signal(str, Enum):
 
     @property
     def label(self) -> str:
+        """신호의 한국어 이름(정상·주의·위험·측정값·해당 없음·데이터 없음).
+
+        Returns:
+            구간 이름.
+        """
         return {
             "green": "정상",
             "yellow": "주의",
@@ -64,6 +74,14 @@ class Band:
     higher_is_better: bool = True
 
     def evaluate(self, value: float) -> Signal:
+        """값이 어느 구간에 드는지 판정한다.
+
+        Args:
+            value: 지표 값.
+
+        Returns:
+            🟢·🟡·🔴 중 하나.
+        """
         if self.higher_is_better:
             if value >= self.good:
                 return Signal.GREEN

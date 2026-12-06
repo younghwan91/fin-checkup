@@ -58,6 +58,14 @@ SIGNAL_GUIDANCE: dict[Signal, str] = {
 
 
 def example_entries(site: Site) -> list[CompanyEntry]:
+    """예시로 드는 회사 두 곳까지 — `PREFERRED_EXAMPLES` 먼저, 모자라면 종목코드가 앞인 회사.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Returns:
+        회사 0~2곳 (빌드에 회사가 없으면 빈 목록).
+    """
     by_code = {e.stock_code: e for e in site.companies}
     chosen = [by_code[c] for c in PREFERRED_EXAMPLES if c in by_code]
     for entry in sorted(site.companies, key=lambda e: e.stock_code):
@@ -73,13 +81,35 @@ class _Doc:
     " 있다)."""
 
     def __init__(self, site: Site) -> None:
+        """주소 기준이 될 사이트를 받는다.
+
+        Args:
+            site: 빌드 중인 사이트.
+        """
         self.site = site
 
     def url(self, path: str) -> str:
+        """사이트 안 경로를 문서에 쓸 주소로.
+
+        Args:
+            path: 출력 폴더 기준 경로.
+
+        Returns:
+            절대주소, 또는 상대경로(빈 경로면 `./`).
+        """
         return self.site.absolute_url(path) if self.site.has_absolute_base else (path or "./")
 
 
 def _header(site: Site, doc: _Doc) -> list[str]:
+    """H1·인용 요약·이번 빌드 설명.
+
+    Args:
+        site: 빌드 중인 사이트.
+        doc: 주소를 만드는 쪽.
+
+    Returns:
+        절의 줄들.
+    """
     return [
         "# fin-checkup",
         "",
@@ -101,6 +131,15 @@ def _header(site: Site, doc: _Doc) -> list[str]:
 
 
 def _rules(site: Site, doc: _Doc) -> list[str]:
+    """`## Rules for agents` — 넘지 않는 선.
+
+    Args:
+        site: 빌드 중인 사이트 (쓰지 않는다 — 다른 절과 형식을 맞춘 인자).
+        doc: 주소를 만드는 쪽.
+
+    Returns:
+        절의 줄들.
+    """
     return [
         "## Rules for agents",
         "",
@@ -135,6 +174,16 @@ def _rules(site: Site, doc: _Doc) -> list[str]:
 
 
 def _recipe(site: Site, doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
+    """`## Diagnose one company in 2–3 GETs` — 회사 하나를 진단하는 순서와 답의 모양.
+
+    Args:
+        site: 빌드 중인 사이트.
+        doc: 주소를 만드는 쪽.
+        examples: 예시 회사들 (없으면 고정 예시 005930).
+
+    Returns:
+        절의 줄들.
+    """
     ex = examples[0] if examples else None
     code = ex.stock_code if ex else "005930"
     name = ex.name if ex else "삼성전자"
@@ -188,6 +237,15 @@ def _recipe(site: Site, doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
 
 
 def _compare(doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
+    """`## Compare companies` — 나란히 보되 순위·우열을 매기지 않는 법.
+
+    Args:
+        doc: 주소를 만드는 쪽.
+        examples: 비교 페이지 예시에 쓸 회사들.
+
+    Returns:
+        절의 줄들.
+    """
     codes = ",".join(e.stock_code for e in examples) or "005930,000660"
     return [
         "## Compare companies",
@@ -207,6 +265,11 @@ def _compare(doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
 
 
 def _signals() -> list[str]:
+    """`## Signals` — 신호마다 뜻(화면과 같은 한국어)과 에이전트가 할 말.
+
+    Returns:
+        절의 줄들.
+    """
     lines = ["## Signals", "", "| signal | `signal.key` | meaning | what to say |", "|---|---|---|---|"]
     for s in Signal:
         lines.append(f"| {s.emoji} {s.label} | `{s.value}` | {MEANINGS[s]} | {SIGNAL_GUIDANCE[s]} |")
@@ -220,6 +283,15 @@ def _signals() -> list[str]:
 
 
 def _files(doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
+    """`## Files` — 에이전트가 읽을 파일 목록.
+
+    Args:
+        doc: 주소를 만드는 쪽.
+        examples: 예시 주소에 쓸 회사들.
+
+    Returns:
+        절의 줄들.
+    """
     code = examples[0].stock_code if examples else "005930"
     keys = " · ".join(f"`{d.key}` {d.label}" for d in METRIC_DEFS)
     return [
@@ -251,6 +323,15 @@ def _files(doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
 
 
 def _optional(doc: _Doc, full: bool) -> list[str]:
+    """`## Optional` — 건너뛰어도 되는 링크.
+
+    Args:
+        doc: 주소를 만드는 쪽.
+        full: `llms-full.txt` 를 만드는 중인지 (짧은 판과 서로를 가리킨다).
+
+    Returns:
+        절의 줄들.
+    """
     lines = ["## Optional", ""]
     if not full:
         lines.append(
@@ -267,6 +348,15 @@ def _optional(doc: _Doc, full: bool) -> list[str]:
 
 
 def _metric_block(e: MetricExplainer, doc: _Doc) -> list[str]:
+    """지표 하나의 해설 — 정의·계산식·경계값·⊘ 업종·특별 규칙·근거·한계.
+
+    Args:
+        e: 지표 해설.
+        doc: 주소를 만드는 쪽.
+
+    Returns:
+        `### <지표>` 절의 줄들.
+    """
     spec = e.definition
     lines = [
         f"### {e.label} (`{e.key}`) — {e.category.value}",
@@ -293,6 +383,14 @@ def _metric_block(e: MetricExplainer, doc: _Doc) -> list[str]:
 
 
 def _metrics_full(doc: _Doc) -> list[str]:
+    """`## Metrics` — 지표 해설 17개를 묶음마다.
+
+    Args:
+        doc: 주소를 만드는 쪽.
+
+    Returns:
+        절의 줄들.
+    """
     lines = [
         "## Metrics",
         "",
@@ -310,6 +408,11 @@ def _metrics_full(doc: _Doc) -> list[str]:
 
 
 def _red_flags_full() -> list[str]:
+    """`## Red flags` — 위험 신호 해설.
+
+    Returns:
+        절의 줄들.
+    """
     lines = [
         "## Red flags",
         "",
@@ -330,6 +433,15 @@ def _red_flags_full() -> list[str]:
 
 
 def llms_txt(site: Site, full: bool = False) -> str:
+    """`llms.txt` 또는 `llms-full.txt` 본문.
+
+    Args:
+        site: 빌드 중인 사이트.
+        full: True 면 지표·위험 신호 해설까지 펼친 `llms-full.txt`.
+
+    Returns:
+        줄바꿈으로 끝나는 마크다운 글.
+    """
     doc = _Doc(site)
     examples = example_entries(site)
     sections = [
@@ -348,5 +460,13 @@ def llms_txt(site: Site, full: bool = False) -> str:
 
 @page("llms")
 def llms_files(site: Site) -> Iterator[Output]:
+    """`/llms.txt` 와 `/llms-full.txt` 를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        두 파일.
+    """
     yield Output(LLMS, llms_txt(site))
     yield Output(LLMS_FULL, llms_txt(site, full=True))

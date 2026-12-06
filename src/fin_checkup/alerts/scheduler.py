@@ -28,12 +28,21 @@ OVERLAP_DAYS = 1
 
 
 class AlertScheduler:
+    """알림 워커를 주기적으로 돌리고, 마지막 성공 시점부터 놓친 구간을 다시 본다."""
+
     def __init__(
         self,
         cache: Cache,
         worker: AlertWorker,
         interval_seconds: float = 1800.0,
     ) -> None:
+        """스케줄러를 만든다.
+
+        Args:
+            cache: 마지막 폴링 시각(`LAST_POLL_KEY`)을 읽고 쓰는 캐시.
+            worker: 한 주기마다 부를 알림 워커.
+            interval_seconds: 주기 사이 대기 초.
+        """
         self.cache = cache
         self.worker = worker
         self.interval_seconds = interval_seconds
@@ -48,6 +57,12 @@ class AlertScheduler:
 
         기록이 없으면 하루치만 본다. 처음 켠 워커가 한 달치 공시를 한꺼번에
         쏟아내면 그건 알림이 아니라 스팸이다.
+
+        Args:
+            now: 기준일. None 이면 KST 오늘.
+
+        Returns:
+            조회할 일수. 1 이상 `MAX_LOOKBACK_DAYS` 이하.
         """
         today = now or kst_today()
         last = self.cache.get_meta(LAST_POLL_KEY)
@@ -63,6 +78,11 @@ class AlertScheduler:
         return max(1, min(gap, MAX_LOOKBACK_DAYS))
 
     def mark_polled(self, when: datetime | None = None) -> None:
+        """마지막 성공 폴링 시각을 캐시에 기록한다.
+
+        Args:
+            when: 기록할 시각. None 이면 지금(KST, naive).
+        """
         # naive 로 저장한다 — 읽는 쪽(lookback_days)이 날짜만 보고, 기존 기록과 섞여도 비교가 돼야 한다.
         self.cache.set_meta(LAST_POLL_KEY, (when or kst_now().replace(tzinfo=None)).isoformat())
 
@@ -71,7 +91,14 @@ class AlertScheduler:
     # ------------------------------------------------------------------
 
     async def run_once(self, now: date | None = None) -> PollReport | None:
-        """한 주기를 실행한다. 실패하면 None을 반환하고 기록은 갱신하지 않는다."""
+        """한 주기를 실행한다. 실패하면 None을 반환하고 기록은 갱신하지 않는다.
+
+        Args:
+            now: 기준일. None 이면 KST 오늘.
+
+        Returns:
+            폴링 결과. 폴링이 예외로 실패하면 None.
+        """
         days = self.lookback_days(now)
         try:
             report = await self.worker.poll(days=days, today=now)
@@ -98,7 +125,14 @@ class AlertScheduler:
     # ------------------------------------------------------------------
 
     async def run_forever(self, max_cycles: int | None = None) -> int:
-        """주기적으로 실행한다. max_cycles를 주면 그만큼만 돌고 멈춘다(테스트용)."""
+        """주기적으로 실행한다. max_cycles를 주면 그만큼만 돌고 멈춘다(테스트용).
+
+        Args:
+            max_cycles: 돌 주기 수. None 이면 끝없이 돈다.
+
+        Returns:
+            실행한 주기 수.
+        """
         cycles = 0
         while max_cycles is None or cycles < max_cycles:
             try:

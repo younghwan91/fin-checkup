@@ -33,6 +33,8 @@ from fin_checkup.site.view import CompanyView, SignalView, company_view
 
 @dataclass(frozen=True)
 class LegendItem:
+    """신호등 범례 한 칸 — 신호와 그 뜻 한 줄."""
+
     signal: SignalView
     meaning: str
 
@@ -52,6 +54,8 @@ LEGEND = tuple(LegendItem(SignalView.of(signal), MEANINGS[signal]) for signal in
 
 @dataclass(frozen=True)
 class Guide:
+    """허브에 싣는 가이드 하나 — 경로·제목·한 줄 소개."""
+
     path: str
     title: str
     summary: str
@@ -82,6 +86,14 @@ GUIDES: tuple[Guide, ...] = (
 
 
 def glossary_path(slug: str) -> str:
+    """용어집 안 용어 하나의 경로 (템플릿에서도 쓴다).
+
+    Args:
+        slug: 용어 slug.
+
+    Returns:
+        `learn/glossary/#<slug>`.
+    """
     return f"learn/glossary/#{slug}"
 
 
@@ -90,6 +102,8 @@ def glossary_path(slug: str) -> str:
 
 @dataclass(frozen=True)
 class KeyNumber:
+    """첫 읽기에서 짚는 공시 숫자 하나 — 이름·표·표시 문자열·용어집 slug."""
+
     label: str
     statement: str
     text: str
@@ -111,6 +125,8 @@ KEY_NUMBERS: tuple[tuple[str, str, str, str], ...] = (
 
 @dataclass(frozen=True)
 class FirstRead:
+    """'재무제표 처음 읽기' 가이드가 따라 읽는 예시 회사와 그 값."""
+
     entry: CompanyEntry
     c: CompanyView
     numbers: tuple[KeyNumber, ...]
@@ -125,6 +141,14 @@ class FirstRead:
 
 
 def first_read(site: Site) -> FirstRead | None:
+    """'재무제표 처음 읽기' 값 — 고정 규칙(`default_example`)으로 고른 회사 하나.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Returns:
+        예시 회사가 없으면 None.
+    """
     entry = default_example(site)
     if entry is None:
         return None
@@ -154,6 +178,8 @@ def first_read(site: Site) -> FirstRead | None:
 
 @dataclass(frozen=True)
 class TermLink:
+    """용어에서 사이트 페이지로 가는 링크 하나."""
+
     path: str
     text: str
 
@@ -175,12 +201,16 @@ GLOSSARY_SECTIONS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class TermSection:
+    """용어집 묶음 하나 — 제목과 그 용어들."""
+
     title: str
     terms: tuple[TermView, ...]
 
 
 @dataclass(frozen=True)
 class TermView:
+    """용어집에 그리는 용어 하나 — 용어, 쓰이는 페이지 링크, 함께 볼 용어."""
+
     t: GlossaryTerm
     links: tuple[TermLink, ...]
     see_also: tuple[GlossaryTerm, ...]
@@ -198,6 +228,14 @@ GLOSSARY_PAGE_LINKS: dict[str, tuple[TermLink, ...]] = {
 
 
 def term_view(t: GlossaryTerm) -> TermView:
+    """용어 하나에 링크(정적 표·지표·위험 신호·공시 유형)와 함께 볼 용어를 붙인다.
+
+    Args:
+        t: 용어.
+
+    Returns:
+        용어집에 그릴 값.
+    """
     links = list(GLOSSARY_PAGE_LINKS.get(t.slug, ()))
     links += [TermLink(f"m/{key}/", get_explainer(key).label) for key in t.metrics]
     flags = {e.key: e for e in red_flag_explainers()}
@@ -207,6 +245,11 @@ def term_view(t: GlossaryTerm) -> TermView:
 
 
 def glossary_sections() -> tuple[TermSection, ...]:
+    """용어집을 `GLOSSARY_SECTIONS` 의 시작 용어마다 묶는다.
+
+    Returns:
+        용어집 차례 그대로의 묶음들.
+    """
     sections: list[tuple[str, list[TermView]]] = []
     for t in GLOSSARY:
         if t.slug in GLOSSARY_SECTIONS or not sections:
@@ -220,6 +263,14 @@ def glossary_sections() -> tuple[TermSection, ...]:
 
 @page("learn")
 def learn_pages(site: Site) -> Iterator[Output]:
+    """배우기 허브와 가이드 페이지를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `learn/` 허브, 처음 읽기·위험 신호·위험 공시·용어집 페이지.
+    """
     yield site.render("learn/index.html", "learn/index.html", legend=LEGEND, guides=GUIDES)
     yield site.render(
         "learn/first_read.html",

@@ -52,6 +52,14 @@ RATIO_SERIES: tuple[str, ...] = (
 
 
 def _esc(text: object) -> str:
+    """SVG 글자·속성에 넣을 수 있게 HTML 이스케이프 (따옴표 포함).
+
+    Args:
+        text: 넣을 값 (문자열로 바꾼다).
+
+    Returns:
+        이스케이프한 문자열.
+    """
     return escape(str(text), quote=True)
 
 
@@ -69,16 +77,31 @@ class Gap(str, Enum):
 
     @property
     def mark(self) -> str:
+        """빈 칸에 찍는 기호.
+
+        Returns:
+            해당 없음이면 '⊘', 나머지는 '⚫'.
+        """
         return "⊘" if self is Gap.NOT_APPLICABLE else "⚫"
 
     @property
     def label(self) -> str:
+        """빈 칸에 적는 이름.
+
+        Returns:
+            '단위 의심' · '해당 없음' · '데이터 없음' 중 하나.
+        """
         if self is Gap.UNIT_SUSPECT:
             return "단위 의심"
         return "해당 없음" if self is Gap.NOT_APPLICABLE else "데이터 없음"
 
     @property
     def reason(self) -> str:
+        """값이 없는 이유 한 문장.
+
+        Returns:
+            이유 문장.
+        """
         return {
             "no_year": "이 해의 사업보고서 재무가 아직 수집되지 않았습니다",
             "no_account": "공시에서 이 계정을 찾지 못했습니다",
@@ -89,6 +112,8 @@ class Gap(str, Enum):
 
 @dataclass(frozen=True)
 class TrendPoint:
+    """추이 한 해 — 값과 표시 글자, 값이 없으면 그 이유, 재작성이면 다음 해 보고서 값."""
+
     year: int
     value: float | None
     #: 표시 문자열. 값이 없으면 "⚫ 데이터 없음" / "⊘ 해당 없음".
@@ -101,11 +126,18 @@ class TrendPoint:
 
     @property
     def restated_line(self) -> str:
+        """재작성 안내 한 줄.
+
+        Returns:
+            재작성이면 다음 해 보고서 기준 값을 적은 줄, 아니면 빈 문자열.
+        """
         return f"재작성 — 다음 해 보고서 기준 값: {self.restated_text}" if self.restated is not None else ""
 
 
 @dataclass(frozen=True)
 class TrendSeries:
+    """계정·지표 하나의 연도별 추이."""
+
     key: str
     label: str
     #: `MONEY` 또는 엔진 지표의 단위(%, 배 …).
@@ -115,18 +147,42 @@ class TrendSeries:
 
     @property
     def present(self) -> list[TrendPoint]:
+        """값이 있는 해만.
+
+        Returns:
+            빈 칸을 뺀 점들.
+        """
         return [p for p in self.points if p.gap is None]
 
     @property
     def has_restated(self) -> bool:
+        """재작성된 해가 있는가.
+
+        Returns:
+            한 해라도 재작성이면 True.
+        """
         return any(p.restated is not None for p in self.points)
 
     @property
     def has_unit_suspect(self) -> bool:
+        """단위 오류 의심으로 비운 해가 있는가.
+
+        Returns:
+            한 해라도 단위 의심이면 True.
+        """
         return any(p.gap is Gap.UNIT_SUSPECT for p in self.points)
 
 
 def _gap_point(year: int, gap: Gap) -> TrendPoint:
+    """값이 없는 해의 칸.
+
+    Args:
+        year: 사업연도.
+        gap: 값이 없는 이유.
+
+    Returns:
+        기호·이름을 표시 글자로 단 빈 칸.
+    """
     return TrendPoint(year=year, value=None, text=f"{gap.mark} {gap.label}", gap=gap)
 
 
@@ -135,13 +191,30 @@ RESTATED_TOLERANCE = 0.01
 
 
 def is_restated(own: float | None, later: float | None) -> bool:
+    """그해 보고서 값과 다음 해 보고서의 같은 해 값이 `RESTATED_TOLERANCE` 넘게 다른가.
+
+    Args:
+        own: 그해 보고서 값.
+        later: 다음 해 보고서의 전기 값.
+
+    Returns:
+        둘 다 있고 상대 차이가 허용치를 넘으면 True.
+    """
     if own is None or later is None:
         return False
     return abs(own - later) > RESTATED_TOLERANCE * max(abs(own), abs(later))
 
 
 def _following_comparative(by_year: dict[int, Financials], year: int) -> Financials | None:
-    """다음 해 보고서의 전기 열(같은 해). 어느 쪽이든 단위 오류 의심이면 견주지 않는다."""
+    """다음 해 보고서의 전기 열(같은 해). 어느 쪽이든 단위 오류 의심이면 견주지 않는다.
+
+    Args:
+        by_year: 사업연도 → 그해 재무.
+        year: 볼 사업연도.
+
+    Returns:
+        다음 해 보고서의 전기 재무, 견줄 수 없으면 None.
+    """
     own, following = by_year.get(year), by_year.get(year + 1)
     if own is None or following is None or own.unit_suspect or following.unit_suspect:
         return None
@@ -153,6 +226,13 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
 
     캐시에 없는 해도 칸으로 남긴다 — 5칸 중 2칸만 차 있으면 그렇게 보여야 한다.
     비율 지표가 이 업종에 ⊘ 이면(최신 연도 기준) 그 추이는 통째로 뺀다.
+
+    Args:
+        data: 회사 진단 결과 (`history` 가 비어 있지 않아야 한다).
+        years: 그릴 사업연도 수.
+
+    Returns:
+        금액 계정(`AMOUNT_SERIES`) 다음 비율 지표(`RATIO_SERIES`) 순서의 추이들.
     """
     latest = data.history[-1]
     currency = latest.currency
@@ -219,7 +299,16 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
 
 
 def nice_ticks(lo: float, hi: float, count: int = 3) -> list[float]:
-    """0 을 지나는 깔끔한 눈금(1·2·2.5·5 × 10ⁿ 간격). 막대는 0 에서 자라므로 0 은 늘 포함."""
+    """0 을 지나는 깔끔한 눈금(1·2·2.5·5 × 10ⁿ 간격). 막대는 0 에서 자라므로 0 은 늘 포함.
+
+    Args:
+        lo: 그릴 값의 최솟값.
+        hi: 그릴 값의 최댓값.
+        count: 바라는 칸 수.
+
+    Returns:
+        오름차순 눈금 값.
+    """
     lo, hi = min(lo, 0.0), max(hi, 0.0)
     if hi == lo:
         hi = lo + 1.0
@@ -240,6 +329,17 @@ _SHORT_USD = {"십억 달러": "B", "백만 달러": "M", "천 달러": "K"}
 
 
 def _tick_text(value: float, unit: str, divisor: float, scale_label: str) -> str:
+    """눈금·값 글자 — 금액은 축 단위로 나눠 짧은 단위(조·억·B·M …)를 붙인다.
+
+    Args:
+        value: 값.
+        unit: `MONEY` 또는 지표 단위.
+        divisor: 금액 축 단위의 크기 (`chart_scale`).
+        scale_label: 금액 축 단위 이름 (`chart_scale`).
+
+    Returns:
+        눈금 글자.
+    """
     if unit == MONEY:
         scaled = value / divisor
         digits = 0 if abs(scaled) >= 10 or scaled == int(scaled) else 1
@@ -250,7 +350,14 @@ def _tick_text(value: float, unit: str, divisor: float, scale_label: str) -> str
 
 
 def scale_note(series: TrendSeries) -> str:
-    """패널 캡션에 붙일 단위 설명."""
+    """패널 캡션에 붙일 단위 설명.
+
+    Args:
+        series: 추이 하나.
+
+    Returns:
+        '단위 …' 한 마디.
+    """
     if series.unit == MONEY:
         _, label = chart_scale([p.value for p in series.points], series.currency)
         return f"단위 {label}"
@@ -267,7 +374,17 @@ _RADIUS = 4
 
 
 def _bar_path(x: float, width: float, y_zero: float, y_end: float) -> str:
-    """0 에서 자라는 막대. 데이터 끝만 4px 둥글게, 기준선 쪽은 각지게."""
+    """0 에서 자라는 막대. 데이터 끝만 4px 둥글게, 기준선 쪽은 각지게.
+
+    Args:
+        x: 막대 왼쪽 x.
+        width: 막대 폭.
+        y_zero: 0 기준선 y.
+        y_end: 값 끝 y.
+
+    Returns:
+        SVG path `d` 값.
+    """
     height = abs(y_end - y_zero)
     r = min(_RADIUS, height, width / 2)
     left, right = x, x + width
@@ -287,11 +404,27 @@ def _bar_path(x: float, width: float, y_zero: float, y_end: float) -> str:
 
 
 def _desc(series: TrendSeries) -> str:
+    """화면 읽기 프로그램용 설명 — 연도마다 표시 글자.
+
+    Args:
+        series: 추이 하나.
+
+    Returns:
+        '2024년 … · 2025년 …' 꼴.
+    """
     return " · ".join(f"{p.year}년 {p.text}" for p in series.points)
 
 
 def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
-    """연도별 막대 한 칸 그림(작은 배수 한 장). 값이 없는 해는 ⚫/⊘ 칸."""
+    """연도별 막대 한 칸 그림(작은 배수 한 장). 값이 없는 해는 ⚫/⊘ 칸.
+
+    Args:
+        series: 추이 하나.
+        chart_id: 페이지 안에서 겹치지 않는 그림 id (`aria-labelledby` 에 쓴다).
+
+    Returns:
+        SVG 마크업.
+    """
     cid = _esc(chart_id)
     values = [p.value for p in series.present if p.value is not None]
     divisor, scale_label = chart_scale(values, series.currency) if series.unit == MONEY else (1.0, "")
@@ -303,6 +436,14 @@ def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
     floor = plot_bottom - (14 if lo < 0 else 0)
 
     def y(value: float) -> float:
+        """값 → 그림 y.
+
+        Args:
+            value: 값.
+
+        Returns:
+            viewBox 안 y.
+        """
         return floor - (value - lo) / (hi - lo) * (floor - plot_top)
 
     slot = (TREND_W - _LEFT - _RIGHT) / len(series.points)
@@ -378,13 +519,23 @@ def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
 
 @dataclass(frozen=True)
 class TrendPanel:
+    """'5개년 추이' 패널 하나 — 추이, 그림, 단위 설명."""
+
     series: TrendSeries
     svg: Markup
     scale_note: str
 
 
 def trend_panels(data: Checkup, years: int = 5) -> list[TrendPanel]:
-    """회사 페이지 '5개년 추이' 섹션이 쓰는 패널 목록."""
+    """회사 페이지 '5개년 추이' 섹션이 쓰는 패널 목록.
+
+    Args:
+        data: 회사 진단 결과.
+        years: 그릴 사업연도 수.
+
+    Returns:
+        `trend_series` 순서의 패널들.
+    """
     code = data.corp.stock_code or data.corp.corp_code
     return [
         TrendPanel(s, trend_svg(s, f"trend-{code}-{s.key}"), scale_note(s)) for s in trend_series(data, years)
@@ -392,7 +543,14 @@ def trend_panels(data: Checkup, years: int = 5) -> list[TrendPanel]:
 
 
 def years_of(panels: Sequence[TrendPanel]) -> list[int]:
-    """표 머리에 쓸 연도. 모든 패널이 같은 연도 칸을 쓴다."""
+    """표 머리에 쓸 연도. 모든 패널이 같은 연도 칸을 쓴다.
+
+    Args:
+        panels: 추이 패널들.
+
+    Returns:
+        첫 패널의 연도들. 패널이 없으면 빈 목록.
+    """
     return [p.year for p in panels[0].series.points] if panels else []
 
 
@@ -417,11 +575,29 @@ _TICK_ROW_2 = STRIP_H + 11  # 이름표가 겹치면 쓰는 아랫줄. 그때만
 
 
 def _label_width(text: str, size: float = 11) -> float:
-    """11px 산세리프 글자 폭 어림 — 이름표끼리 겹치는지만 본다."""
+    """11px 산세리프 글자 폭 어림 — 이름표끼리 겹치는지만 본다.
+
+    Args:
+        text: 이름표 글자.
+        size: 글자 크기(px).
+
+    Returns:
+        어림 폭(px).
+    """
     return sum(size * (0.95 if ord(ch) >= 0x1100 else 0.6) for ch in text)
 
 
 def _value_text(value: float, unit: str, currency: str) -> str:
+    """띠 이름표에 쓰는 값 글자 — 금액은 축약, 비율은 소수 한 자리까지.
+
+    Args:
+        value: 값.
+        unit: `MONEY` 또는 지표 단위.
+        currency: 금액 통화.
+
+    Returns:
+        값 글자.
+    """
     if unit == MONEY:
         return format_money(value, currency)
     if value == int(value) or abs(value) >= 100:
@@ -430,7 +606,16 @@ def _value_text(value: float, unit: str, currency: str) -> str:
 
 
 def _band_segments(band: Band, lo: float, hi: float) -> list[tuple[float, float, Signal]]:
-    """경계값이 나누는 구간을 [lo, hi] 안으로 자른 것. 폭이 0 인 구간(good == warn)은 뺀다."""
+    """경계값이 나누는 구간을 [lo, hi] 안으로 자른 것. 폭이 0 인 구간(good == warn)은 뺀다.
+
+    Args:
+        band: 경계값.
+        lo: 그린 범위의 왼쪽 끝 값.
+        hi: 그린 범위의 오른쪽 끝 값.
+
+    Returns:
+        (시작 값, 끝 값, 신호) 구간들, 작은 값부터.
+    """
     if band.higher_is_better:
         raw = [
             (-math.inf, band.warn, Signal.RED),
@@ -459,8 +644,27 @@ def _edge_labels(
     - 그린 범위 안: 선 아래 숫자. 두 선이 `_LABEL_GAP` 보다 가까우면 "1배·3배" 한 이름표로.
     - 범위 밖: 그쪽 끝에 "← 경계 0%" / "경계 100%·200% →".
     - 이름표끼리 겹치면 뒤의 것을 아랫줄로.
+
+    Args:
+        edges: 경계값들 (오름차순).
+        lo: 그린 범위의 왼쪽 끝 값.
+        hi: 그린 범위의 오른쪽 끝 값.
+        x: 값 → 그림 x.
+        unit: `MONEY` 또는 지표 단위.
+        currency: 금액 통화.
+
+    Returns:
+        (class, 글자, x, text-anchor, y) 이름표들.
     """
     def text(values: list[float]) -> str:
+        """경계값 여럿을 '·' 로 이은 글자.
+
+        Args:
+            values: 경계값들.
+
+        Returns:
+            이름표 글자.
+        """
         return "·".join(_value_text(v, unit, currency) for v in values)
 
     inside = [e for e in edges if lo < e < hi]
@@ -484,6 +688,14 @@ def _edge_labels(
         labels.append(("fc-ch-off", f"경계 {text(right)} →", float(STRIP_W), "end", _TICK_ROW))
 
     def span(label: tuple[str, str, float, str, int]) -> tuple[float, float]:
+        """이름표가 차지하는 가로 범위 (text-anchor 를 따른다).
+
+        Args:
+            label: 이름표.
+
+        Returns:
+            (왼쪽 x, 오른쪽 x).
+        """
         _, t, lx, anchor, _ = label
         w = _label_width(t)
         return {"start": (lx, lx + w), "end": (lx - w, lx)}.get(anchor, (lx - w / 2, lx + w / 2))
@@ -500,6 +712,8 @@ def _edge_labels(
 
 @dataclass(frozen=True)
 class PeerStrip:
+    """대조군 분포 띠 — 그림과 그 옆에 적을 글자들."""
+
     svg: Markup
     #: "동종업계 34개사 분포" — 순위가 아니라 분포라는 걸 이름부터 말한다.
     title: str
@@ -517,6 +731,15 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
 
     ⊘·⚫ 이거나 값·분포가 없으면 None — 판정하지 않는 지표를 분포 위에 올리면 판정처럼 읽힌다.
     순위·백분위 숫자는 쓰지 않는다. 경계값 띠는 `metric.band`(엔진이 실제로 쓴 것) 그대로.
+
+    Args:
+        metric: 이 회사의 지표 측정값.
+        stat: 대조군 분포. 없으면 None.
+        currency: 금액 통화.
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+
+    Returns:
+        분포 띠, 그릴 수 없으면 None.
     """
     if (
         stat is None
@@ -531,6 +754,16 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
     value = metric.value
 
     def near(v: float, lo: float, hi: float) -> bool:
+        """v 가 [lo, hi] 에서 폭의 `_NEAR` 배 안쪽에 있는가.
+
+        Args:
+            v: 볼 값.
+            lo: 범위 왼쪽 끝.
+            hi: 범위 오른쪽 끝.
+
+        Returns:
+            가까우면 True.
+        """
         span = hi - lo or max(abs(hi), 1.0)
         return lo - span * _NEAR <= v <= hi + span * _NEAR
 
@@ -549,6 +782,14 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
     lo, hi = lo - pad, hi + pad
 
     def x(v: float) -> float:
+        """값 → 그림 x (범위 밖은 끝에 붙인다).
+
+        Args:
+            v: 값.
+
+        Returns:
+            viewBox 안 x.
+        """
         v = min(max(v, lo), hi)
         return _STRIP_X0 + (v - lo) / (hi - lo) * (_STRIP_X1 - _STRIP_X0)
 
@@ -638,7 +879,14 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
 
 
 def peer_strips(data: Checkup) -> dict[str, PeerStrip]:
-    """지표 key → 분포 띠. ⊘·⚫·대조군 없음은 빠진다."""
+    """지표 key → 분포 띠. ⊘·⚫·대조군 없음은 빠진다.
+
+    Args:
+        data: 회사 진단 결과.
+
+    Returns:
+        지표 key → 분포 띠.
+    """
     code = data.corp.stock_code or data.corp.corp_code
     strips: dict[str, PeerStrip] = {}
     for metric in data.result.metrics:
@@ -671,7 +919,14 @@ _ALWAYS = {Signal.GREEN, Signal.YELLOW, Signal.RED}
 
 
 def _badge_text_width(text: str) -> float:
-    """11px 산세리프 글자 폭 어림. textLength 로 실제 렌더를 이 폭에 맞추므로 크게 어긋나지 않는다."""
+    """11px 산세리프 글자 폭 어림. textLength 로 실제 렌더를 이 폭에 맞추므로 크게 어긋나지 않는다.
+
+    Args:
+        text: 배지 글자.
+
+    Returns:
+        어림 폭(px).
+    """
     width = 0.0
     for ch in text:
         if ch.isdigit():
@@ -688,16 +943,43 @@ def _badge_text_width(text: str) -> float:
 
 
 def badge_counts(counts: dict[Signal, int]) -> list[tuple[Signal, int]]:
+    """배지·카드에 싣는 (신호, 개수) — 정상·주의·위험은 늘, 나머지는 1개 이상일 때만.
+
+    Args:
+        counts: 신호별 지표 개수.
+
+    Returns:
+        `BADGE_ORDER` 순서의 (신호, 개수).
+    """
     return [(s, counts.get(s, 0)) for s in BADGE_ORDER if s in _ALWAYS or counts.get(s, 0)]
 
 
 def badge_label(counts: dict[Signal, int], year: int) -> str:
-    """'fin-checkup | 🟢9 🟡4 🔴2 ⊘1 ⚫1 · 2024' — 배지가 말하는 전부. 점수가 아니라 개수다."""
+    """'fin-checkup | 🟢9 🟡4 🔴2 ⊘1 ⚫1 · 2024' — 배지가 말하는 전부. 점수가 아니라 개수다.
+
+    Args:
+        counts: 신호별 지표 개수.
+        year: 사업연도.
+
+    Returns:
+        배지 한 줄.
+    """
     chips = " ".join(f"{s.emoji}{n}" for s, n in badge_counts(counts))
     return f"fin-checkup | {chips} · {year}"
 
 
 def _badge_dot(signal: Signal, cx: float, cy: float, colors: dict[Signal, str]) -> str:
+    """배지의 신호 점 — ⊘ 는 사선 원, ⚪ 는 테두리 흰 원, 나머지는 색 원.
+
+    Args:
+        signal: 신호.
+        cx: 중심 x.
+        cy: 중심 y.
+        colors: 신호 → 색.
+
+    Returns:
+        SVG 조각.
+    """
     r = 4.5
     if signal is Signal.NOT_APPLICABLE:  # ⊘ — 빈 원 + 사선
         return (
@@ -717,6 +999,14 @@ def badge_svg(counts: dict[Signal, int], year: int, company: str = "") -> str:
     """블로그에 붙이는 배지 — 신호 개수와 사업연도. 종합 점수·등급·순위는 없다(REGULATORY.md).
 
     `<img>` 로 다른 사이트에 붙으므로 그 자체로 완결된 SVG 문서이고, 면책 문구와 출처를 `<desc>` 에 싣는다.
+
+    Args:
+        counts: 신호별 지표 개수.
+        year: 사업연도.
+        company: 회사 이름 (`<title>` 에 쓴다). 비면 배지 한 줄만.
+
+    Returns:
+        SVG 문서 (끝 줄바꿈 포함).
     """
     colors = {s: SIGNAL_COLORS[s] for s in BADGE_ORDER}
     height, pad, cy = 20, 7, 10
@@ -762,7 +1052,17 @@ def badge_svg(counts: dict[Signal, int], year: int, company: str = "") -> str:
 
 
 def delta_bar_svg(before: float, after: float, before_text: str, after_text: str) -> Markup:
-    """작년(위·회색) vs 올해(아래·파랑) 두 줄 가로 막대 — 연도·수치 라벨 포함."""
+    """작년(위·회색) vs 올해(아래·파랑) 두 줄 가로 막대 — 연도·수치 라벨 포함.
+
+    Args:
+        before: 작년 값.
+        after: 올해 값.
+        before_text: 작년 값 글자.
+        after_text: 올해 값 글자.
+
+    Returns:
+        SVG 마크업. 두 값이 모두 0 이면 빈 마크업.
+    """
     bar_x, bar_w, h = 32.0, 134.0, 34.0
     total_w = 240.0
     lo = min(before, after, 0.0)
@@ -773,6 +1073,16 @@ def delta_bar_svg(before: float, after: float, before_text: str, after_text: str
     zero_x = bar_x + ((-lo / span) * bar_w if lo < 0 else 0.0)
 
     def bar(val: float, y: float, cls: str) -> str:
+        """0 에서 val 까지 막대 하나 (0 이 아닌 값은 2.5px 이상).
+
+        Args:
+            val: 값.
+            y: 막대 위 y.
+            cls: CSS class.
+
+        Returns:
+            SVG rect.
+        """
         x_end = zero_x + (val / span) * bar_w
         x0 = min(zero_x, x_end)
         bw = abs(x_end - zero_x)
@@ -803,7 +1113,14 @@ def delta_bar_svg(before: float, after: float, before_text: str, after_text: str
 
 
 def signal_meter_svg(chips: Sequence[tuple[str, str, int]]) -> Markup:
-    """신호 비율 가로 막대 — 한눈에 보기 상단에서 정상·주의·위험·기타 비중을 한 줄로 시각화."""
+    """신호 비율 가로 막대 — 한눈에 보기 상단에서 정상·주의·위험·기타 비중을 한 줄로 시각화.
+
+    Args:
+        chips: (신호 키, 신호 이름, 개수) 목록. 0 개는 그리지 않는다.
+
+    Returns:
+        SVG 마크업. 개수 합이 0 이면 빈 마크업.
+    """
     total = sum(count for _, _, count in chips)
     if total <= 0:
         return Markup("")
@@ -843,7 +1160,26 @@ def dist_strip_svg(
     median_text: str | None = None,
     q3_text: str | None = None,
 ) -> Markup | None:
-    """업종·시장 분포 카드용 박스앤위스커 그림 — 10~90% 수염, Q1~Q3 상자, 중앙값 선, 경계값 띠."""
+    """업종·시장 분포 카드용 박스앤위스커 그림 — 10~90% 수염, Q1~Q3 상자, 중앙값 선, 경계값 띠.
+
+    Args:
+        label: 지표 이름.
+        count: 분포에 든 회사 수.
+        p10: 10% 값.
+        q1: 25% 값.
+        median: 중앙값.
+        q3: 75% 값.
+        p90: 90% 값.
+        unit: `MONEY` 또는 지표 단위.
+        band: 경계값. 없으면(⚪ 측정값 지표) 띠를 그리지 않는다.
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+        q1_text: 25% 값 글자. None 이면 값으로 만든다.
+        median_text: 중앙값 글자. None 이면 값으로 만든다.
+        q3_text: 75% 값 글자. None 이면 값으로 만든다.
+
+    Returns:
+        SVG 마크업, 분위수가 하나라도 없으면 None.
+    """
     if None in (p10, q1, median, q3, p90):
         return None
     assert p10 is not None and q1 is not None and median is not None and q3 is not None and p90 is not None
@@ -851,6 +1187,16 @@ def dist_strip_svg(
     edges = sorted({band.warn, band.good}) if band else []
 
     def near(v: float, a: float, b: float) -> bool:
+        """v 가 [a, b] 에서 폭의 `_NEAR` 배 안쪽에 있는가.
+
+        Args:
+            v: 볼 값.
+            a: 범위 왼쪽 끝.
+            b: 범위 오른쪽 끝.
+
+        Returns:
+            가까우면 True.
+        """
         span = b - a or max(abs(b), 1.0)
         return a - span * _NEAR <= v <= b + span * _NEAR
 
@@ -860,6 +1206,14 @@ def dist_strip_svg(
     lo, hi = lo - pad, hi + pad
 
     def x(v: float) -> float:
+        """값 → 그림 x (범위 밖은 끝에 붙인다).
+
+        Args:
+            v: 값.
+
+        Returns:
+            viewBox 안 x.
+        """
         v = min(max(v, lo), hi)
         return _STRIP_X0 + (v - lo) / (hi - lo) * (_STRIP_X1 - _STRIP_X0)
 
@@ -943,6 +1297,8 @@ def dist_strip_svg(
 
 @dataclass(frozen=True)
 class HeatmapCell:
+    """히트맵 한 칸 — 한 해 한 지표의 신호와 값 글자."""
+
     year: int
     signal_key: str
     signal_label: str
@@ -952,6 +1308,8 @@ class HeatmapCell:
 
 @dataclass(frozen=True)
 class HeatmapRow:
+    """히트맵 한 줄 — 지표 하나의 연도별 칸."""
+
     key: str
     label: str
     cells: tuple[HeatmapCell, ...]
@@ -959,12 +1317,22 @@ class HeatmapRow:
 
 @dataclass(frozen=True)
 class SignalHeatmap:
+    """연도 × 지표 신호 히트맵."""
+
     years: tuple[int, ...]
     rows: tuple[HeatmapRow, ...]
 
 
 def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
-    """5개년 × 17개 지표 신호 히트맵 데이터 — 선명한 HTML/CSS 매트릭스 표용."""
+    """5개년 × 17개 지표 신호 히트맵 데이터 — 선명한 HTML/CSS 매트릭스 표용.
+
+    Args:
+        data: 회사 진단 결과.
+        years: 칸으로 둘 사업연도 수 (최신 연도 포함).
+
+    Returns:
+        히트맵, 재무 이력이 없으면 None.
+    """
     if not data.history:
         return None
     by_year = {f.bsns_year: f for f in data.history}
@@ -1009,7 +1377,15 @@ def signal_overview_svg(
     rows: Sequence[tuple[str, str, Sequence[tuple[str, str, int]]]],
     chart_id: str,
 ) -> Markup:
-    """17개 지표 신호 구성 100% 누적 막대 — 섹터·시장 전체의 신호 분포를 한 축에서 비교."""
+    """17개 지표 신호 구성 100% 누적 막대 — 섹터·시장 전체의 신호 분포를 한 축에서 비교.
+
+    Args:
+        rows: (지표 키, 지표 이름, [(신호 키, 신호 이름, 회사 수), …]) 목록.
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+
+    Returns:
+        SVG 마크업. 줄이 없으면 빈 마크업.
+    """
     if not rows:
         return Markup("")
     label_w, bar_w, right_w, row_h = 168.0, 240.0, 124.0, 21.0
@@ -1055,7 +1431,15 @@ def signal_overview_svg(
 def sector_heatmap_svg(
     rows: Sequence[tuple[str, str, int, Sequence[tuple[str, str, float, bool, int]]]],
 ) -> Markup:
-    """섹터 × 17개 지표 위험 비중 히트맵 — KSIC 코드순 고정, 색+수치 병행."""
+    """섹터 × 17개 지표 위험 비중 히트맵 — KSIC 코드순 고정, 색+수치 병행.
+
+    Args:
+        rows: (섹터 코드, 섹터 이름, 회사 수, [(지표 이름, 지표 키, 위험 %, 전부 ⊘ 인가, 위험 회사 수), …])
+            목록. 모든 줄의 지표 순서가 같아야 한다 (첫 줄로 열 머리를 만든다).
+
+    Returns:
+        SVG 마크업. 줄이 없으면 빈 마크업.
+    """
     if not rows:
         return Markup("")
     metrics = rows[0][3]

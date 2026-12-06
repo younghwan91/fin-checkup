@@ -57,7 +57,15 @@ _MAIN = re.compile(r"<main\b.*?</main>", re.DOTALL)
 
 
 def page_digest(html: str, built_on: str) -> str:
-    """검색 엔진이 볼 본문의 지문. 매일 바뀌는 빌드 날짜는 가려서 날짜만 바뀐 빌드는 같게 나온다."""
+    """검색 엔진이 볼 본문의 지문. 매일 바뀌는 빌드 날짜는 가려서 날짜만 바뀐 빌드는 같게 나온다.
+
+    Args:
+        html: 페이지 HTML.
+        built_on: 빌드 날짜 문자열. 빈 문자열이면 가리지 않는다.
+
+    Returns:
+        `<title>` + `<main>` 의 SHA-256 앞 16자리.
+    """
     title = _TITLE.search(html)
     main = _MAIN.search(html)
     body = (title.group(1) if title else "") + "\n" + (main.group(0) if main else html)
@@ -67,7 +75,17 @@ def page_digest(html: str, built_on: str) -> str:
 
 
 def site_digests(out: Path) -> dict[str, str]:
-    """출력 폴더의 색인 페이지(sitemap 과 같은 기준) → 지문. 키는 사이트 안 주소(`c/005930/`, 홈은 "")."""
+    """출력 폴더의 색인 페이지(sitemap 과 같은 기준) → 지문. 키는 사이트 안 주소(`c/005930/`, 홈은 "").
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        사이트 안 주소 → 페이지 지문.
+
+    Raises:
+        ValueError: build.json 이 JSON 이 아닐 때.
+    """
     built_on = ""
     build_json = out / "build.json"
     if build_json.is_file():
@@ -82,6 +100,14 @@ def site_digests(out: Path) -> dict[str, str]:
 
 
 def write_digests(out: Path) -> dict[str, str]:
+    """이번 빌드의 페이지 지문을 `out/page-digests.json` 에 쓴다.
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        쓴 지문 (사이트 안 주소 → 지문).
+    """
     digests = site_digests(out)
     text = json.dumps({"version": 1, "pages": digests}, ensure_ascii=False, sort_keys=True)
     (out / DIGESTS).write_text(text + "\n", encoding="utf-8")
@@ -89,7 +115,15 @@ def write_digests(out: Path) -> dict[str, str]:
 
 
 def changed_paths(previous: dict[str, str] | None, current: dict[str, str]) -> list[str]:
-    """보낼 주소. 기준이 없으면 전부, 있으면 바뀐 것·새로 생긴 것·없어진 것."""
+    """보낼 주소. 기준이 없으면 전부, 있으면 바뀐 것·새로 생긴 것·없어진 것.
+
+    Args:
+        previous: 지난 배포의 지문. 모르면 None.
+        current: 이번 빌드의 지문.
+
+    Returns:
+        보낼 사이트 안 주소, 정렬.
+    """
     if previous is None:
         return sorted(current)
     keys = set(previous) | set(current)
@@ -97,7 +131,18 @@ def changed_paths(previous: dict[str, str] | None, current: dict[str, str]) -> l
 
 
 def build_payload(paths: Iterable[str], base_url: str) -> dict[str, Any]:
-    """POST 본문. `base_url` 은 사이트 주소(`https://host/fin-checkup/`)."""
+    """POST 본문. `base_url` 은 사이트 주소(`https://host/fin-checkup/`).
+
+    Args:
+        paths: 보낼 사이트 안 주소들.
+        base_url: 사이트 절대주소.
+
+    Returns:
+        `host`·`key`·`keyLocation`·`urlList`(최대 `MAX_URLS`) dict.
+
+    Raises:
+        ValueError: `base_url` 이 http(s) 절대주소가 아닐 때.
+    """
     parts = urlsplit(base_url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise ValueError(f"IndexNow 는 절대주소 사이트에만 보낸다: {base_url!r}")
@@ -107,7 +152,15 @@ def build_payload(paths: Iterable[str], base_url: str) -> dict[str, Any]:
 
 
 def live_digests(base_url: str, opener: Opener = urllib.request.urlopen) -> tuple[str, dict[str, str] | None]:
-    """라이브 사이트의 지문. ("ok", 지문) · ("missing", None — 404) · ("error", None)."""
+    """라이브 사이트의 지문. ("ok", 지문) · ("missing", None — 404) · ("error", None).
+
+    Args:
+        base_url: 사이트 절대주소.
+        opener: `urlopen` 과 같은 모양의 함수 (테스트용).
+
+    Returns:
+        (상태, 지문). 상태는 "ok"·"missing"·"error".
+    """
     url = base_url.rstrip("/") + "/" + DIGESTS
     try:
         with opener(url, timeout=TIMEOUT) as response:
@@ -127,7 +180,19 @@ def live_digests(base_url: str, opener: Opener = urllib.request.urlopen) -> tupl
 
 
 def plan(out: Path, base_url: str, opener: Opener = urllib.request.urlopen) -> dict[str, Any] | None:
-    """이번 빌드의 지문을 `out/page-digests.json` 에 쓰고, 보낼 것이 있으면 POST 본문을 돌려준다."""
+    """이번 빌드의 지문을 `out/page-digests.json` 에 쓰고, 보낼 것이 있으면 POST 본문을 돌려준다.
+
+    Args:
+        out: 빌드 출력 폴더.
+        base_url: 사이트 절대주소.
+        opener: `urlopen` 과 같은 모양의 함수 (테스트용).
+
+    Returns:
+        POST 본문. 지난 기준을 읽지 못했거나 바뀐 페이지가 없으면 None.
+
+    Raises:
+        ValueError: `base_url` 이 http(s) 절대주소가 아닐 때 (`build_payload`).
+    """
     current = write_digests(out)
     state, previous = live_digests(base_url, opener)
     if state == "error":
@@ -146,7 +211,15 @@ def plan(out: Path, base_url: str, opener: Opener = urllib.request.urlopen) -> d
 
 
 def submit(payload: dict[str, Any], opener: Opener = urllib.request.urlopen) -> int | None:
-    """POST 하고 HTTP 상태를 돌려준다. 실패해도 예외를 내지 않는다(연결 실패는 None)."""
+    """POST 하고 HTTP 상태를 돌려준다. 실패해도 예외를 내지 않는다(연결 실패는 None).
+
+    Args:
+        payload: POST 본문.
+        opener: `urlopen` 과 같은 모양의 함수 (테스트용).
+
+    Returns:
+        HTTP 상태 코드. 연결 실패면 None.
+    """
     request = urllib.request.Request(
         ENDPOINT,
         data=json.dumps(payload).encode("utf-8"),
@@ -163,7 +236,15 @@ def submit(payload: dict[str, Any], opener: Opener = urllib.request.urlopen) -> 
 
 
 def key_is_live(key_location: str, opener: Opener = urllib.request.urlopen) -> bool:
-    """`keyLocation` 이 200 이고 내용이 열쇠 그대로인가."""
+    """`keyLocation` 이 200 이고 내용이 열쇠 그대로인가.
+
+    Args:
+        key_location: 열쇠 파일의 절대주소.
+        opener: `urlopen` 과 같은 모양의 함수 (테스트용).
+
+    Returns:
+        열쇠 파일이 라이브면 True. 실패하면 False.
+    """
     try:
         with opener(key_location, timeout=TIMEOUT) as response:
             return int(response.status) == 200 and response.read().decode("utf-8").strip() == KEY
@@ -180,6 +261,14 @@ def deliver(
 
     열쇠가 끝내 안 보여도 한 번은 보낸다 — 상태 코드가 로그에 남아야 원인을 안다. 403 밖의 실패는
     다시 보내도 같으니 바로 돌려준다. 예외는 내지 않는다.
+
+    Args:
+        payload: POST 본문 (`keyLocation` 을 읽는다).
+        opener: `urlopen` 과 같은 모양의 함수 (테스트용).
+        sleep: 기다리는 함수 (테스트용).
+
+    Returns:
+        마지막 HTTP 상태 코드. 연결 실패면 None.
     """
     for attempt in range(ATTEMPTS):
         if key_is_live(payload["keyLocation"], opener):
@@ -197,6 +286,17 @@ def deliver(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """`plan`·`submit` 명령줄 진입점. 보내기가 실패해도 0 을 돌려준다.
+
+    Args:
+        argv: 명령줄 인자. None 이면 `sys.argv[1:]`.
+
+    Returns:
+        종료 코드 (늘 0).
+
+    Raises:
+        SystemExit: 인자가 잘못됐을 때 (argparse).
+    """
     parser = argparse.ArgumentParser(
         prog="python -m fin_checkup.site.indexnow", description=__doc__.split("\n")[0]
     )

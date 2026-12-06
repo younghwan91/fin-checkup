@@ -117,7 +117,15 @@ class ToolInputError(ValueError):
 
 
 def _rank(item: dict[str, Any], q: str) -> int:
-    """`static/search.js` 의 rank 와 같은 규칙 — 얼마나 맞았나만 본다. 지표로 줄 세우지 않는다."""
+    """`static/search.js` 의 rank 와 같은 규칙 — 얼마나 맞았나만 본다. 지표로 줄 세우지 않는다.
+
+    Args:
+        item: 색인 항목(name·code·chosung).
+        q: 정규화한 검색어.
+
+    Returns:
+        0 정확히 같음 · 1 앞부분 · 2 이름 안 · 3 초성 앞부분 · 4 초성 안. 안 맞으면 -1.
+    """
     name = normalize_name(str(item.get("name", "")))
     code = str(item.get("code", "")).lower()
     cho = str(item.get("chosung") or "")
@@ -135,6 +143,16 @@ def _rank(item: dict[str, Any], q: str) -> int:
 
 
 def _search(items: list[dict[str, Any]], query: str, limit: int) -> list[tuple[int, dict[str, Any]]]:
+    """색인에서 맞는 회사를 '얼마나 맞았나 → 이름순' 으로 고른다.
+
+    Args:
+        items: 색인 항목들.
+        query: 검색어(정규화 전).
+        limit: 최대 결과 수.
+
+    Returns:
+        (맞은 정도, 항목) 목록. 검색어가 비면 빈 목록.
+    """
     q = normalize_name(query or "")
     if not q:
         return []
@@ -144,6 +162,15 @@ def _search(items: list[dict[str, Any]], query: str, limit: int) -> list[tuple[i
 
 
 def _company_brief(source: Source, item: dict[str, Any]) -> CompanyBrief:
+    """색인 항목을 도구 결과의 회사 한 줄로.
+
+    Args:
+        source: 링크에 쓸 출처(`base_url`).
+        item: 색인 항목.
+
+    Returns:
+        이름·종목코드·시장·업종·회사 페이지 주소.
+    """
     code = str(item.get("code", ""))
     return {
         "name": item.get("name"),
@@ -155,6 +182,17 @@ def _company_brief(source: Source, item: dict[str, Any]) -> CompanyBrief:
 
 
 async def _index_items(source: Source) -> list[dict[str, Any]]:
+    """출처의 회사 찾기 색인에서 종목코드가 있는 항목만.
+
+    Args:
+        source: 데이터 출처.
+
+    Returns:
+        색인 항목 목록.
+
+    Raises:
+        SourceError: 색인을 받지 못했거나 `companies` 목록이 없을 때.
+    """
     fetched = await source.search_index()
     companies = fetched.data.get("companies") if isinstance(fetched.data, dict) else None
     if not isinstance(companies, list):
@@ -163,12 +201,38 @@ async def _index_items(source: Source) -> list[dict[str, Any]]:
 
 
 async def _refresh(source: Source) -> bool:
-    """출처가 색인을 넓힐 수 있으면(개인 DART 키 — 사이트에 없는 회사) 넓힌다."""
+    """출처가 색인을 넓힐 수 있으면(개인 DART 키 — 사이트에 없는 회사) 넓힌다.
+
+    Args:
+        source: 데이터 출처. `refresh_companies` 가 없으면 아무것도 하지 않는다.
+
+    Returns:
+        색인을 넓혔으면 True.
+
+    Raises:
+        SourceError: 넓히려다 DART·개인 캐시에서 실패했을 때.
+    """
     refresh = getattr(source, "refresh_companies", None)
     return bool(refresh is not None and await refresh())
 
 
 async def search_companies(source: Source, query: str, limit: int = SEARCH_LIMIT) -> dict[str, Any]:
+    """`search_companies` 도구의 결과 — 이름·종목코드·초성으로 상장사를 찾는다.
+
+    못 찾으면 (키가 있을 때) 색인을 한 번 넓혀 다시 찾는다.
+
+    Args:
+        source: 데이터 출처.
+        query: 회사 이름·6자리 종목코드·초성.
+        limit: 최대 결과 수(1~`SEARCH_LIMIT_MAX` 로 자른다).
+
+    Returns:
+        query·count·results·note·disclaimer 사전.
+
+    Raises:
+        ToolInputError: 검색어가 비었을 때.
+        SourceError: 색인을 받지 못했을 때.
+    """
     query = (query or "").strip()
     if not query:
         raise ToolInputError(
@@ -191,7 +255,18 @@ async def search_companies(source: Source, query: str, limit: int = SEARCH_LIMIT
 
 
 async def resolve_company(source: Source, query: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """(정확히 한 회사, 후보들). 이름이 정확히 같거나 종목코드가 같거나 후보가 하나뿐이면 그 회사."""
+    """(정확히 한 회사, 후보들). 이름이 정확히 같거나 종목코드가 같거나 후보가 하나뿐이면 그 회사.
+
+    Args:
+        source: 데이터 출처.
+        query: 회사 이름 또는 종목코드.
+
+    Returns:
+        (정해진 색인 항목 또는 None, 후보 목록). 아무것도 없으면 (None, []).
+
+    Raises:
+        SourceError: 색인을 받지 못했을 때.
+    """
     found, candidates = await _resolve(source, query)
     if found is None and not candidates and await _refresh(source):
         found, candidates = await _resolve(source, query)
@@ -199,6 +274,18 @@ async def resolve_company(source: Source, query: str) -> tuple[dict[str, Any] | 
 
 
 async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """`resolve_company` 의 한 번 찾기(색인을 넓히지 않는다).
+
+    Args:
+        source: 데이터 출처.
+        query: 회사 이름 또는 종목코드.
+
+    Returns:
+        (정해진 색인 항목 또는 None, 후보 목록).
+
+    Raises:
+        SourceError: 색인을 받지 못했을 때.
+    """
     items = await _index_items(source)
     q = normalize_name(query or "")
     if not q:
@@ -213,6 +300,16 @@ async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, l
 
 
 def _unresolved(source: Source, query: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """회사를 하나로 정하지 못했을 때의 결과.
+
+    Args:
+        source: 링크에 쓸 출처.
+        query: 받은 검색어.
+        candidates: 후보들. 비면 not_found.
+
+    Returns:
+        status(ambiguous·not_found)·query·message·candidates·disclaimer 사전.
+    """
     status = "ambiguous" if candidates else "not_found"
     message = (
         f"'{query}' 에 맞는 회사가 여럿입니다. candidates 중 하나의 종목코드(stock_code)로 다시 불러 주세요."
@@ -232,17 +329,49 @@ def _unresolved(source: Source, query: str, candidates: list[dict[str, Any]]) ->
 
 
 def _finite(value: Any) -> float | None:
+    """유한한 수만 float 로. bool·문자열·None·NaN·무한대는 None(⚫).
+
+    Args:
+        value: JSON 에서 읽은 값.
+
+    Returns:
+        유한한 float 또는 None.
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if math.isfinite(value) else None
 
 
 def _bound(value: Any) -> float:
+    """경계값을 읽는다. 정수는 정수 그대로 둔다(경계값 문장이 사이트와 같게).
+
+    Args:
+        value: JSON 의 경계값.
+
+    Returns:
+        int(bool 제외)면 그대로, 아니면 float.
+
+    Raises:
+        ValueError: 수로 바꿀 수 없는 문자열일 때.
+        TypeError: 수로 바꿀 수 없는 값(None 등)일 때.
+    """
     return value if isinstance(value, int) and not isinstance(value, bool) else float(value)
 
 
 def _metric_from_json(raw: dict[str, Any]) -> Metric:
-    """사이트 JSON 의 지표 한 칸 → `Metric` (판정은 다시 하지 않는다 — signal 그대로)."""
+    """사이트 JSON 의 지표 한 칸 → `Metric` (판정은 다시 하지 않는다 — signal 그대로).
+
+    Args:
+        raw: 사이트 JSON 의 지표 한 칸.
+
+    Returns:
+        `why_color` 에 넘길 `Metric`(description 은 비움).
+
+    Raises:
+        KeyError: key·label·category·signal 이 없을 때.
+        ValueError: 신호·묶음 값이 열거형에 없을 때.
+        TypeError: 경계값이 수가 아닐 때.
+    """
     thresholds = raw.get("thresholds")
     # JSON 의 7 을 7.0 으로 바꾸지 않는다 — 경계값 문장(band_text)이 사이트와 같아야 한다('주의 0.0%' 가 아니라 '0%').
     band = (
@@ -272,6 +401,19 @@ def _metric_from_json(raw: dict[str, Any]) -> Metric:
 
 
 def _peer_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> PeerStat | None:
+    """사이트 JSON 의 동종업계 중앙값 → `PeerStat`.
+
+    Args:
+        raw: 사이트 JSON 의 지표 한 칸.
+        metric: 그 칸에서 만든 `Metric`(방향·단위).
+        currency: 통화 코드.
+
+    Returns:
+        `PeerStat`. 중앙값이 없거나 유한하지 않으면 None.
+
+    Raises:
+        ValueError: scope 가 `PeerScope` 에 없을 때.
+    """
     peer = raw.get("peer")
     if not isinstance(peer, dict) or _finite(peer.get("median")) is None:
         return None
@@ -289,6 +431,16 @@ def _peer_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> PeerS
 
 
 def _delta_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> SelfDelta | None:
+    """사이트 JSON 의 작년 대비 → `SelfDelta`.
+
+    Args:
+        raw: 사이트 JSON 의 지표 한 칸.
+        metric: 그 칸에서 만든 `Metric`(방향·단위).
+        currency: 통화 코드.
+
+    Returns:
+        `SelfDelta`. 작년·올해 값 중 하나라도 없으면 None.
+    """
     delta = raw.get("delta")
     if not isinstance(delta, dict):
         return None
@@ -300,7 +452,16 @@ def _delta_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> Self
 
 
 def _why(raw: dict[str, Any], sector: Sector | None, currency: str) -> str | None:
-    """'왜 이 색' 한 문장 — 사이트 회사 페이지·카드와 같은 함수(`why_color`)."""
+    """'왜 이 색' 한 문장 — 사이트 회사 페이지·카드와 같은 함수(`why_color`).
+
+    Args:
+        raw: 사이트 JSON 의 지표 한 칸.
+        sector: 회사 업종. 모르면 None.
+        currency: 통화 코드.
+
+    Returns:
+        한 문장. 스키마가 달라 만들 수 없으면 None.
+    """
     try:
         metric = _metric_from_json(raw)
         return why_color(
@@ -316,10 +477,29 @@ def _why(raw: dict[str, Any], sector: Sector | None, currency: str) -> str | Non
 
 
 def _signal_text(signal: dict[str, Any]) -> str:
+    """신호를 '🟢 정상' 처럼 이모지 + 이름으로.
+
+    Args:
+        signal: 사이트 JSON 의 signal(emoji·label).
+
+    Returns:
+        앞뒤 공백을 뺀 표시 문자열.
+    """
     return f"{signal.get('emoji', '')} {signal.get('label', '')}".strip()
 
 
 def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, currency: str) -> MetricView:
+    """사이트 JSON 의 지표 한 칸을 `diagnose_company` 결과의 지표 한 칸으로.
+
+    Args:
+        source: 해설 링크에 쓸 출처.
+        raw: 사이트 JSON 의 지표 한 칸.
+        sector: 회사 업종. 모르면 None.
+        currency: 통화 코드.
+
+    Returns:
+        신호·값·계산식·경계값·동종업계·작년·why 를 담은 `MetricView`. 없는 값은 None.
+    """
     peer = raw.get("peer") if isinstance(raw.get("peer"), dict) else None
     delta = raw.get("delta") if isinstance(raw.get("delta"), dict) else None
     signal = raw.get("signal") or {}
@@ -354,6 +534,14 @@ def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, cur
 
 
 def _counts(metrics: list[MetricView]) -> dict[str, int]:
+    """신호별 지표 개수(신호등 순서, 0 개도 싣는다).
+
+    Args:
+        metrics: 지표 칸들.
+
+    Returns:
+        {'🟢 정상': n, ...}. 모르는 신호 키는 세지 않는다.
+    """
     counts = {f"{s.emoji} {s.label}": 0 for s in SIGNAL_ORDER}
     for m in metrics:
         key = m.get("signal_key")
@@ -368,6 +556,16 @@ def _counts(metrics: list[MetricView]) -> dict[str, int]:
 def _summary(
     doc: dict[str, Any], metrics: list[MetricView], disclosures: list[DisclosureView] | None
 ) -> list[str]:
+    """진단 결과 맨 앞의 사실 요약 — 기준 보고서, 업종, 신호 수, 신호별 지표 이름, 위험 신호·공시 건수.
+
+    Args:
+        doc: 사이트 회사 JSON.
+        metrics: 지표 칸들.
+        disclosures: 이 회사의 최근 위험 공시. 목록을 못 읽었으면 None(줄을 넣지 않는다).
+
+    Returns:
+        사실 문장 목록. 평가·판단 문장은 넣지 않는다.
+    """
     company = doc.get("company") or {}
     report = doc.get("report") or {}
     fs = {"CFS": "연결", "OFS": "개별"}.get(report.get("fs_div"), report.get("fs_div") or "")
@@ -393,6 +591,15 @@ def _summary(
 
 
 def _disclosure_view(source: Source, item: Any) -> DisclosureView:
+    """공시 피드 항목 하나를 도구 결과의 공시 한 건으로 — 사실과 원문 링크만.
+
+    Args:
+        source: 유형 해설 링크에 쓸 출처.
+        item: `site.disclosures` 피드의 공시 항목.
+
+    Returns:
+        날짜·회사·제목·유형·유형 설명·DART 링크를 담은 `DisclosureView`.
+    """
     try:
         what = get_disclosure_explainer(item.kind).what
     except KeyError:
@@ -412,7 +619,14 @@ def _disclosure_view(source: Source, item: Any) -> DisclosureView:
 
 
 async def _feed(source: Source) -> tuple[Any | None, str | None, Fetched | None]:
-    """(검증한 공시 피드, 못 읽었을 때 사유, 원본)."""
+    """(검증한 공시 피드, 못 읽었을 때 사유, 원본).
+
+    Args:
+        source: 데이터 출처.
+
+    Returns:
+        (피드 또는 None, 사유 또는 None, 받은 원본 또는 None). 받지 못했거나 형식이 틀리면 피드가 None.
+    """
     from fin_checkup.site.disclosures import DisclosureFormatError, feed_from_payload
 
     try:
@@ -428,10 +642,26 @@ async def _feed(source: Source) -> tuple[Any | None, str | None, Fetched | None]
 
 
 def _stamp(fetched: Fetched) -> str:
+    """받은 시각을 KST ISO 문자열로.
+
+    Args:
+        fetched: 받은 문서.
+
+    Returns:
+        초 단위 ISO 8601 문자열(+09:00).
+    """
     return datetime.fromtimestamp(fetched.fetched_at, KST).isoformat(timespec="seconds")
 
 
 def _freshness(fetched: Fetched) -> dict[str, Any]:
+    """결과의 `data_freshness` — 받은 시각과 예전 사본 여부.
+
+    Args:
+        fetched: 받은 문서.
+
+    Returns:
+        fetched_at·stale(·note) 사전.
+    """
     out: dict[str, Any] = {"fetched_at": _stamp(fetched), "stale": fetched.stale}
     if fetched.stale:
         out["note"] = "출처에 새로 연결하지 못해 예전에 받은 사본입니다. 최신 값과 다를 수 있습니다."
@@ -439,6 +669,20 @@ def _freshness(fetched: Fetched) -> dict[str, Any]:
 
 
 async def diagnose_company(source: Source, company: str, year: int | None = None) -> dict[str, Any]:
+    """`diagnose_company` 도구의 결과 — 회사 하나의 지표·위험 신호·최근 위험 공시·출처·보여 주는 법.
+
+    Args:
+        source: 데이터 출처.
+        company: 회사 이름 또는 6자리 종목코드.
+        year: 사업연도. None 이면 출처의 최신.
+
+    Returns:
+        status 가 ok·ambiguous·not_found·no_data·year_unavailable 인 사전. 모두 disclaimer 를 싣는다.
+
+    Raises:
+        ToolInputError: 회사가 비었을 때.
+        SourceError: 색인·회사 문서를 받지 못했을 때.
+    """
     company = (company or "").strip()
     if not company:
         raise ToolInputError("회사 이름 또는 6자리 종목코드를 넣어 주세요.")
@@ -548,6 +792,19 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
 
 
 async def compare_companies(source: Source, companies: list[str]) -> dict[str, Any]:
+    """`compare_companies` 도구의 결과 — 회사 2~4곳을 엔진 지표 순서로 나란히. 우열을 매기지 않는다.
+
+    Args:
+        source: 데이터 출처.
+        companies: 회사 이름 또는 종목코드들(입력 순서가 열 순서). 같은 회사는 한 번만.
+
+    Returns:
+        status(ok·insufficient)·companies·metrics·unresolved·note·presentation_guidance·disclaimer 사전.
+
+    Raises:
+        ToolInputError: 회사가 2곳 미만이거나 `MAX_COMPARE` 를 넘을 때.
+        SourceError: 색인·회사 문서를 받지 못했을 때.
+    """
     queries = [c.strip() for c in companies or [] if c and c.strip()]
     if len(queries) < 2:
         raise ToolInputError("비교할 회사를 2곳 이상 넣어 주세요 (최대 4곳).")
@@ -633,12 +890,32 @@ async def compare_companies(source: Source, companies: list[str]) -> dict[str, A
 
 
 def explain_metric(source: Source, key_or_label: str) -> dict[str, Any]:
+    """`explain_metric` 도구의 결과 — 지표 하나의 정의·계산식·업종별 경계값과 근거·한계·⊘ 업종.
+
+    Args:
+        source: 해설 페이지 링크에 쓸 출처.
+        key_or_label: 지표 키(debt_ratio)·이름(부채비율)·쉬운 이름. 부분이 하나에만 맞아도 된다.
+
+    Returns:
+        status 가 ok(해설) 또는 not_found(고를 수 있는 지표 목록)인 사전.
+
+    Raises:
+        ToolInputError: 입력이 비었을 때.
+    """
     q = normalize_name(key_or_label or "")
     if not q:
         raise ToolInputError("지표 키(예: debt_ratio) 또는 이름(예: 부채비율)을 넣어 주세요.")
     every = explainers()
 
     def names(e: Any) -> list[str]:
+        """해설 하나를 찾을 때 맞대 볼 이름들(정규화).
+
+        Args:
+            e: 지표 해설.
+
+        Returns:
+            키·이름·쉬운 이름을 정규화한 목록.
+        """
         return [normalize_name(x) for x in (e.key, e.label, e.easy_name)]
 
     match = next((e for e in every if q in names(e)), None)
@@ -685,6 +962,21 @@ def explain_metric(source: Source, key_or_label: str) -> dict[str, Any]:
 async def recent_risk_disclosures(
     source: Source, company: str | None = None, days: int = DISCLOSURE_DAYS, limit: int = DISCLOSURE_LIMIT
 ) -> dict[str, Any]:
+    """`recent_risk_disclosures` 도구의 결과 — 최근 위험 공시의 사실 목록과 DART 원문 링크.
+
+    Args:
+        source: 데이터 출처.
+        company: 회사 이름 또는 종목코드. 비우면 시장 전체 유형(같은 사건은 하나로).
+        days: 최근 며칠(1~수집 기간으로 자른다).
+        limit: 최대 건수(1~`DISCLOSURE_LIMIT_MAX` 로 자른다).
+
+    Returns:
+        status·scope·company·window·count·shown·items·note·disclaimer 사전.
+        회사를 하나로 정하지 못하면 status 가 ambiguous·not_found 인 사전.
+
+    Raises:
+        SourceError: 공시 목록을 받지 못했거나 형식이 틀렸을 때, 또는 색인을 받지 못했을 때.
+    """
     feed, problem, fetched = await _feed(source)
     if feed is None:
         raise SourceError(problem or "최근 위험 공시 목록을 불러오지 못했습니다.")
@@ -729,6 +1021,17 @@ async def recent_risk_disclosures(
 
 
 async def data_status(source: Source) -> dict[str, Any]:
+    """`data_status` 도구의 결과 — 빌드 날짜·사업연도·신선도·공시 수집 기간·회사 수·출처 모드.
+
+    Args:
+        source: 데이터 출처.
+
+    Returns:
+        출처의 빌드 정보 중 정해진 키만 옮긴 사전(없는 키는 싣지 않는다).
+
+    Raises:
+        SourceError: 빌드 정보를 받지 못했을 때.
+    """
     fetched = await source.build_info()
     info = fetched.data if isinstance(fetched.data, dict) else {}
     keep = (
@@ -760,7 +1063,15 @@ async def data_status(source: Source) -> dict[str, Any]:
 
 
 async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any]:
-    """무엇이 설치·설정됐나. 인증키 값은 절대 싣지 않는다 — 있다/없다, 어디서 오나(파일 경로·환경변수)만."""
+    """무엇이 설치·설정됐나. 인증키 값은 절대 싣지 않는다 — 있다/없다, 어디서 오나(파일 경로·환경변수)만.
+
+    Args:
+        source: 데이터 출처. `settings` 가 없으면 설정을 새로 읽는다.
+        check_key: True 이고 키가 있으면 DART 를 한 번 불러 키가 통하는지 본다.
+
+    Returns:
+        버전·출처 모드·사이트 연결·키 설정 여부·개인 캐시·다음에 할 일을 담은 사전.
+    """
     import sys
     from importlib.metadata import PackageNotFoundError, version
 
@@ -836,7 +1147,15 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
 
 
 def banned_in(obj: Any, proper_nouns: list[str] | tuple[str, ...] = ()) -> list[str]:
-    """결과 안 문자열에서 금지 표현 (회사 이름·공시 제목 같은 데이터는 걷어낸다). 테스트·자체 점검용."""
+    """결과 안 문자열에서 금지 표현 (회사 이름·공시 제목 같은 데이터는 걷어낸다). 테스트·자체 점검용.
+
+    Args:
+        obj: 도구 결과(중첩 dict·list 도 된다).
+        proper_nouns: 금지 표현이 들어 있어도 허용할 고유명사(회사 이름 등).
+
+    Returns:
+        찾은 금지 표현 목록. 없으면 빈 목록.
+    """
     found: list[str] = []
     for text in banned.iter_strings(obj):
         found.extend(banned.find_outside_allowed(text, proper_nouns))
