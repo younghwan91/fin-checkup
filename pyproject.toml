@@ -66,6 +66,7 @@ line-length = 110
 target-version = "py311"
 
 [tool.ruff.lint]
+# 규칙 묶음을 늘릴 땐 지금 코드가 이미 통과하는지 먼저 확인한다 — 늘리는 커밋에서 CI 가 빨개지면 안 된다.
 select = ["E", "F", "I", "UP", "B"]
 # str+Enum 상속은 의도적이다 — pydantic 직렬화와 DART 코드값 비교를 위해.
 ignore = ["UP042"]
@@ -79,3 +80,17 @@ ignore = ["UP042"]
 "src/fin_checkup/mcp/*.py" = ["E501"]
 # 설치 도우미 안내문도 같다 (사용자·에이전트가 그대로 읽는다).
 "src/fin_checkup/onboarding.py" = ["E501"]
+
+[tool.mypy]
+# CI 의 typecheck 잡이 쓴다(지금은 막지 않음 — 래칫 계획은 .github/workflows/ci.yml).
+# mypy 는 lock 에 없다: `uv run --with mypy==<버전> mypy` 로 잠깐 얹어 돌린다.
+python_version = "3.11"
+mypy_path = "src"
+files = ["src/fin_checkup"]
+# 타입 스텁이 없는 서드파티(duckdb 일부·plotly·streamlit 등)는 Any 로 본다.
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+# 힌트 없는 함수 몸통은 아직 보지 않는다 — 타입 힌트가 들어와 오류가 0 이 되면 켠다.
+check_untyped_defs = false
+plugins = ["pydantic.mypy"]
