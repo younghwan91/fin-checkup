@@ -145,9 +145,12 @@ def detect_red_flags(
             )
         )
 
-    # 흑자인데 영업현금흐름 유출
+    # 흑자인데 영업현금흐름 유출. 은행·증권은 대출·예금·트레이딩 증감이 영업활동이라
+    # 유출이 위험을 뜻하지 않는다(engine.BANK_CASH_FLOW_REASON) — 금융업의 이자보상배율
+    # 연속 신호처럼 판정하지 않는다.
     if (
-        latest.net_income is not None
+        sector is not Sector.BANKING
+        and latest.net_income is not None
         and latest.net_income > 0
         and latest.operating_cash_flow is not None
         and latest.operating_cash_flow < 0

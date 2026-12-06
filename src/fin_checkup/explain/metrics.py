@@ -189,6 +189,17 @@ def _financial(why: str, instead: str) -> tuple[SectorCaveat, ...]:
     return tuple(SectorCaveat(s, why=why, instead=instead) for s in (Sector.FINANCIAL, Sector.BANKING))
 
 
+#: 은행·증권·금융지주의 현금흐름 지표(engine.BANK_CASH_FLOW_REASON).
+_BANK_CASH_FLOW = SectorCaveat(
+    Sector.BANKING,
+    why=(
+        "은행·증권은 대출해 준 돈, 맡은 예금, 사고판 증권이 늘고 준 것을 '영업활동'으로 적어요. 그래서 대출이 많이 "
+        "늘어난 해에는 이익을 내도 영업현금이 크게 마이너스가 돼요. 이 숫자의 부호가 본업이 현금을 벌었는지를 "
+        "말해 주지 않아서 판정하지 않아요."
+    ),
+    instead="이 페이지의 ROE·ROA, 사업보고서의 BIS 자기자본비율·유동성커버리지비율(LCR)",
+)
+
 #: 은행·증권·금융지주의 매출 기반 지표(engine.NO_SALES_REASON).
 _NO_SALES = SectorCaveat(
     Sector.BANKING,
@@ -436,6 +447,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
                 "장부상으로는 흑자인데 영업현금은 빠져나갔어요.",
             ),
         ),
+        sector_caveats=(_BANK_CASH_FLOW,),
     ),
     MetricExplainer(
         key="ocf_to_net_income",
@@ -454,6 +466,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
                 "올해 적자라 이 비율은 뜻이 뒤집혀 계산하지 않았어요. 영업활동현금흐름 자체를 보세요.",
             ),
         ),
+        sector_caveats=(_BANK_CASH_FLOW,),
     ),
     MetricExplainer(
         key="fcf",
@@ -467,6 +480,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             "유형자산과 무형자산 취득을 한 줄로 적은 회사는 무형자산 취득까지 빼서 계산돼 조금 낮게 나와요. 그 경우 카드에 따로 적어요.",
             "금액이라 회사 크기에 따라 자릿수가 달라요.",
         ),
+        sector_caveats=(_BANK_CASH_FLOW,),
     ),
     # ── 효율성 ─────────────────────────────────────────────────
     MetricExplainer(
