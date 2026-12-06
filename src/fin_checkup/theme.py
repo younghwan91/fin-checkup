@@ -42,6 +42,11 @@ SERIES_COLORS: tuple[str, ...] = (
     "#008300",  # 초록
 )
 
+#: 계열마다 점 모양·선 무늬도 다르게 둔다 — 색이 안 갈리는 눈과 흑백 인쇄에서도 선을 가를 수 있게.
+#: SERIES_COLORS 와 같은 순서·같은 길이(tests/test_app.py).
+SERIES_SYMBOLS: tuple[str, ...] = ("circle", "square", "diamond", "triangle-up", "x", "star")
+SERIES_DASHES: tuple[str, ...] = ("solid", "dash", "dot", "dashdot", "longdash", "longdashdot")
+
 INK = "#1b1b19"
 INK_MUTED = "#6e6e69"
 BORDER = "#e4e4e0"
@@ -100,6 +105,13 @@ header, [data-testid="stHeader"] {{
 }}
 .fc-chip b {{ font-variant-numeric: tabular-nums; font-weight: 700; }}
 .fc-dot {{ width: .58rem; height: .58rem; border-radius: 50%; flex: none; }}
+
+/* 카드의 판정 글자 — 색 띠·점과 같은 뜻을 글자로도. 글자색은 본문색이라 흑백에서도 읽힌다. */
+.fc-sig {{
+    font-size: .7rem; font-weight: 600; color: {INK};
+    border-radius: 999px; padding: .08rem .45rem; white-space: nowrap;
+    letter-spacing: 0; vertical-align: .2rem; margin-left: .3rem;
+}}
 
 /* 요약 한 줄 — 대조군에서 어디쯤인지 */
 .fc-verdict {{

@@ -32,7 +32,10 @@ from fin_checkup.theme import (
     CSS,
     INK_MUTED,
     SERIES_COLORS,
+    SERIES_DASHES,
+    SERIES_SYMBOLS,
     SIGNAL_COLORS,
+    SIGNAL_TINTS,
     SURFACE,
     SURFACE_SUNK,
 )
@@ -99,10 +102,11 @@ def render_metric(
 ) -> None:
     """지표 카드 하나.
 
-    신호는 색만으로 말하지 않는다. 좌측 띠(색) + 점 + 툴팁의 판정 문구가 함께 간다 —
-    색각 이상이 있어도 읽을 수 있어야 한다.
+    신호는 색만으로 말하지 않는다. 좌측 띠(색) + 점 옆에 판정 글자(정상·주의·위험…)를 카드에
+    그대로 적는다 — 색각 이상이나 흑백 인쇄에서도 읽혀야 하고, 툴팁은 터치 화면에서 안 뜬다(#47).
     """
     color = SIGNAL_COLORS[metric.signal]
+    tint = SIGNAL_TINTS[metric.signal]
     value = format_metric(metric, currency)
     muted = " muted" if metric.value is None else ""
 
@@ -126,7 +130,9 @@ def render_metric(
         f"<span>{_esc(metric.label)}</span>",
         '<span class="fc-info">?</span>',
         "</div>",
-        f'<div class="fc-card-value{muted}">{_esc(value)}</div>',
+        # 판정 글자는 값 옆에 — 지표 이름 줄에 두면 긴 이름(영업활동현금흐름)이 두 줄로 꺾인다.
+        f'<div class="fc-card-value{muted}">{_esc(value)} '
+        f'<span class="fc-sig" style="background:{tint}">{_esc(metric.signal.label)}</span></div>',
     ]
 
     # 자기 과거와의 비교. 대조군이 답하지 못하는 "우리가 나아졌나"에 답한다.
@@ -250,18 +256,24 @@ def render_trend(history: list[Financials]) -> None:
         return
 
     # 색은 항목에 고정한다. 선택을 바꿨다고 남은 선의 색이 바뀌면 안 된다.
-    color_of = {
-        label: SERIES_COLORS[i % len(SERIES_COLORS)]
+    # 색만으로 선을 가르지 않는다 — 점 모양과 선 무늬도 항목마다 다르다(색약·흑백, #47).
+    style_of = {
+        label: (
+            SERIES_COLORS[i % len(SERIES_COLORS)],
+            SERIES_SYMBOLS[i % len(SERIES_SYMBOLS)],
+            SERIES_DASHES[i % len(SERIES_DASHES)],
+        )
         for i, (_, label) in enumerate(TREND_SERIES)
     }
 
     figure = go.Figure()
     for label in picked:
+        color, symbol, dash = style_of[label]
         figure.add_trace(
             go.Scatter(
                 x=frame["연도"], y=frame[label], mode="lines+markers", name=label,
-                line=dict(color=color_of[label], width=2),
-                marker=dict(size=8, line=dict(width=2, color=SURFACE)),
+                line=dict(color=color, width=2, dash=dash),
+                marker=dict(size=9, symbol=symbol, line=dict(width=1.5, color=SURFACE)),
                 hovertemplate=f"{label} %{{y:,.1f}}{unit_label}<extra></extra>",
             )
         )
