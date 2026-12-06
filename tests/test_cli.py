@@ -69,3 +69,62 @@ def test_operator_can_issue_a_key_for_a_locked_out_user(db, capsys):
         assert cache.resolve_api_key(hash_key(key)) == cache.resolve_api_key(hash_key(second))
 
     assert main(["account", "issue-key", "not-an-email"]) == 1
+
+
+# ── cli us: 미국 은행은 국내 은행과 같은 업종 규칙으로 (#46) ───────────────
+
+
+def _bank_facts() -> dict:
+    """JPM FY2025 모양 — 유동·비유동 구분이 없고 예금이 부채라 부채비율이 1,000% 를 넘는다."""
+
+    def point(val):
+        return {"units": {"USD": [{"end": "2025-12-31", "val": val, "fy": 2025, "fp": "FY",
+                                   "form": "10-K", "filed": "2026-02-13"}]}}
+
+    def flow(val):
+        return {"units": {"USD": [{"start": "2025-01-01", "end": "2025-12-31", "val": val, "fy": 2025,
+                                   "fp": "FY", "form": "10-K", "filed": "2026-02-13"}]}}
+
+    return {"cik": 19617, "entityName": "JPMorgan Chase & Co.", "facts": {"us-gaap": {
+        "Assets": point(4_424_900e6),
+        "Liabilities": point(4_062_462e6),
+        "StockholdersEquity": point(362_438e6),
+        "NetIncomeLoss": flow(57_048e6),
+        "Revenues": flow(182_447e6),
+    }}}
+
+
+def _run_us(db, capsys, submissions):
+    import httpx
+    import respx
+
+    with Cache(db) as cache:
+        cache.save_sec_tickers([("19617", "JPM", "JPMorgan Chase & Co.")])
+    with respx.mock:
+        respx.get("https://data.sec.gov/api/xbrl/companyfacts/CIK0000019617.json").mock(
+            return_value=httpx.Response(200, json=_bank_facts())
+        )
+        respx.get("https://data.sec.gov/submissions/CIK0000019617.json").mock(return_value=submissions)
+        assert main(["us", "JPM", "--year", "2025", "--years", "1"]) == 0
+    return capsys.readouterr().out
+
+
+def _line(out: str, label: str) -> str:
+    return next(line for line in out.splitlines() if f" {label} " in line)
+
+
+def test_us_bank_gets_the_banking_sector_rules(db, capsys):
+    import httpx
+
+    out = _run_us(db, capsys, httpx.Response(200, json={"sic": "6021"}))
+    assert "은행·증권·금융지주" in out and "SIC 6021" in out
+    assert "⊘" in _line(out, "부채비율")  # 일반 기준이면 🔴 1,120.87%
+    assert "⊘" in _line(out, "자기자본비율")
+
+
+def test_us_checkup_still_runs_when_sic_lookup_fails(db, capsys):
+    import httpx
+
+    out = _run_us(db, capsys, httpx.Response(503))
+    assert "업종 정보 없음" in out
+    assert "🔴" in _line(out, "부채비율")  # 업종을 모르면 일반 기준 — 그 사실을 화면에 적는다

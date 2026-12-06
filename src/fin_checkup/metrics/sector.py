@@ -146,3 +146,29 @@ def sector_for(
     if prefix in REAL_ESTATE_PREFIXES:
         return Sector.REAL_ESTATE
     return Sector.GENERAL
+
+
+#: 미국 SEC 의 SIC 코드(EDGAR submissions 의 `sic`)를 국내와 같은 업종 규칙에 잇는다(#46).
+#: 은행·저축기관(602x·603x)과 증권 중개·딜러(6211)는 국내 은행·증권(KSIC 641·6612)처럼 BANKING.
+#: 그 밖의 60~64(여신·보험·투자자문 등)는 FINANCIAL, 65xx 부동산과 6798 리츠는 REAL_ESTATE.
+#: 67xx(지주·기타 투자회사, 6770 SPAC)는 비금융 지주도 섞여 국내 KSIC 64 처럼 재무제표 모양으로 가른다.
+US_BANKING_SICS = frozenset({"6021", "6022", "6029", "6035", "6036", "6211"})
+US_REIT_SIC = "6798"
+
+
+def sector_for_sic(sic: str | None, statements: Financials | None = None) -> Sector:
+    """SEC SIC 코드로 업종을 가른다. 코드가 없으면 일반."""
+    code = (sic or "").strip()
+    if len(code) != 4 or not code.isdigit():
+        return Sector.GENERAL
+    if code in US_BANKING_SICS:
+        return Sector.BANKING
+    if code == US_REIT_SIC or code.startswith("65"):
+        return Sector.REAL_ESTATE
+    if code[:2] in {"60", "61", "62", "63", "64"}:
+        return Sector.FINANCIAL
+    if code.startswith("67"):
+        if statements is not None and not has_financial_statements(statements):
+            return Sector.GENERAL
+        return Sector.FINANCIAL
+    return Sector.GENERAL
