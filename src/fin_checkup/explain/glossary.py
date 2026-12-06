@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from fin_checkup.alerts.classify import RiskKind
@@ -118,6 +119,13 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         "기재정정",
         "이미 낸 공시의 내용을 고쳐서 다시 낸 공시예요. 제목 앞에 [기재정정]이 붙고, 본문 앞쪽에 무엇을 고쳤는지 적혀 있어요.",
         aliases=("정정공시",),
+    ),
+    _T(
+        "notes",
+        "재무제표 주석",
+        "재무제표 숫자 뒤에 붙는 설명이에요. 계정에 무엇이 들어 있는지, 어떤 회계 방법을 썼는지, 소송·담보처럼 숫자만으로는 안 보이는 사정이 적혀 있어요.",
+        aliases=("주석",),
+        red_flags=("profit_without_cash",),
     ),
     # ── 손익 ───────────────────────────────────────────────────
     _T(
@@ -251,6 +259,21 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         aliases=("외상값",),
         metrics=("receivable_turnover",),
     ),
+    _T(
+        "lease-liability",
+        "리스부채",
+        "빌려 쓰는 건물·항공기·선박 등에 앞으로 낼 사용료를 지금 가치로 바꿔 부채로 적은 거예요. 갚아야 하는 돈이라 부채비율에 들어가요.",
+        aliases=("리스",),
+        metrics=("debt_ratio",),
+        see_also=("liabilities",),
+    ),
+    _T(
+        "intangible-assets",
+        "무형자산",
+        "소프트웨어·개발비·특허권처럼 형태는 없지만 돈을 들여 얻은 자산이에요. 공장·기계·토지 같은 유형자산과 따로 적어요.",
+        metrics=("fcf",),
+        see_also=("capex",),
+    ),
     # ── 현금흐름 ────────────────────────────────────────────────
     _T(
         "operating-cash-flow",
@@ -287,6 +310,7 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         "full-capital-impairment",
         "완전자본잠식",
         "자본이 0 이하가 된 상태예요. 장부상으로는 자산을 다 팔아도 빚을 갚고 나면 주주 몫이 남지 않아요.",
+        aliases=("자본전액잠식",),
         red_flags=("full_capital_impairment",),
         see_also=("capital-impairment", "delisting"),
     ),
@@ -299,10 +323,56 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         red_flags=("zombie_streak",),
     ),
     _T(
+        "rehabilitation",
+        "회생절차",
+        "빚을 갚기 어려운 회사가 법원의 관리 아래 빚을 조정하고 회사를 다시 세우는 절차예요. 법정관리라고도 해요.",
+        aliases=("법정관리",),
+        disclosures=(RiskKind.DISTRESS,),
+    ),
+    # ── 시장·상장 ──────────────────────────────────────────────
+    _T(
+        "kospi-market",
+        "유가증권시장 (코스피)",
+        "한국거래소의 가장 큰 주식시장이에요. 여기 상장한 회사를 흔히 코스피 종목이라 부르고, 코스닥시장과는 상장 규정이 따로 있어요.",
+        aliases=("코스피", "KOSPI"),
+        see_also=("kosdaq",),
+    ),
+    _T(
+        "kosdaq",
+        "코스닥시장",
+        "중소·벤처·기술기업이 주로 상장하는 한국거래소 시장이에요. 유가증권시장과 상장 규정이 따로 있고, 투자주의환기종목처럼 이 시장에만 있는 제도도 있어요.",
+        aliases=("코스닥", "KOSDAQ"),
+        see_also=("kospi-market", "investment-caution"),
+    ),
+    _T(
+        "tech-growth",
+        "기술성장기업",
+        "기술력이나 성장성을 전문 평가로 인정받아 이익 요건을 채우지 않고 코스닥에 상장한 회사예요(기술특례상장). 연구개발 단계라 적자가 이어지기 쉬워 일부 상장 유지 요건에서 예외를 받아요.",
+        aliases=("기술특례상장",),
+        red_flags=("consecutive_operating_loss",),
+        see_also=("kosdaq",),
+    ),
+    _T(
         "administrative-issue",
         "관리종목",
         "자본잠식·감사의견 등 거래소가 정한 요건에 걸려 상장폐지 가능성을 알리려고 따로 지정한 종목이에요.",
         disclosures=(RiskKind.LISTING_STATUS,),
+        see_also=("delisting",),
+    ),
+    _T(
+        "investment-caution",
+        "투자주의환기종목",
+        "코스닥시장에서 거래소가 재무나 경영에 위험 징후가 보이는 회사를 투자자에게 미리 알리려고 지정하는 종목이에요. 관리종목보다 앞 단계의 표시예요.",
+        red_flags=("partial_capital_impairment", "consecutive_operating_loss"),
+        disclosures=(RiskKind.LISTING_STATUS,),
+        see_also=("administrative-issue", "kosdaq"),
+    ),
+    _T(
+        "listing-review",
+        "상장적격성 실질심사",
+        "숫자 요건 하나로 바로 상장폐지하지 않고, 거래소가 회사의 계속성·경영 투명성 등을 따져 상장을 유지할 만한지 심사하는 절차예요. 결과에 따라 상장 유지, 개선 기간 부여, 상장폐지로 갈려요.",
+        aliases=("실질심사",),
+        red_flags=("full_capital_impairment", "partial_capital_impairment"),
         see_also=("delisting",),
     ),
     _T(
@@ -313,17 +383,17 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         see_also=("administrative-issue", "trading-halt"),
     ),
     _T(
+        "delisting-sale",
+        "정리매매",
+        "상장폐지가 확정된 주식을 거래소에서 빠지기 전에 마지막으로 며칠 동안 사고팔 수 있게 열어 두는 기간이에요.",
+        disclosures=(RiskKind.LISTING_STATUS,),
+        see_also=("delisting",),
+    ),
+    _T(
         "trading-halt",
         "매매거래정지",
         "거래소가 일정 기간 그 주식을 사고팔 수 없게 멈추는 거예요. 감자·액면분할 같은 일상 절차 때문에도 생겨요.",
         disclosures=(RiskKind.LISTING_STATUS,),
-    ),
-    _T(
-        "rehabilitation",
-        "회생절차",
-        "빚을 갚기 어려운 회사가 법원의 관리 아래 빚을 조정하고 회사를 다시 세우는 절차예요. 법정관리라고도 해요.",
-        aliases=("법정관리",),
-        disclosures=(RiskKind.DISTRESS,),
     ),
     # ── 감사 ───────────────────────────────────────────────────
     _T(
@@ -364,7 +434,7 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         "going-concern",
         "계속기업 불확실성",
         "감사인이 회사가 앞으로도 계속 영업할 수 있을지 중요한 의문이 있다고 감사보고서에 따로 적은 문단이에요.",
-        aliases=("계속기업 관련 중요한 불확실성",),
+        aliases=("계속기업 관련 중요한 불확실성", "계속기업"),
         disclosures=(RiskKind.AUDIT_OPINION,),
     ),
     # ── 주식·자금 조달 ──────────────────────────────────────────
@@ -388,6 +458,12 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         aliases=("무상감자", "유상감자"),
         disclosures=(RiskKind.CAPITAL_REDUCTION,),
         see_also=("capital-stock",),
+    ),
+    _T(
+        "stock-split",
+        "액면분할",
+        "주식 한 주를 여러 주로 쪼개는 거예요. 주식 수가 늘고 한 주 가격은 그만큼 낮아질 뿐, 회사 가치나 주주의 지분 비율은 그대로예요. 절차 중에 매매거래가 잠시 정지되기도 해요.",
+        see_also=("trading-halt",),
     ),
     _T(
         "dilution",
@@ -421,6 +497,14 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         see_also=("cb",),
     ),
     _T(
+        "conversion-price",
+        "전환가액",
+        "전환사채를 주식으로 바꿀 때 주식 한 주에 쳐 주는 가격이에요. 주가가 내리면 이 가격을 낮추는 조항(리픽싱)이 붙기도 하는데, 낮아지면 같은 채권으로 받는 주식 수가 늘어나요.",
+        aliases=("리픽싱", "전환가액 조정"),
+        disclosures=(RiskKind.CONVERTIBLE_BOND,),
+        see_also=("cb", "dilution"),
+    ),
+    _T(
         "largest-shareholder",
         "최대주주",
         "특수관계인(가족·계열사 등)의 지분까지 합쳐 회사 주식을 가장 많이 가진 주주예요.",
@@ -440,6 +524,53 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
         "상장사 주식을 5% 이상 갖게 되거나 그 뒤 비율이 1%포인트 이상 바뀌면 보유 목적과 함께 보고해야 하는 규칙이에요.",
         aliases=("대량보유상황보고", "5% 룰"),
         disclosures=(RiskKind.MAJOR_SHAREHOLDER,),
+    ),
+    # ── 금융업 지표 (금융회사에서 ⊘ 인 지표의 '대신 볼 것') ─────────────
+    _T(
+        "bis-ratio",
+        "BIS 자기자본비율",
+        "은행이 대출 같은 위험한 자산에 견줘 자기자본을 얼마나 갖고 있는지 보는 비율이에요. 국제결제은행(BIS) 기준을 따르고, 감독 당국이 최소 수준을 정해 둬요.",
+        aliases=("BIS", "BIS비율"),
+        metrics=("debt_ratio", "equity_ratio", "interest_coverage"),
+        see_also=("k-ics",),
+    ),
+    _T(
+        "k-ics",
+        "지급여력비율 (K-ICS)",
+        "보험사가 앞으로 보험금을 줄 때 생길 수 있는 손실을 감당할 자본이 얼마나 있는지 보는 비율이에요. 2023년부터 K-ICS라는 기준으로 재요.",
+        aliases=("K-ICS", "지급여력비율"),
+        metrics=("debt_ratio", "equity_ratio"),
+        see_also=("bis-ratio",),
+    ),
+    _T(
+        "nim",
+        "순이자마진 (NIM)",
+        "은행이 대출·채권 같은 운용 자산에서 받은 이자에서 예금 등에 준 이자를 뺀 몫을, 운용 자산으로 나눈 비율이에요. 이자 장사의 수익성을 보여 줘요.",
+        aliases=("NIM", "순이자마진"),
+        metrics=("operating_margin", "net_margin", "revenue_growth", "interest_coverage"),
+        see_also=("cir",),
+    ),
+    _T(
+        "cir",
+        "영업이익경비율 (CIR)",
+        "은행이 번 영업이익(이자·수수료 이익 등) 가운데 인건비 같은 판매비와관리비로 쓴 비율이에요. 낮을수록 적은 비용으로 벌었다는 뜻이에요.",
+        aliases=("CIR", "영업이익경비율"),
+        metrics=("operating_margin", "net_margin", "revenue_growth"),
+        see_also=("nim",),
+    ),
+    _T(
+        "lcr",
+        "유동성커버리지비율 (LCR)",
+        "앞으로 한 달(30일) 동안 빠져나갈 수 있는 돈에 견줘, 곧바로 현금으로 바꿀 수 있는 안전한 자산을 얼마나 갖고 있는지 보는 은행 규제 비율이에요.",
+        aliases=("LCR", "유동성커버리지비율"),
+        metrics=("current_ratio",),
+    ),
+    _T(
+        "npl-ratio",
+        "고정이하여신비율",
+        "은행 대출 가운데 3개월 넘게 연체되는 등 돌려받기 어려워진 대출(고정·회수의문·추정손실)이 차지하는 비율이에요. 부실채권 비율이라고도 해요.",
+        aliases=("부실채권 비율", "부실채권"),
+        metrics=("receivable_turnover",),
     ),
     # ── 비교·통계 ──────────────────────────────────────────────
     _T(
@@ -479,12 +610,20 @@ def get_term(slug: str) -> GlossaryTerm:
     return GLOSSARY_BY_SLUG[slug]
 
 
+def term_names(t: GlossaryTerm) -> frozenset[str]:
+    """그 용어를 부르는 이름들 — 이름·별칭, 그리고 "DART (전자공시시스템)" 의 괄호 앞뒤 따로. 공백은 뺀다."""
+    names = {t.term, *t.aliases}
+    head = re.fullmatch(r"(.+?)\s*\((.+)\)", t.term)
+    if head:
+        names |= {head.group(1), head.group(2)}
+    return frozenset("".join(n.split()) for n in names)
+
+
 def find_term(word: str) -> GlossaryTerm | None:
     """용어 이름이나 다른 이름(별칭)으로 찾는다. 공백은 무시한다."""
     key = "".join(word.split())
     for t in GLOSSARY:
-        names = (t.term, *t.aliases)
-        if any("".join(n.split()) == key for n in names):
+        if key in term_names(t):
             return t
     return None
 
