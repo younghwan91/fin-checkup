@@ -80,7 +80,7 @@ def test_relative_links_resolve_to_files_and_directory_indexes(tmp_path):
     write(tmp_path, "c/005930/index.html", '<a href="../../">홈</a><a href="../../index.html">홈</a>')
     write(tmp_path, "m/index.html", "")
     (tmp_path / "assets").mkdir()
-    (tmp_path / "assets" / "site.css").write_text("")
+    (tmp_path / "assets" / "site.css").write_text("", encoding="utf-8")
     assert broken(tmp_path) == []
 
 
@@ -99,7 +99,8 @@ def test_fragments_must_exist_on_the_target_page(tmp_path):
     write(tmp_path, "index.html", body)
     write(tmp_path, "g/index.html", '<h2 id="term">용어</h2><span id="top"></span>')
     (tmp_path / "index.html").write_text(
-        (tmp_path / "index.html").read_text().replace("<body>", '<body><a name="top"></a>'), encoding="utf-8"
+        (tmp_path / "index.html").read_text(encoding="utf-8").replace("<body>", '<body><a name="top"></a>'),
+        encoding="utf-8",
     )
     assert broken(tmp_path) == [("index.html", "#gone"), ("index.html", "g/#no")]
 

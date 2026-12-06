@@ -67,14 +67,14 @@ async def test_lastmod_is_the_build_date(out):
 
 
 async def test_robots_points_to_the_sitemap(out):
-    robots = (out / "robots.txt").read_text()
+    robots = (out / "robots.txt").read_text(encoding="utf-8")
     assert "User-agent: *" in robots and "Allow: /" in robots
     assert f"Sitemap: {BASE}sitemap.xml" in robots
 
 
 async def test_robots_omits_a_relative_sitemap_line(tmp_path):
     out = await _build(tmp_path, base_url="/", name="rel")
-    assert "Sitemap:" not in (out / "robots.txt").read_text()
+    assert "Sitemap:" not in (out / "robots.txt").read_text(encoding="utf-8")
     assert (out / "sitemap.xml").exists()
 
 

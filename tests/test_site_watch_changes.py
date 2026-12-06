@@ -144,7 +144,9 @@ async def out(tmp_path):
         await build_site(cache, target, 2024, built_on=date(2026, 11, 21))
     (target / "data").mkdir()
     payload = {**DISCLOSURES, "items": [disclosure("20261120000001", "20261120")]}
-    (target / "data" / "disclosures.json").write_text(json.dumps(payload, ensure_ascii=False))
+    (target / "data" / "disclosures.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
     return target
 
 

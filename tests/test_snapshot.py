@@ -182,7 +182,7 @@ def test_manifest_describes_the_snapshot(source, tmp_path):
 def test_export_refuses_a_non_empty_output_dir(source, tmp_path):
     out = tmp_path / "snap"
     out.mkdir()
-    (out / "stale.parquet").write_text("x")
+    (out / "stale.parquet").write_text("x", encoding="utf-8")
     with pytest.raises(SnapshotError):
         export_snapshot(source, out)
 

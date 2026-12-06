@@ -66,7 +66,9 @@ def test_release_workflow_checks_the_tag_before_building():
 
 
 def test_manifest_validates_against_the_published_schema():
-    schema = json.loads((SCHEMAS / f"mcpb-manifest-v{MANIFEST['manifest_version']}.schema.json").read_text())
+    schema = json.loads(
+        (SCHEMAS / f"mcpb-manifest-v{MANIFEST['manifest_version']}.schema.json").read_text(encoding="utf-8")
+    )
     jsonschema.validate(MANIFEST, schema)
     assert MANIFEST["$schema"].endswith(f"mcpb-manifest-v{MANIFEST['manifest_version']}.schema.json")
 
@@ -181,7 +183,7 @@ def test_bundle_has_no_secret_values(staged, monkeypatch):
 
 def test_server_json_validates_against_the_published_schema():
     date = re.search(r"/schemas/([\d-]+)/server\.schema\.json$", SERVER["$schema"]).group(1)
-    schema = json.loads((SCHEMAS / f"server-{date}.schema.json").read_text())
+    schema = json.loads((SCHEMAS / f"server-{date}.schema.json").read_text(encoding="utf-8"))
     jsonschema.validate(SERVER, schema)
     jsonschema.validate(release.server_json_for("a" * 64), schema)
 
@@ -205,7 +207,7 @@ def test_server_json_patch_fills_the_hash_and_refuses_placeholders(tmp_path):
     sha = "ab" * 32
     out = tmp_path / "server.json"
     assert release.main(["server-json", "--sha256", sha, "--out", str(out)]) == 0
-    assert json.loads(out.read_text())["packages"][0]["fileSha256"] == sha
+    assert json.loads(out.read_text(encoding="utf-8"))["packages"][0]["fileSha256"] == sha
     for bad in (release.SHA_PLACEHOLDER, "XYZ", "AB" * 32):
         with pytest.raises(ValueError):
             release.server_json_for(bad)

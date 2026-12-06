@@ -75,7 +75,7 @@ async def test_limit_takes_the_first_companies_by_stock_code(cache):
 async def test_refuses_to_wipe_a_folder_it_did_not_create(cache, tmp_path):
     out = tmp_path / "precious"
     out.mkdir()
-    (out / "notes.txt").write_text("지우면 안 됨")
+    (out / "notes.txt").write_text("지우면 안 됨", encoding="utf-8")
     with pytest.raises(FileExistsError):
         await build_site(cache, out, 2024, built_on=BUILT_ON)
     assert (out / "notes.txt").exists()
