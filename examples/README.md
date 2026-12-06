@@ -13,11 +13,13 @@
 
 ## 바로 돌려 보기
 
-[`compare_signals.py`](compare_signals.py) 는 표준 라이브러리만 씁니다.
+[`compare_signals.py`](compare_signals.py) 는 표준 라이브러리만 씁니다. 같은 일을 하는
+[`compare_signals.mjs`](compare_signals.mjs) 는 Node 18+ 내장 `fetch` 만 씁니다 — 같은 입력이면 출력이 글자 하나까지 같습니다.
 
 ```bash
 python examples/compare_signals.py 005930 000660
 python examples/compare_signals.py 005930 105560 --base ./site-out   # 로컬 빌드 폴더 (site build 의 출력)
+node examples/compare_signals.mjs 005930 000660                     # JavaScript (Node 18+)
 ```
 
 ```
