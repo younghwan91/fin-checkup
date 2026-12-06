@@ -155,3 +155,32 @@ def test_browser_phone_cards_stay_one_column(out):
             "els => els.map(e => Math.round(e.getBoundingClientRect().left))"
         )
         assert len(set(lefts)) == 1, lefts
+
+
+def test_browser_definition_popover_appears_only_on_hover_or_focus(out):
+    """지표 이름의 뜻 풀이(?)는 올렸을 때만 뜬다.
+
+    2026-11-28 CSS 수정에서 규칙이 깨져 `.fc-def-pop { display: block }` 만 남았다. 그 뒤로 모든 카드에
+    풀이 상자가 늘 떠서 '왜 이 색' 문장과 설명을 가렸고, 390px 에서는 화면 밖(오른쪽 410px)까지 튀어나가
+    페이지가 옆으로 밀렸다(2026-12-07 라이브 사이트에서 발견).
+    """
+    from site_browser import chromium, serve
+
+    with serve(out) as base, chromium() as browser:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(base + f"c/{SAMSUNG.stock_code}/")
+        pops = page.locator(".fc-def-pop")
+        assert pops.count() > 0
+        assert pops.evaluate_all("els => els.map(e => getComputedStyle(e).display)") == ["none"] * pops.count()
+        width = page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        assert width[0] <= width[1], f"휴대폰에서 페이지가 옆으로 밀린다: {width}"
+
+        labels = page.locator(".fc-metric-label")
+        for i in range(labels.count()):
+            label = labels.nth(i)
+            label.scroll_into_view_if_needed()
+            label.hover()
+            pop = label.locator(".fc-def-pop")
+            assert pop.evaluate("e => getComputedStyle(e).display") == "block"
+            right = pop.evaluate("e => e.getBoundingClientRect().right")
+            assert right <= width[1], f"뜻 풀이가 화면 밖으로 나간다: {i}번째 카드 {right}"
