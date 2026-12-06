@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from fin_checkup.dart.normalize import normalize_statements
-from fin_checkup.metrics.engine import checkup
+from fin_checkup.metrics.engine import METRIC_DEFS, checkup
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import (
     AccountLine,
@@ -279,6 +279,16 @@ def test_result_reports_no_recommendation():
         text = f"{metric.label}{metric.description}{metric.note}"
         for word in banned:
             assert word not in text, f"{metric.key}에 투자권유 문구 '{word}'"
+
+
+def test_short_descriptions_state_facts_not_labels():
+    # 신호등은 측정 결과이지 회사 평가가 아니다(#44). 짧은 설명은 CLI·Streamlit·API·사이트 카드에 그대로
+    # 나오므로 회사에 딱지를 붙이거나(좀비·부실) 좋고 나쁨을 매기는(우량·알짜·진짜 내 돈) 말을 쓰지 않는다.
+    # 용어집의 '한계기업(좀비기업이라고도 부름)' 풀이는 낱말의 정의라 이 검사 대상이 아니다.
+    labels = ("좀비", "한계기업", "부실", "우량", "알짜", "진짜", "최악", "최고", "망하", "위험한 회사")
+    for spec in METRIC_DEFS:
+        for word in labels:
+            assert word not in spec.description, f"{spec.key} 설명에 평가·낙인 표현 '{word}'"
 
 
 # ── 적자 구간의 현금흐름 비율 (실데이터에서 발견) ─────────────────
