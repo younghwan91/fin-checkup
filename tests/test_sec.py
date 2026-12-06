@@ -241,6 +241,69 @@ def test_capex_source_follows_the_tag(tag, source):
     assert fin.capex_source is source
 
 
+# ── 총부채 태그가 없는 회사 (#46, Walmart FY2025) ─────────────────────
+
+WMT_END = "2025-01-31"
+
+
+def _wmt(**extra) -> dict:
+    """Walmart FY2025 10-K 재무상태표 — `Liabilities` 줄 없이 부채및자본총계와 자본만 적는다."""
+    tags = {
+        "LiabilitiesAndStockholdersEquity": units(entry(WMT_END, 260_823e6)),
+        "StockholdersEquity": units(entry(WMT_END, 91_013e6)),
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": units(
+            entry(WMT_END, 97_421e6)
+        ),
+        "MinorityInterest": units(entry(WMT_END, 6_408e6)),
+        "RedeemableNoncontrollingInterestEquityCarryingAmount": units(entry(WMT_END, 271e6)),
+    }
+    tags.update(extra)
+    return facts(**tags)
+
+
+def test_total_liabilities_derived_when_the_liabilities_line_is_missing():
+    # 부채및자본총계 − 비지배지분 포함 자본 − 상환가능 비지배지분(임시자본) = 163,131M.
+    # 10-K 재무상태표 부채 줄 합(유동 96,584 + 장기차입 33,401 + 운용리스 12,825 + 금융리스 5,923
+    # + 이연법인세 등 14,398)과 같다. 회계 항등식이라 대체값이 아니라 같은 값이다.
+    fin = normalize_company_facts(_wmt(), 2025)
+    assert fin is not None
+    assert fin.total_liabilities == pytest.approx(163_131e6)
+
+
+def test_reported_liabilities_line_wins_over_the_derivation():
+    fin = normalize_company_facts(_wmt(Liabilities=units(entry(WMT_END, 1.0))), 2025)
+    assert fin.total_liabilities == 1.0
+
+
+def test_no_derivation_without_equity_including_noncontrolling_interest():
+    # 지배주주 몫 자본만 있고 비지배지분이 따로 있으면, 빼는 자본이 비지배지분만큼 모자라
+    # 부채가 부풀려진다 — 추정하지 않고 ⚫ 로 둔다.
+    data = _wmt()
+    del data["facts"]["us-gaap"]["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]
+    assert normalize_company_facts(data, 2025).total_liabilities is None
+
+
+def test_parent_equity_is_enough_when_there_is_no_noncontrolling_interest():
+    data = _wmt()
+    gaap = data["facts"]["us-gaap"]
+    del gaap["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]
+    del gaap["MinorityInterest"]
+    del gaap["RedeemableNoncontrollingInterestEquityCarryingAmount"]
+    assert normalize_company_facts(data, 2025).total_liabilities == pytest.approx(260_823e6 - 91_013e6)
+
+
+def test_combined_temporary_equity_is_not_subtracted_twice():
+    # 임시자본 합계 태그가 있으면 그것 하나만 뺀다 — 상환가능 비지배지분이 이미 들어 있다.
+    data = _wmt(
+        TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests=units(
+            entry(WMT_END, 500e6)
+        )
+    )
+    assert normalize_company_facts(data, 2025).total_liabilities == pytest.approx(
+        260_823e6 - 97_421e6 - 500e6
+    )
+
+
 def test_capital_stock_is_left_empty_for_us_filers():
     # 자본잠식률은 한국 규정 개념이라 미국 기업에 붙이지 않는다.
     data = facts(CommonStockValue=units(entry("2023-09-30", 73812000000)))

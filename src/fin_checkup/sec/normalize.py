@@ -200,6 +200,47 @@ def _interest_expense(
     return None, None
 
 
+#: `Liabilities` 줄 없이 부채및자본총계와 자본만 적는 회사(Walmart 등 — 2024-12 frames 기준 650여 곳)의
+#: 총부채를 회계 항등식으로 되살리는 태그. 대체값이 아니라 같은 값이다(#46).
+LIABILITIES_AND_EQUITY_TAG = "LiabilitiesAndStockholdersEquity"
+EQUITY_WITH_NCI_TAG = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+PARENT_EQUITY_TAG = "StockholdersEquity"
+NCI_TAG = "MinorityInterest"
+#: 임시자본(메자닌). 합계 태그가 있으면 그것만, 없으면 지배주주 몫과 상환가능 비지배지분을 더한다.
+TEMPORARY_EQUITY_TOTAL_TAG = (
+    "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests"
+)
+TEMPORARY_EQUITY_PART_TAGS = (
+    "TemporaryEquityCarryingAmountAttributableToParent",
+    "RedeemableNoncontrollingInterestEquityCarryingAmount",
+)
+
+
+def _derived_liabilities(us_gaap: dict, fiscal_year: int) -> float | None:
+    """부채및자본총계 − 자본(비지배지분 포함) − 임시자본.
+
+    비지배지분 포함 자본 태그가 없으면 지배주주 몫 자본은 비지배지분이 없을 때만 쓴다 — 아니면 빼는 자본이
+    모자라 부채가 부풀려진다. 그럴 땐 추정하지 않는다(⚫).
+    """
+    total = _pick_tag(us_gaap, LIABILITIES_AND_EQUITY_TAG, fiscal_year, False)
+    if total is None:
+        return None
+    equity = _pick_tag(us_gaap, EQUITY_WITH_NCI_TAG, fiscal_year, False)
+    if equity is None:
+        if _pick_tag(us_gaap, NCI_TAG, fiscal_year, False):
+            return None
+        equity = _pick_tag(us_gaap, PARENT_EQUITY_TAG, fiscal_year, False)
+        if equity is None:
+            return None
+    temporary = _pick_tag(us_gaap, TEMPORARY_EQUITY_TOTAL_TAG, fiscal_year, False)
+    if temporary is None:
+        temporary = sum(
+            v for tag in TEMPORARY_EQUITY_PART_TAGS
+            if (v := _pick_tag(us_gaap, tag, fiscal_year, False)) is not None
+        )
+    return total - equity - temporary
+
+
 def normalize_company_facts(
     facts: dict,
     fiscal_year: int,
@@ -223,6 +264,8 @@ def normalize_company_facts(
                 break
         values[spec.field] = abs(picked) if (picked is not None and spec.absolute) else picked
     values["interest_expense"], source = _interest_expense(us_gaap, fiscal_year, values["interest_expense"])
+    if values["total_liabilities"] is None:
+        values["total_liabilities"] = _derived_liabilities(us_gaap, fiscal_year)
 
     if all(v is None for v in values.values()):
         return None
