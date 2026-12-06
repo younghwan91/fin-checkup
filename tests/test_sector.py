@@ -370,3 +370,36 @@ def test_without_statements_64_falls_back_to_the_prefix():
 def test_statement_check_only_applies_to_the_rest_of_64(code, corp_name, expected):
     for shape in (CLASSIFIED, LIQUIDITY_ORDER):
         assert sector_for(code, corp_name, fin(**shape)) is expected
+
+
+# ── 은행·증권·금융지주의 현금흐름 (#49) ──────────────────────────────
+
+#: 하나은행·삼성증권처럼 흑자인데 대출·매매목적 자산이 늘어 영업활동현금흐름이 음수인 해.
+BANK_CASH_OUT = dict(BANK, operating_cash_flow=-9_000_000_000_000, capex=300_000_000_000)
+CASH_FLOW_KEYS = ("operating_cash_flow", "ocf_to_net_income", "fcf")
+
+
+@pytest.mark.parametrize("key", CASH_FLOW_KEYS)
+def test_banking_cash_flow_metrics_are_not_applicable(key):
+    """은행·증권은 대출금·예수금·매매목적 금융자산의 증감을 영업활동으로 적는다(K-IFRS 1007).
+
+    영업현금흐름의 부호가 본업의 현금 창출이 아니라 대출·예금·트레이딩 규모 변화를 따라간다 — 2025 은행·증권·
+    금융지주 48곳 중 24곳이 🔴(시장 32%). 계산은 되지만 뜻이 다르니 ⊘ 다(값은 남긴다).
+    """
+    metric = checkup(fin(**BANK_CASH_OUT), sector=Sector.BANKING).by_key(key)
+    assert metric.signal is Signal.NOT_APPLICABLE
+    assert "영업활동" in metric.note
+
+
+@pytest.mark.parametrize("key", CASH_FLOW_KEYS)
+def test_other_financial_cash_flow_metrics_are_still_judged(key):
+    # 보험·카드·캐피탈(금융업)은 🔴 비율이 시장과 같다(2025 32% vs 32%) — 같은 근거가 없어 그대로 판정한다.
+    metric = checkup(fin(**BANK_CASH_OUT), sector=Sector.FINANCIAL).by_key(key)
+    assert metric.signal is not Signal.NOT_APPLICABLE
+
+
+def test_banking_profit_without_cash_is_not_flagged():
+    history = [fin(**BANK_CASH_OUT)]
+    assert "profit_without_cash" not in {f.key for f in detect_red_flags(history, sector=Sector.BANKING)}
+    assert "profit_without_cash" in {f.key for f in detect_red_flags(history, sector=Sector.FINANCIAL)}
+    assert "profit_without_cash" in {f.key for f in detect_red_flags(history, sector=Sector.GENERAL)}

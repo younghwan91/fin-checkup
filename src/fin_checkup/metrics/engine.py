@@ -158,11 +158,23 @@ NO_SALES_REASON = (
     "증권사의 영업수익도 금융상품 평가·처분이익을 손실과 따로 총액으로 담아 매출이 아니다. "
     "ROE·ROA와 사업보고서의 순이자마진(NIM)·영업이익경비율(CIR)로 본다."
 )
+#: 은행·증권은 대출금·예수금·매매목적 금융자산의 증감을 영업활동으로 적는다(K-IFRS 1007). 영업현금흐름의
+#: 부호가 본업의 현금 창출이 아니라 대출·예금·트레이딩 규모 변화를 따라간다 — 은행·증권·금융지주 48곳 중
+#: FY2024 28곳·FY2025 24곳이 음수(🔴, 시장 32%)이고 같은 수가 '흑자인데 영업현금 유출'로 잡혔다(하나은행·
+#: 삼성증권·미래에셋증권…). 보험·카드·캐피탈(금융업)은 🔴 비율이 시장과 같아(FY2025 32%) 그대로 판정한다(#49).
+BANK_CASH_FLOW_REASON = (
+    "은행·증권은 대출금·예수금·매매목적 금융자산의 증감을 영업활동으로 적어, 영업현금흐름의 부호가 "
+    "본업이 현금을 벌었는지가 아니라 대출·예금·트레이딩 규모의 변화를 따라간다. "
+    "당기순이익·ROE와 사업보고서의 BIS 자기자본비율·유동성커버리지비율(LCR)로 본다."
+)
 BANKING_NOT_APPLICABLE: dict[str, str] = {
     "operating_margin": NO_SALES_REASON,
     "net_margin": NO_SALES_REASON,
     **FINANCIAL_NOT_APPLICABLE,
     "revenue_growth": NO_SALES_REASON,
+    "operating_cash_flow": BANK_CASH_FLOW_REASON,
+    "ocf_to_net_income": BANK_CASH_FLOW_REASON,
+    "fcf": BANK_CASH_FLOW_REASON,
 }
 
 #: 부동산업은 재고자산이 분양용 토지·건물이라 회전율이 몇 년 단위로 움직인다.
