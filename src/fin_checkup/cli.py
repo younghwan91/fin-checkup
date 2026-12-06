@@ -36,6 +36,7 @@ from fin_checkup.metrics.engine import Category, checkup
 from fin_checkup.metrics.redflags import detect_red_flags
 from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
+from fin_checkup.presentation import band_text
 from fin_checkup.sec.client import SecClient
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache, today_key
@@ -229,6 +230,17 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
     return 0
 
 
+def _basis(metric) -> str:
+    """지표 줄 아래의 근거 한 줄 — 신호등은 계산식·경계값과 함께 나간다(docs/REGULATORY.md)."""
+    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+        # 사이트 문장('아래 대신 볼 것 참고')은 화면 배치를 가리킨다. 터미널에선 위 메모에
+        # 이유·대신 볼 것이 있다.
+        threshold = "이 업종에는 판정 기준을 적용하지 않음"
+    else:
+        threshold = band_text(metric)
+    return f"계산식: {metric.formula} · 기준: {threshold}"
+
+
 def _print_checkup(title: str, subtitle: str, result, red_flags, currency: str) -> None:
     print(f"\n{title}")
     print("=" * 64)
@@ -242,6 +254,7 @@ def _print_checkup(title: str, subtitle: str, result, red_flags, currency: str) 
         for m in metrics:
             note = f"  — {m.note}" if m.note else ""
             print(f"  {m.signal.emoji} {m.label:<20} {_format(m, currency):>18}{note}")
+            print(f"       {_basis(m)}")
 
     if red_flags:
         print("\n[위험 신호]")

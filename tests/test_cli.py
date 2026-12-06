@@ -143,3 +143,14 @@ def test_us_without_year_shows_the_latest_10k(db, capsys):
 
     out = _run_us(db, capsys, httpx.Response(503), args=(), facts=_september_facts())
     assert "FY2026" in out
+
+
+def test_us_lines_show_formula_and_thresholds(db, capsys):
+    """미국 기업도 같은 출력 — 경계값 없이 색만 내지 않는다."""
+    import httpx
+
+    out = _run_us(db, capsys, httpx.Response(503))
+    lines = out.splitlines()
+    debt = next(i for i, line in enumerate(lines) if " 부채비율 " in line)
+    assert "계산식: 부채총계 ÷ 자기자본 × 100" in lines[debt + 1]
+    assert "정상 100% 이하" in lines[debt + 1]
