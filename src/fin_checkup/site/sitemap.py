@@ -29,7 +29,14 @@ _NOT_INDEXED = frozenset({"404.html", *VERIFICATION_FILES})
 
 
 def is_indexable(output: Output) -> bool:
-    """색인할 HTML 페이지인가. JSON·CSS·이미지는 아니다."""
+    """색인할 HTML 페이지인가. JSON·CSS·이미지는 아니다.
+
+    Args:
+        output: 빌드가 쓴 파일 하나.
+
+    Returns:
+        HTML 이고 404·소유 확인 파일이 아니며 `noindex` 메타가 없으면 True.
+    """
     if not output.path.endswith(".html") or output.path in _NOT_INDEXED:
         return False
     content = output.content
@@ -39,6 +46,18 @@ def is_indexable(output: Output) -> bool:
 
 
 def sitemap_xml(site: Site, paths: Iterable[str]) -> str:
+    """색인할 페이지 경로로 `sitemap.xml` 을 만든다.
+
+    Args:
+        site: 빌드 공유 상태 (절대주소·빌드 날짜).
+        paths: 색인할 출력 경로들.
+
+    Returns:
+        sitemap XML 문자열. 홈이 맨 앞, 나머지는 주소 순.
+
+    Raises:
+        ValueError: URL 이 `MAX_URLS` 를 넘을 때 (sitemap index 로 나눠야 한다).
+    """
     urls = sorted({page_url(p) for p in paths}, key=lambda u: (u != "", u))
     if len(urls) > MAX_URLS:
         raise ValueError(
@@ -60,6 +79,14 @@ AGENT_GUIDES = ("llms.txt", "llms-full.txt")
 
 
 def robots_txt(site: Site) -> str:
+    """`robots.txt` 를 만든다 — 전부 허용, 에이전트 안내 주석, 절대 base 면 Sitemap 줄.
+
+    Args:
+        site: 빌드 공유 상태.
+
+    Returns:
+        robots.txt 내용.
+    """
     lines = ["User-agent: *", "Allow: /"]
     guides = [site.absolute_url(g) if site.has_absolute_base else g for g in AGENT_GUIDES]
     lines += ["", "# AI agents: read these first (how to use this site, rules for answers)"]
@@ -71,5 +98,17 @@ def robots_txt(site: Site) -> str:
 
 
 def crawl_outputs(site: Site, indexable_paths: Iterable[str]) -> Iterator[Output]:
+    """크롤러용 파일 둘(`sitemap.xml`·`robots.txt`)을 내놓는다.
+
+    Args:
+        site: 빌드 공유 상태.
+        indexable_paths: 색인할 출력 경로들.
+
+    Yields:
+        `sitemap.xml`, 그다음 `robots.txt`.
+
+    Raises:
+        ValueError: URL 이 `MAX_URLS` 를 넘을 때 (`sitemap_xml`).
+    """
     yield Output(SITEMAP, sitemap_xml(site, indexable_paths))
     yield Output(ROBOTS, robots_txt(site))

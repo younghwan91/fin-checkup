@@ -34,6 +34,15 @@ _BY_GLYPH = {s.emoji: s for s in Signal}
 
 @pass_context
 def _url(context: Context, path: str = "") -> str:
+    """템플릿 전역 `url()` — 현재 페이지 기준 상대 링크.
+
+    Args:
+        context: Jinja 렌더 컨텍스트 (`root` 를 읽는다).
+        path: 사이트 내 경로. 앞의 `/` 는 무시한다. 빈 문자열이면 홈.
+
+    Returns:
+        `root` 를 붙인 상대 링크.
+    """
     return context["root"] + path.lstrip("/")
 
 
@@ -42,10 +51,24 @@ def signal_marks(text: str) -> Markup:
 
     "🟢 정상" 처럼 바로 뒤에 신호 이름이 있으면 모양만, "🔴로 표시" 처럼 없으면 화면 읽기 프로그램용
     이름을 숨겨 붙인다 — 모양은 aria-hidden 이라 이름이 없으면 듣는 사람에게 뜻이 사라진다.
+
+    Args:
+        text: 신호 이모지가 들어 있을 수 있는 문장.
+
+    Returns:
+        이스케이프하고 이모지를 모양 마크업으로 바꾼 안전한 HTML.
     """
     escaped = str(escape(text))
 
     def swap(m: re.Match[str]) -> str:
+        """이모지 하나를 모양 마크업으로 바꾼다.
+
+        Args:
+            m: 신호 이모지 하나에 맞은 결과.
+
+        Returns:
+            모양 `<span>`. 바로 뒤에 신호 이름이 없으면 숨긴 이름을 덧붙인다.
+        """
         signal = _BY_GLYPH[m.group(0)]
         mark = _MARK.format(key=signal.value)
         rest = escaped[m.end() :]
@@ -60,7 +83,14 @@ def signal_marks(text: str) -> Markup:
 
 
 def math_formula(formula: str) -> Markup:
-    """수식 문자열을 오프라인 LaTeX 스타일 분수 마크업으로 바꾼다 (CDN·JS 없음)."""
+    """수식 문자열을 오프라인 LaTeX 스타일 분수 마크업으로 바꾼다 (CDN·JS 없음).
+
+    Args:
+        formula: 계산식 문자열 (`분자 ÷ 분모 × 배수` 꼴이면 분수로 그린다).
+
+    Returns:
+        화면 읽기용 원문을 숨겨 붙인 수식 마크업.
+    """
     hidden = f'<span class="fc-visually-hidden">{escape(formula)}</span>'
     if " ÷ " in formula:
         num, rest = formula.split(" ÷ ", 1)
@@ -84,6 +114,11 @@ def math_formula(formula: str) -> Markup:
 
 
 def make_env() -> Environment:
+    """사이트 템플릿용 Jinja2 환경을 만든다 (자동 이스케이프·StrictUndefined·전역·필터).
+
+    Returns:
+        `url`·`DISCLAIMER`·`LOGO` 전역과 `marks`·`math` 필터를 등록한 환경.
+    """
     env = Environment(
         loader=PackageLoader("fin_checkup.site", "templates"),
         autoescape=select_autoescape(enabled_extensions=("html", "xml", "svg"), default=True),

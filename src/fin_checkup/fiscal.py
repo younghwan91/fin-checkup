@@ -18,7 +18,14 @@ FILING_COMPLETE_MONTH = 4
 
 
 def default_fiscal_year(today: date | None = None) -> int:
-    """오늘 기준으로 재무제표를 기대할 수 있는 가장 최근 사업연도."""
+    """오늘 기준으로 재무제표를 기대할 수 있는 가장 최근 사업연도.
+
+    Args:
+        today: 기준 날짜. None 이면 KST 오늘.
+
+    Returns:
+        사업연도.
+    """
     today = today or kst_today()
     if today.month >= FILING_COMPLETE_MONTH:
         return today.year - 1
@@ -40,6 +47,14 @@ MISS_TTL_SEASON_DAYS = 3
 
 
 def in_filing_season(today: date | None = None) -> bool:
+    """사업보고서 시즌(3/20~4/30)인가.
+
+    Args:
+        today: 기준 날짜. None 이면 KST 오늘.
+
+    Returns:
+        시즌 안이면 True.
+    """
     today = today or kst_today()
     return FILING_SEASON_START <= (today.month, today.day) <= FILING_SEASON_END
 
@@ -49,6 +64,12 @@ def latest_filing_year(today: date | None = None) -> int:
 
     `default_fiscal_year` 는 '대부분 올라온' 해(4월부터 직전 연도)라 화면 기본값에 쓴다. 수집은
     그보다 먼저 — 시즌이 시작되는 3/20 부터 — 직전 연도를 받기 시작해야 4월 사이트에 숫자가 있다.
+
+    Args:
+        today: 기준 날짜. None 이면 KST 오늘.
+
+    Returns:
+        사업연도.
     """
     today = today or kst_today()
     if (today.month, today.day) >= FILING_SEASON_START:
@@ -57,7 +78,14 @@ def latest_filing_year(today: date | None = None) -> int:
 
 
 def collect_years(today: date | None = None) -> list[int]:
-    """증분 수집이 기본으로 보는 사업연도, 최근 것부터. 직전 해는 지각 제출 회사를 잡으려고 함께 본다."""
+    """증분 수집이 기본으로 보는 사업연도, 최근 것부터. 직전 해는 지각 제출 회사를 잡으려고 함께 본다.
+
+    Args:
+        today: 기준 날짜. None 이면 KST 오늘.
+
+    Returns:
+        [최근 사업연도, 그 전 해].
+    """
     latest = latest_filing_year(today)
     return [latest, latest - 1]
 
@@ -67,5 +95,14 @@ def miss_ttl_days(
     normal: int = MISS_TTL_DAYS,
     season: int = MISS_TTL_SEASON_DAYS,
 ) -> int:
-    """빈 응답 기록을 며칠 믿을지. 시즌엔 짧게 — 30일 믿으면 3/25 에 없던 회사가 4월 내내 ⚫ 로 남는다."""
+    """빈 응답 기록을 며칠 믿을지. 시즌엔 짧게 — 30일 믿으면 3/25 에 없던 회사가 4월 내내 ⚫ 로 남는다.
+
+    Args:
+        today: 기준 날짜. None 이면 KST 오늘.
+        normal: 평소 믿는 일수.
+        season: 시즌에 믿는 일수.
+
+    Returns:
+        빈 응답 기록을 믿는 일수.
+    """
     return season if in_filing_season(today) else normal

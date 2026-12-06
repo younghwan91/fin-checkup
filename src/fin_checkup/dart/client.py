@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable
 from types import TracebackType
+from typing import Any
 
 import httpx
 
@@ -43,9 +44,21 @@ MULTI_ACCOUNT_BATCH = 100
 
 
 class DartError(RuntimeError):
-    """DART가 정상(000) 이외의 status를 반환했을 때."""
+    """DART가 정상(000) 이외의 status를 반환했을 때.
+
+    Attributes:
+        status: DART status 코드(예: "010", "800").
+        message: DART 가 준 오류 메시지.
+    """
 
     def __init__(self, status: str, message: str, context: str = "") -> None:
+        """오류를 만든다. 메시지에 인증키를 넣지 않는다(약관 제19조).
+
+        Args:
+            status: DART status 코드.
+            message: DART 오류 메시지.
+            context: 어떤 호출이었는지(로그·메시지 끝에 괄호로 붙는다).
+        """
         self.status = status
         self.message = message
         super().__init__(f"[{status}] {message}" + (f" ({context})" if context else ""))
@@ -55,6 +68,12 @@ class RateLimitExceeded(DartError):
     """일별 호출 허용량(status=020)을 넘었다. 재시도해도 오늘은 풀리지 않는다."""
 
     def __init__(self, message: str = "일별 호출 허용량 초과", context: str = "") -> None:
+        """status 020 오류를 만든다.
+
+        Args:
+            message: DART 오류 메시지.
+            context: 어떤 호출이었는지.
+        """
         super().__init__("020", message, context)
 
 
@@ -75,6 +94,14 @@ class _MaskApiKey(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """레코드 메시지의 `crtfc_key=` 값을 `***` 로 바꾼다.
+
+        Args:
+            record: 로그 레코드. 키가 있으면 `msg`·`args` 를 가린 메시지로 바꿔 둔다.
+
+        Returns:
+            항상 True — 레코드를 버리지 않고 가린 채 내보낸다.
+        """
         message = record.getMessage()
         masked = _KEY_IN_URL.sub(r"\1***", message)
         if masked != message:
@@ -84,6 +111,7 @@ class _MaskApiKey(logging.Filter):
 
 
 def _install_key_mask() -> None:
+    """httpx·httpcore 로거에 `_MaskApiKey` 필터를 한 번만 단다."""
     for name in ("httpx", "httpcore"):
         target = logging.getLogger(name)
         if not any(isinstance(f, _MaskApiKey) for f in target.filters):
@@ -94,7 +122,14 @@ _install_key_mask()
 
 
 def _error_status(content: bytes) -> tuple[str, str]:
-    """ZIP 이 와야 할 자리에 온 오류 응답(XML 또는 JSON)에서 (status, message)."""
+    """ZIP 이 와야 할 자리에 온 오류 응답(XML 또는 JSON)에서 (status, message).
+
+    Args:
+        content: 응답 본문 바이트.
+
+    Returns:
+        (status, message). JSON 도 XML 도 아니면 ("", "").
+    """
     text = content.decode("utf-8", errors="replace").strip()
     try:
         data = json.loads(text)
@@ -110,6 +145,14 @@ def _error_status(content: bytes) -> tuple[str, str]:
 
 
 def _amount(value: str | None) -> float | None:
+    """DART 금액 문자열(쉼표 포함)을 숫자로. 비었거나 "-" 이면 None — 0 으로 메우지 않는다.
+
+    Args:
+        value: DART 응답의 금액 필드.
+
+    Returns:
+        금액. 없거나 숫자가 아니면 None.
+    """
     if value is None:
         return None
     text = value.replace(",", "").strip()
@@ -131,6 +174,17 @@ class DartClient:
         retry_policy: RetryPolicy | None = None,
         on_call: Callable[[str], None] | None = None,
     ) -> None:
+        """클라이언트를 만든다.
+
+        Args:
+            settings: 설정. None 이면 전역 `settings`.
+            client: 바깥에서 주는 httpx 클라이언트. None 이면 새로 만들고 `aclose()` 때 닫는다.
+            retry_policy: 재시도 설정. None 이면 기본 `RetryPolicy()`.
+            on_call: 요청을 보낼 때마다 API 경로로 부르는 콜백(호출량 기록용).
+
+        Raises:
+            ValueError: `DART_API_KEY` 가 비어 있을 때.
+        """
         self.settings = settings or default_settings
         if not self.settings.has_api_key:
             raise ValueError(
@@ -148,6 +202,11 @@ class DartClient:
         self._on_call = on_call
 
     async def __aenter__(self) -> DartClient:
+        """`async with` 진입.
+
+        Returns:
+            이 클라이언트 자신.
+        """
         return self
 
     async def __aexit__(
@@ -156,9 +215,17 @@ class DartClient:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        """`async with` 종료 — 직접 만든 httpx 클라이언트를 닫는다.
+
+        Args:
+            exc_type: 블록에서 난 예외 타입(없으면 None).
+            exc: 블록에서 난 예외(없으면 None).
+            tb: 트레이스백(없으면 None).
+        """
         await self.aclose()
 
     async def aclose(self) -> None:
+        """직접 만든 httpx 클라이언트만 닫는다. 바깥에서 받은 것은 그대로 둔다."""
         if self._owns_client:
             await self._client.aclose()
 
@@ -167,6 +234,19 @@ class DartClient:
     # ------------------------------------------------------------------
 
     async def _get_once(self, path: str, params: dict[str, str]) -> httpx.Response:
+        """한 번만 호출한다. 호출을 직렬화하고, 보낸 건수를 세고, 성공하면 최소 대기만큼 쉰다.
+
+        Args:
+            path: API 경로(예: "list.json").
+            params: 인증키를 뺀 쿼리 파라미터.
+
+        Returns:
+            HTTP 오류가 아닌 응답.
+
+        Raises:
+            httpx.HTTPStatusError: HTTP 4xx·5xx. 메시지에 인증키가 든 URL 을 넣지 않는다.
+            httpx.TransportError: 연결 실패·타임아웃.
+        """
         async with self._throttle:
             url = f"{self.settings.dart_base_url}/{path}"
             # 응답을 받기 전에 센다. 타임아웃된 호출도 DART 쪽에서는 한 건이다.
@@ -189,22 +269,55 @@ class DartClient:
             return resp
 
     async def _get(self, path: str, params: dict[str, str]) -> httpx.Response:
-        """일시적 실패는 재시도한다. 영구적 실패는 그대로 올린다."""
+        """일시적 실패는 재시도한다. 영구적 실패는 그대로 올린다.
+
+        Args:
+            path: API 경로.
+            params: 인증키를 뺀 쿼리 파라미터.
+
+        Returns:
+            HTTP 오류가 아닌 응답.
+
+        Raises:
+            httpx.HTTPError: 재시도 대상이 아니거나 재시도를 다 쓴 HTTP·전송 오류.
+        """
         return await with_retry(
             lambda: self._get_once(path, params),
             policy=self.retry_policy,
             context=path,
         )
 
-    async def _get_json(self, path: str, params: dict[str, str], context: str) -> dict | None:
+    async def _get_json(self, path: str, params: dict[str, str], context: str) -> dict[str, Any] | None:
         """정상이면 payload, '데이터 없음'이면 None, 그 외 오류면 DartError.
 
         상태 판정을 재시도 안쪽에 둬야 status=800(시스템 점검)도 재시도 대상이 된다.
         바깥에 두면 HTTP 200이라 재시도 없이 그냥 실패한다. 020(일별 한도)은 반대로
         RateLimitExceeded 로 즉시 올려 더 때리지 않는다.
+
+        Args:
+            path: API 경로.
+            params: 인증키를 뺀 쿼리 파라미터.
+            context: 로그·오류 메시지에 붙일 호출 설명.
+
+        Returns:
+            status 000 의 JSON payload. '데이터 없음'(013)이면 None.
+
+        Raises:
+            RateLimitExceeded: status 020(일별 호출 허용량 초과).
+            DartError: 그 밖의 비정상 status(재시도 대상이면 재시도를 다 쓴 뒤).
+            httpx.HTTPError: HTTP·전송 오류.
         """
 
-        async def attempt() -> dict | None:
+        async def attempt() -> dict[str, Any] | None:
+            """한 번 호출해 status 를 판정한다.
+
+            Returns:
+                status 000 이면 payload, '데이터 없음'이면 None.
+
+            Raises:
+                RateLimitExceeded: status 020.
+                DartError: 그 밖의 비정상 status.
+            """
             resp = await self._get_once(path, params)
             data = resp.json()
             status = data.get("status", "")
@@ -224,7 +337,16 @@ class DartClient:
     # ------------------------------------------------------------------
 
     async def fetch_corp_codes(self) -> list[CorpCode]:
-        """고유번호 전체 목록(corpCode.xml ZIP)을 내려받아 파싱."""
+        """고유번호 전체 목록(corpCode.xml ZIP)을 내려받아 파싱.
+
+        Returns:
+            corp_code 가 있는 모든 회사의 고유번호 목록.
+
+        Raises:
+            RateLimitExceeded: ZIP 대신 status 020 오류 응답이 왔을 때.
+            DartError: ZIP 대신 그 밖의 오류 응답이 왔을 때.
+            httpx.HTTPError: HTTP·전송 오류.
+        """
         resp = await self._get("corpCode.xml", {})
         if not zipfile.is_zipfile(io.BytesIO(resp.content)):
             # 키가 틀렸거나 한도를 넘으면 ZIP 대신 status 가 든 XML(또는 JSON)이 온다.
@@ -253,7 +375,19 @@ class DartClient:
         return results
 
     async def fetch_company(self, corp_code: str) -> Company | None:
-        """기업개황."""
+        """기업개황.
+
+        Args:
+            corp_code: DART 고유번호(8자리).
+
+        Returns:
+            기업개황. '데이터 없음'이면 None.
+
+        Raises:
+            RateLimitExceeded: status 020.
+            DartError: 그 밖의 비정상 status.
+            httpx.HTTPError: HTTP·전송 오류.
+        """
         data = await self._get_json(
             "company.json", {"corp_code": corp_code}, f"company({corp_code})"
         )
@@ -289,6 +423,23 @@ class DartClient:
 
         corp_code 없이 조회하면 기간이 3개월로 제한된다(DART 규칙).
         max_pages는 폭주 방지용 상한 — 도달하면 경고를 남긴다.
+
+        Args:
+            corp_code: DART 고유번호. None 이면 전체 회사.
+            bgn_de: 시작일(YYYYMMDD).
+            end_de: 종료일(YYYYMMDD).
+            pblntf_ty: 공시유형.
+            corp_cls: 법인구분(Y 유가·K 코스닥·N 코넥스·E 기타).
+            page_count: 페이지당 건수(최대 100).
+            max_pages: 따라갈 최대 페이지 수. 걸리면 `last_search_truncated` 가 True 가 된다.
+
+        Returns:
+            접수일 내림차순 공시 목록. '데이터 없음'이면 빈 목록.
+
+        Raises:
+            RateLimitExceeded: status 020.
+            DartError: 그 밖의 비정상 status.
+            httpx.HTTPError: HTTP·전송 오류.
         """
         params: dict[str, str] = {
             "page_count": str(min(page_count, 100)),
@@ -356,6 +507,20 @@ class DartClient:
         """단일회사 전체 재무제표 (BS/IS/CIS/CF/SCE 전 계정).
 
         2015 사업연도부터 제공된다.
+
+        Args:
+            corp_code: DART 고유번호.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드(기본 사업보고서).
+            fs_div: 연결(CFS)·개별(OFS) 구분.
+
+        Returns:
+            원본 계정 줄 묶음. '데이터 없음'이거나 계정 줄이 없으면 None.
+
+        Raises:
+            RateLimitExceeded: status 020.
+            DartError: 그 밖의 비정상 status.
+            httpx.HTTPError: HTTP·전송 오류.
         """
         context = f"statements({corp_code},{bsns_year},{reprt_code.value},{fs_div.value})"
         data = await self._get_json(
@@ -405,6 +570,20 @@ class DartClient:
         """다중회사 주요계정 — 회사 최대 100곳의 주요계정(자산·부채·자본·매출·영업이익·순이익)을 한 번에.
 
         데이터가 없는 회사는 응답에서 빠질 뿐이다. 손익 금액은 그 분기 석 달 값이다(`quarter` 모듈 설명).
+
+        Args:
+            corp_codes: DART 고유번호 목록(최대 `MULTI_ACCOUNT_BATCH` 곳).
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드.
+
+        Returns:
+            요청한 회사의 주요계정 줄. 목록이 비었거나 '데이터 없음'이면 빈 목록.
+
+        Raises:
+            ValueError: 회사가 `MULTI_ACCOUNT_BATCH` 곳보다 많을 때.
+            RateLimitExceeded: status 020.
+            DartError: 그 밖의 비정상 status.
+            httpx.HTTPError: HTTP·전송 오류.
         """
         if not corp_codes:
             return []
@@ -456,6 +635,19 @@ class DartClient:
         """연결(CFS) 우선, 없으면 개별(OFS).
 
         연결재무제표를 작성하지 않는 기업(종속회사 없음)은 CFS 조회가 비어 온다.
+
+        Args:
+            corp_code: DART 고유번호.
+            bsns_year: 사업연도.
+            reprt_code: 보고서 코드(기본 사업보고서).
+
+        Returns:
+            처음 찾은 원본 계정 줄 묶음. 둘 다 없으면 None.
+
+        Raises:
+            RateLimitExceeded: status 020.
+            DartError: 그 밖의 비정상 status.
+            httpx.HTTPError: HTTP·전송 오류.
         """
         for fs_div in (FsDiv.CFS, FsDiv.OFS):
             raw = await self.fetch_statements(corp_code, bsns_year, reprt_code, fs_div)

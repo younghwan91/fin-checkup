@@ -83,6 +83,8 @@ NO_KEY_NEEDED = (
 
 
 class KeyStatus(str, Enum):
+    """인증키 검증 결과의 종류."""
+
     OK = "ok"
     INVALID = "invalid"
     QUOTA = "quota"
@@ -110,24 +112,62 @@ SAVABLE = frozenset({KeyStatus.OK, KeyStatus.QUOTA})
 
 @dataclass(frozen=True)
 class KeyCheck:
+    """인증키 검증 결과.
+
+    Attributes:
+        status: 결과 종류.
+        message: 사용자에게 보일 문장. 키 값은 들어가지 않는다.
+    """
+
     status: KeyStatus
     message: str
 
     @property
     def usable(self) -> bool:
+        """키를 저장해도 되는 결과인지.
+
+        Returns:
+            유효하거나 오늘 한도만 넘은 경우 True.
+        """
         return self.status in SAVABLE
 
 
 def looks_like_key(value: str) -> bool:
+    """OpenDART 인증키 모양(영문·숫자 30~64자)인지 본다.
+
+    Args:
+        value: 검사할 문자열. None 이어도 된다.
+
+    Returns:
+        인증키 모양이면 True.
+    """
     return bool(_KEY_SHAPE.fullmatch(value or ""))
 
 
 def _check(kind: KeyStatus, **fields: str) -> KeyCheck:
+    """상태에 맞는 안내 문장으로 검증 결과를 만든다.
+
+    Args:
+        kind: 결과 종류.
+        **fields: 문장 틀에 채울 값(`status`·`detail`). 빠진 값은 빈 문자열.
+
+    Returns:
+        검증 결과.
+    """
     return KeyCheck(kind, STATUS_TEXT[kind].format(**{"status": "", "detail": "", **fields}))
 
 
 async def validate_key(key: str, *, base_url: str | None = None, timeout: float = 15.0) -> KeyCheck:
-    """DART 를 한 번 불러 키가 되는지 본다. 결과 문장에는 키가 들어가지 않는다."""
+    """DART 를 한 번 불러 키가 되는지 본다. 결과 문장에는 키가 들어가지 않는다.
+
+    Args:
+        key: 검사할 인증키.
+        base_url: DART API 주소를 바꿀 때(테스트용). 없으면 설정 기본값.
+        timeout: 요청 제한 시간(초).
+
+    Returns:
+        검증 결과. 네트워크·DART 오류도 예외 대신 결과로 돌려준다.
+    """
     from fin_checkup.config import Settings
     from fin_checkup.dart.client import DartClient, DartError, RateLimitExceeded
     from fin_checkup.dart.retry import RetryPolicy
@@ -164,7 +204,14 @@ async def validate_key(key: str, *, base_url: str | None = None, timeout: float 
 
 
 def user_config_dir(env: dict[str, str] | None = None) -> Path:
-    """사용자 설정 폴더. `FIN_CHECKUP_CONFIG_DIR` > Windows `%APPDATA%\\fin-checkup` > `$XDG_CONFIG_HOME|~/.config/fin-checkup`."""
+    """사용자 설정 폴더. `FIN_CHECKUP_CONFIG_DIR` > Windows `%APPDATA%\\fin-checkup` > `$XDG_CONFIG_HOME|~/.config/fin-checkup`.
+
+    Args:
+        env: 볼 환경변수. 없으면 `os.environ`.
+
+    Returns:
+        사용자 설정 폴더 경로.
+    """
     env = dict(os.environ if env is None else env)
     explicit = env.get("FIN_CHECKUP_CONFIG_DIR")
     if explicit:
@@ -176,22 +223,42 @@ def user_config_dir(env: dict[str, str] | None = None) -> Path:
 
 
 def user_env_file(env: dict[str, str] | None = None) -> Path:
+    """사용자 설정 파일(`<설정 폴더>/.env`) 경로.
+
+    Args:
+        env: 볼 환경변수. 없으면 `os.environ`.
+
+    Returns:
+        사용자 설정 파일 경로.
+    """
     return user_config_dir(env) / ".env"
 
 
 def env_files() -> tuple[Path, ...]:
-    """`Settings` 가 읽는 파일 — 뒤에 있는 것이 이긴다(작업 폴더 `.env` 가 사용자 설정을 덮는다)."""
+    """`Settings` 가 읽는 파일 — 뒤에 있는 것이 이긴다(작업 폴더 `.env` 가 사용자 설정을 덮는다).
+
+    Returns:
+        (사용자 설정 파일, 작업 폴더 `.env`).
+    """
     return (user_env_file(), Path(".env"))
 
 
 def default_env_target() -> Path:
-    """키를 쓸 파일. 작업 폴더에 `.env` 가 있으면 그것(먼저 읽히므로), 없으면 사용자 설정 파일."""
+    """키를 쓸 파일. 작업 폴더에 `.env` 가 있으면 그것(먼저 읽히므로), 없으면 사용자 설정 파일.
+
+    Returns:
+        키를 쓸 파일 경로.
+    """
     local = Path.cwd() / ".env"
     return local if local.is_file() else user_env_file()
 
 
 def key_source() -> str | None:
-    """DART 키가 어디서 오는지 — '환경변수 DART_API_KEY' 또는 파일 경로. 값은 돌려주지 않는다."""
+    """DART 키가 어디서 오는지 — '환경변수 DART_API_KEY' 또는 파일 경로. 값은 돌려주지 않는다.
+
+    Returns:
+        키의 출처 설명. 어디에도 없으면 None.
+    """
     from dotenv import dotenv_values
 
     if os.environ.get("DART_API_KEY", "").strip():
@@ -203,6 +270,17 @@ def key_source() -> str | None:
 
 
 def format_env_value(value: str) -> str:
+    """`.env` 에 쓸 값으로 바꾼다. 필요하면 큰따옴표로 감싸고 이스케이프한다.
+
+    Args:
+        value: 쓸 값.
+
+    Returns:
+        `.env` 의 `KEY=` 뒤에 쓸 문자열.
+
+    Raises:
+        ValueError: 값에 줄바꿈·NUL 이 들어 있을 때.
+    """
     if any(ch in value for ch in "\r\n\0"):
         raise ValueError("설정 값에 줄바꿈을 넣을 수 없습니다")
     if _BARE_VALUE.fullmatch(value):
@@ -215,6 +293,16 @@ def update_env_file(path: Path, updates: dict[str, str]) -> Path:
     """`KEY=value` 줄을 바꾸거나 덧붙인다. 다른 줄은 글자 그대로, 같은 키가 또 나오면 지운다. 권한 600.
 
     같은 폴더의 임시 파일에 다 쓴 뒤 `os.replace` 로 바꾼다 — 쓰다가 죽어도 반쯤 쓴 `.env` 가 남지 않는다.
+
+    Args:
+        path: 쓸 `.env` 파일. 심볼릭 링크면 가리키는 파일을 쓴다.
+        updates: 바꾸거나 덧붙일 키 → 값.
+
+    Returns:
+        실제로 쓴 파일 경로.
+
+    Raises:
+        ValueError: 값에 줄바꿈·NUL 이 들어 있을 때.
     """
     rendered = {k: format_env_value(v) for k, v in updates.items()}
     path = Path(path)
@@ -258,10 +346,17 @@ def update_env_file(path: Path, updates: dict[str, str]) -> Path:
 
 
 class ClipboardUnavailable(RuntimeError):
+    """클립보드를 읽을 도구가 없거나 모두 실패했다."""
+
     pass
 
 
 def _clipboard_commands() -> list[list[str]]:
+    """이 운영체제에서 클립보드를 읽을 명령 후보.
+
+    Returns:
+        앞에서부터 시도할 명령 목록.
+    """
     if sys.platform == "darwin":
         return [["pbpaste"]]
     if os.name == "nt":
@@ -275,7 +370,14 @@ def _clipboard_commands() -> list[list[str]]:
 
 
 def read_clipboard() -> str:
-    """클립보드 글자. 내용은 로그에 남기지 않는다."""
+    """클립보드 글자. 내용은 로그에 남기지 않는다.
+
+    Returns:
+        클립보드 내용.
+
+    Raises:
+        ClipboardUnavailable: 클립보드를 읽을 도구가 없거나 모두 실패했을 때.
+    """
     for cmd in _clipboard_commands():
         if shutil.which(cmd[0]) is None:
             continue
@@ -295,6 +397,15 @@ def read_clipboard() -> str:
 
 @dataclass(frozen=True)
 class SiteCheck:
+    """공개 사이트 점검 결과.
+
+    Attributes:
+        reachable: build.json 을 받았는지.
+        detail: 실패 이유. 성공하면 빈 문자열.
+        fiscal_year: 사이트의 사업연도.
+        built_on: 사이트 빌드 날짜.
+    """
+
     reachable: bool
     detail: str
     fiscal_year: int | None = None
@@ -302,7 +413,15 @@ class SiteCheck:
 
 
 def check_site(base_url: str = SITE_URL, timeout: float = 10.0) -> SiteCheck:
-    """공개 사이트(MCP 기본 출처)의 build.json 을 한 번 받아 본다."""
+    """공개 사이트(MCP 기본 출처)의 build.json 을 한 번 받아 본다.
+
+    Args:
+        base_url: 사이트 주소.
+        timeout: 요청 제한 시간(초).
+
+    Returns:
+        점검 결과. 어떤 오류든 예외 대신 '연결 안 됨' 결과로 돌려준다.
+    """
     url = (base_url if base_url.endswith("/") else base_url + "/") + "build.json"
     try:
         resp = httpx.get(url, timeout=timeout, follow_redirects=True)
@@ -319,15 +438,29 @@ def check_site(base_url: str = SITE_URL, timeout: float = 10.0) -> SiteCheck:
 
 
 def uv_path() -> str | None:
+    """PATH 에서 uv 실행 파일을 찾는다.
+
+    Returns:
+        uv 경로. 없으면 None.
+    """
     return shutil.which("uv")
 
 
 def python_ok() -> bool:
+    """지금 Python 이 3.11 이상인지.
+
+    Returns:
+        3.11 이상이면 True.
+    """
     return sys.version_info >= (3, 11)
 
 
 def texts() -> Iterator[str]:
-    """사용자에게 보이는 고정 문장 — 금지 표현 검사용."""
+    """사용자에게 보이는 고정 문장 — 금지 표현 검사용.
+
+    Returns:
+        키 받는 법·주의사항·안내·상태 문장을 차례로 내는 이터레이터.
+    """
     yield from KEY_STEPS
     yield from KEY_SAFETY
     yield NO_KEY_NEEDED
@@ -338,11 +471,17 @@ def texts() -> Iterator[str]:
 
 
 def _say(*lines: str) -> None:
+    """사용자에게 한 줄씩 출력한다.
+
+    Args:
+        *lines: 출력할 줄들.
+    """
     for line in lines:
         print(line)
 
 
 def _print_key_steps() -> None:
+    """인증키 받는 법과 다룰 때의 주의사항을 출력한다."""
     _say("", "OpenDART 인증키 받기 (무료, 개인은 신청 즉시 발급):")
     for i, step in enumerate(KEY_STEPS, 1):
         _say(f"  {i}. {step}")
@@ -352,6 +491,7 @@ def _print_key_steps() -> None:
 
 
 def _print_how_to_enter() -> None:
+    """키를 본인이 직접 넣는 명령을 출력한다."""
     _say(
         "",
         "키를 넣는 법 — 키가 대화 기록·명령 기록에 남지 않게, 본인이 직접 실행합니다:",
@@ -365,6 +505,7 @@ def _print_how_to_enter() -> None:
 
 
 def _print_environment() -> None:
+    """Python 버전과 uv 설치 여부를 출력한다."""
     v = sys.version_info
     _say(
         f"  Python   {v.major}.{v.minor}.{v.micro} — "
@@ -382,6 +523,11 @@ def _print_environment() -> None:
 
 
 def _print_site(site: SiteCheck) -> None:
+    """공개 사이트 점검 결과를 출력한다.
+
+    Args:
+        site: 점검 결과.
+    """
     if site.reachable:
         extra = ", ".join(
             x
@@ -399,7 +545,20 @@ def _print_site(site: SiteCheck) -> None:
 
 
 async def save_key(key: str, target: Path, *, sec_user_agent: str = "", verify: bool = True) -> int:
-    """키를 검증하고 쓸 만하면 저장한다. 0 = 저장, 1 = 저장 안 함."""
+    """키를 검증하고 쓸 만하면 저장한다. 0 = 저장, 1 = 저장 안 함.
+
+    Args:
+        key: 저장할 인증키.
+        target: 쓸 `.env` 파일.
+        sec_user_agent: 함께 저장할 SEC User-Agent. 비우면 쓰지 않는다.
+        verify: False 면 DART 검증을 건너뛴다.
+
+    Returns:
+        종료 코드. 0 = 저장, 1 = 저장 안 함.
+
+    Raises:
+        ValueError: SEC User-Agent 에 줄바꿈이 들어 있을 때.
+    """
     key = (key or "").strip()
     if not looks_like_key(key):
         _say(f"키 확인: {STATUS_TEXT[KeyStatus.MALFORMED]}", "저장하지 않았습니다.")
@@ -430,6 +589,11 @@ async def save_key(key: str, target: Path, *, sec_user_agent: str = "", verify: 
 
 
 async def run_check() -> int:
+    """설치·키·사이트·캐시 상태를 점검해 출력한다. 비밀 값은 보여 주지 않는다.
+
+    Returns:
+        종료 코드. 키가 무효·모양 틀림·IP 차단이면 1, 아니면 0.
+    """
     from fin_checkup.config import Settings
 
     settings = Settings()
@@ -468,6 +632,22 @@ async def run_setup(
     sec_user_agent: str = "",
     verify: bool = True,
 ) -> int:
+    """`cli setup` 의 본체 — 점검하거나, 인증키를 받아 검증하고 저장한다.
+
+    Args:
+        check: True 면 점검만 한다.
+        key_stdin: True 면 표준입력 첫 줄을 키로 받는다.
+        from_clipboard: True 면 클립보드에서 키를 받는다.
+        env_file: 키를 쓸 파일. 없으면 `default_env_target()`.
+        sec_user_agent: 함께 저장할 SEC User-Agent.
+        verify: False 면 DART 검증을 건너뛴다.
+
+    Returns:
+        종료 코드. 0 = 저장했거나 키 없이 마침, 1 = 저장 안 함·점검 실패, 2 = 터미널이 아니라 키를 묻지 않음.
+
+    Raises:
+        ValueError: SEC User-Agent 에 줄바꿈이 들어 있을 때.
+    """
     if check:
         return await run_check()
     target = Path(env_file).expanduser() if env_file else default_env_target()

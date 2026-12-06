@@ -24,6 +24,15 @@ MAX_COMPANIES = 4
 
 @dataclass(frozen=True)
 class CompareRow:
+    """비교 표의 지표 한 줄 뼈대.
+
+    Attributes:
+        key: 지표 키.
+        label: 지표 이름.
+        formula: 계산식.
+        path: 지표 해설 페이지 경로 (`m/<key>/`).
+    """
+
     key: str
     label: str
     formula: str
@@ -32,12 +41,18 @@ class CompareRow:
 
 @dataclass(frozen=True)
 class CompareGroup:
+    """비교 표의 묶음 하나(수익성·안정성…)와 그 줄들."""
+
     category: str
     rows: tuple[CompareRow, ...]
 
 
 def compare_groups() -> tuple[CompareGroup, ...]:
-    """묶음(수익성·안정성…)마다 엔진 정의 순서 그대로 — 회사 페이지처럼 위험한 것부터 올리지 않는다."""
+    """묶음(수익성·안정성…)마다 엔진 정의 순서 그대로 — 회사 페이지처럼 위험한 것부터 올리지 않는다.
+
+    Returns:
+        지표가 하나라도 있는 묶음만, `engine.Category` 순서.
+    """
     groups: list[CompareGroup] = []
     for cat in engine.Category:
         rows = tuple(
@@ -52,4 +67,12 @@ def compare_groups() -> tuple[CompareGroup, ...]:
 
 @page("compare")
 def compare_page(site: Site) -> Iterator[Output]:
+    """비교 페이지 뼈대를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `compare/index.html` 하나.
+    """
     yield site.render("compare/index.html", PATH, groups=compare_groups(), max_companies=MAX_COMPANIES)

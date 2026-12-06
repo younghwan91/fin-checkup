@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from multiprocessing import get_context
 from pathlib import Path
+from typing import Any
 
 from fin_checkup.clock import kst_now, kst_today
 from fin_checkup.config import Settings
@@ -58,6 +59,8 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class BuildReport:
+    """빌드 한 번의 결과 — 회사·파일 수, 걸린 시간, 경고."""
+
     companies: int
     #: 상장사·재무가 있는데 건강검진을 못 만든 회사 (종목코드 형식 이상 포함).
     skipped: int
@@ -75,22 +78,52 @@ class BuildReport:
 
     @property
     def per_company_ms(self) -> float:
+        """회사 하나에 든 평균 시간 (불러오기 + 렌더).
+
+        Returns:
+            밀리초. 회사가 없으면 0.0.
+        """
         if not self.companies:
             return 0.0
         return (self.load_seconds + self.render_seconds) / self.companies * 1000
 
 
 def _offline_service(cache: Cache) -> CheckupService:
-    """인증키 없는 서비스. 캐시 미스가 DART 호출로 번질 길을 아예 없앤다."""
+    """인증키 없는 서비스. 캐시 미스가 DART 호출로 번질 길을 아예 없앤다.
+
+    Args:
+        cache: 읽을 캐시.
+
+    Returns:
+        인증키를 비운 설정의 건강검진 서비스.
+    """
     return CheckupService(cache, settings=Settings(_env_file=None, dart_api_key=""))
 
 
 def _valid_stock_code(code: str) -> bool:
+    """출력 경로에 넣어도 되는 종목코드인가 (6자리 대문자 영숫자).
+
+    Args:
+        code: 종목코드.
+
+    Returns:
+        형식에 맞으면 True.
+    """
     # KRX 단축코드는 6자리 영숫자(신형은 영문 포함). 경로에 들어가므로 엄격히 본다.
     return len(code) == 6 and code.isascii() and code.isalnum() and code.upper() == code
 
 
 def _checkup_key(fingerprint: str, year: int, corp: CorpCode) -> str:
+    """회사 건강검진의 증분 캐시 열쇠 — 코드 판·데이터 지문·연도·회사.
+
+    Args:
+        fingerprint: 데이터 지문 (`incremental.data_fingerprint`).
+        year: 기준 사업연도.
+        corp: 회사.
+
+    Returns:
+        열쇠 (SHA-256 16진수).
+    """
     return incremental.key(
         "checkup", incremental.code_version(), fingerprint, year, HISTORY_YEARS,
         corp.corp_code, corp.stock_code, corp.corp_name,
@@ -98,6 +131,16 @@ def _checkup_key(fingerprint: str, year: int, corp: CorpCode) -> str:
 
 
 async def _run_corps(service: CheckupService, corps: list[CorpCode], year: int) -> list[Checkup | None]:
+    """회사들의 건강검진을 캐시만으로 차례로 만든다. 종목코드 형식이 이상하면 None.
+
+    Args:
+        service: 인증키 없는 건강검진 서비스.
+        corps: 회사들.
+        year: 기준 사업연도.
+
+    Returns:
+        회사 순서대로 건강검진 결과 (못 만들면 None).
+    """
     results: list[Checkup | None] = []
     for corp in corps:
         data = None
@@ -108,7 +151,16 @@ async def _run_corps(service: CheckupService, corps: list[CorpCode], year: int) 
 
 
 def _run_chunk(db_path: str, corps: list[CorpCode], year: int) -> list[Checkup | None]:
-    """`--jobs` 일꾼 프로세스. 같은 DB 를 읽기 전용으로 따로 연다 (읽기 전용이면 여럿이 함께 열 수 있다)."""
+    """`--jobs` 일꾼 프로세스. 같은 DB 를 읽기 전용으로 따로 연다 (읽기 전용이면 여럿이 함께 열 수 있다).
+
+    Args:
+        db_path: 캐시 DB 경로.
+        corps: 이 일꾼이 맡은 회사들.
+        year: 기준 사업연도.
+
+    Returns:
+        회사 순서대로 건강검진 결과 (못 만들면 None).
+    """
     with Cache(db_path, read_only=True) as cache:
         return asyncio.run(_run_corps(_offline_service(cache), corps, year))
 
@@ -116,6 +168,21 @@ def _run_chunk(db_path: str, corps: list[CorpCode], year: int) -> list[Checkup |
 def _run_parallel(
     cache: Cache, corps: list[CorpCode], year: int, jobs: int, done: Callable[[int], None]
 ) -> list[Checkup | None]:
+    """회사들을 덩어리로 나눠 일꾼 프로세스 여러 개로 계산한다.
+
+    Args:
+        cache: 읽기 전용으로 연 캐시 (일꾼이 같은 DB 경로를 따로 연다).
+        corps: 계산할 회사들.
+        year: 기준 사업연도.
+        jobs: 일꾼 수.
+        done: 덩어리가 끝날 때마다 끝난 회사 수로 부르는 함수.
+
+    Returns:
+        `corps` 순서대로 건강검진 결과 (못 만들면 None).
+
+    Raises:
+        Exception: 일꾼 프로세스에서 난 예외를 그대로 (`future.result()`).
+    """
     # 덩어리를 일꾼 수보다 잘게 — 늦게 끝나는 덩어리 하나가 전체를 붙잡지 않게.
     size = max(1, len(corps) // (jobs * 4))
     chunks = [corps[i : i + size] for i in range(0, len(corps), size)]
@@ -143,6 +210,17 @@ async def collect_companies(
 
     `build_cache` 가 있으면 열쇠(코드 판·데이터 지문·회사)가 같은 건강검진은 다시 계산하지 않는다.
     `jobs` > 1 이고 DB 를 읽기 전용으로 열었으면 남은 회사를 프로세스 여러 개로 나눠 계산한다.
+
+    Args:
+        cache: 읽을 캐시.
+        year: 기준 사업연도.
+        limit: 앞에서부터 이만큼만 (None 이면 전부).
+        progress: (끝난 수, 전체 수) 로 부르는 진행 알림.
+        jobs: 일꾼 프로세스 수.
+        build_cache: 증분 빌드 캐시. None 이면 쓰지 않는다.
+
+    Returns:
+        (페이지를 만들 회사, 건너뛴 수). 기준 사업연도 재무가 없는 회사는 건너뛴다.
     """
     corps = cache.list_listed_with_statements(year)
     if limit is not None:
@@ -151,6 +229,11 @@ async def collect_companies(
     finished = 0
 
     def done(n: int) -> None:
+        """끝난 회사 수를 늘리고 진행 알림을 부른다.
+
+        Args:
+            n: 이번에 끝난 회사 수.
+        """
         nonlocal finished
         for _ in range(n):
             finished += 1
@@ -196,6 +279,14 @@ async def collect_companies(
 
 
 def _prepare_out(out: Path) -> None:
+    """출력 폴더를 비우고 표식을 남긴다. 표식 없는 폴더는 지우지 않는다.
+
+    Args:
+        out: 출력 폴더.
+
+    Raises:
+        FileExistsError: 폴더가 비어 있지 않은데 `MARKER` 가 없을 때.
+    """
     if out.exists() and any(out.iterdir()):
         if not (out / MARKER).exists():
             raise FileExistsError(
@@ -208,6 +299,15 @@ def _prepare_out(out: Path) -> None:
 
 
 def _write(out: Path, output: Output) -> None:
+    """출력 파일 하나를 쓴다 (문자열은 UTF-8).
+
+    Args:
+        out: 출력 폴더.
+        output: 쓸 파일.
+
+    Raises:
+        ValueError: 경로가 출력 폴더 밖으로 나갈 때 (`safe_output_path`).
+    """
     target = out / safe_output_path(output.path)
     target.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(output.content, bytes):
@@ -217,7 +317,15 @@ def _write(out: Path, output: Output) -> None:
 
 
 def _image_fonts(images: bool, fonts: FontSet | None) -> tuple[FontSet | None, str]:
-    """(PNG 에 쓸 글꼴, 못 만드는 이유). --no-images 면 이유 없이 None."""
+    """(PNG 에 쓸 글꼴, 못 만드는 이유). --no-images 면 이유 없이 None.
+
+    Args:
+        images: PNG 를 만들지 (`--no-images` 면 False).
+        fonts: 넘겨받은 글꼴. None 이면 시스템에서 찾는다.
+
+    Returns:
+        (글꼴 또는 None, 못 만드는 이유 또는 빈 문자열).
+    """
     if not images:
         return None, ""
     fonts = fonts or resolve_fonts()
@@ -237,14 +345,40 @@ async def build_site(
     images: bool = True,
     image_workers: int = 1,
     fonts: FontSet | None = None,
-    disclosures: DisclosureFeed | dict | None = None,
+    disclosures: DisclosureFeed | dict[str, Any] | None = None,
     built_at: datetime | None = None,
     snapshot: SnapshotInfo | None = None,
     jobs: int = 1,
     incremental_dir: Path | None = None,
 ) -> BuildReport:
     """images=False 거나 한국어 글꼴이 없으면 PNG 페이지(`OG_IMAGE_PAGE`)를 이번 빌드에서 뺀다 — 두부(□)
-    그림을 내느니 없는 편이 낫고, 그림이 없으면 og:image 도 내지 않는다."""
+    그림을 내느니 없는 편이 낫고, 그림이 없으면 og:image 도 내지 않는다.
+
+    Args:
+        cache: 읽을 캐시 (DART 는 부르지 않는다).
+        out: 출력 폴더. 매번 비우고 다시 쓴다.
+        year: 기준 사업연도.
+        limit: 회사를 앞에서부터 이만큼만 (None 이면 전부).
+        base_url: 사이트 주소 (`--base-url`). 절대주소일 때만 canonical·sitemap 주소를 낸다.
+        built_on: 빌드 날짜. None 이면 `kst_today()`.
+        progress: (끝난 수, 전체 수) 로 부르는 진행 알림.
+        images: 공유 카드 PNG 를 만들지.
+        image_workers: PNG 를 나눠 그릴 프로세스 수.
+        fonts: PNG 에 쓸 글꼴. None 이면 시스템에서 찾는다.
+        disclosures: 최근 위험 공시 (읽은 피드, `read_json` 결과 dict, 또는 None).
+        built_at: 빌드 시각. None 이면 `kst_now()`.
+        snapshot: 스냅샷 manifest 정보.
+        jobs: 건강검진 일꾼 프로세스 수.
+        incremental_dir: 증분 빌드 캐시 폴더. None 이면 쓰지 않는다.
+
+    Returns:
+        빌드 결과 (회사·파일 수, 걸린 시간, 경고).
+
+    Raises:
+        FileExistsError: 출력 폴더가 비어 있지 않은데 빌드 표식이 없을 때.
+        DisclosureFormatError: 공시 dict 의 형식이 틀릴 때.
+        ValueError: 페이지 출력 경로가 출력 폴더 밖이거나 sitemap URL 이 상한을 넘을 때.
+    """
     started = time.perf_counter()
     built_at = built_at or kst_now()
     build_cache = BuildCache(incremental_dir) if incremental_dir is not None else None
@@ -312,4 +446,12 @@ async def build_site(
 
 
 def pages_written(out: Path) -> int:
+    """출력 폴더의 HTML 파일 수.
+
+    Args:
+        out: 출력 폴더.
+
+    Returns:
+        `*.html` 파일 수 (하위 폴더 포함).
+    """
     return sum(1 for _ in out.rglob("*.html"))

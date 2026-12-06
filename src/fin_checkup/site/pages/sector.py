@@ -42,6 +42,8 @@ from fin_checkup.site.view import SignalView
 
 @dataclass(frozen=True)
 class GroupLink:
+    """업종 묶음 페이지로 가는 링크 — 묶음 정보·경로·소속 회사 수."""
+
     info: PeerGroupInfo
     path: str
     count: int
@@ -59,6 +61,8 @@ class Caveat:
 
 @dataclass(frozen=True)
 class ThresholdLine:
+    """경계값 한 줄 — 어느 판정 기준의 경계값인지와 그 문장."""
+
     #: 묶음 안에 판정 기준이 둘 이상일 때만 붙는다 (지주회사가 섞인 64).
     sector_label: str
     text: str
@@ -66,6 +70,8 @@ class ThresholdLine:
 
 @dataclass(frozen=True)
 class MetricBlock:
+    """지표 하나의 분포 카드 — 분포·경계값 문장·차트."""
+
     dist: Distribution
     thresholds: tuple[ThresholdLine, ...]
     #: 지표 해설 페이지 경로 (`/m/<key>/`).
@@ -76,6 +82,14 @@ class MetricBlock:
 
 
 def caveats_for(sector: Sector) -> list[Caveat]:
+    """이 판정 기준에서 ⊘ 로 두는 지표와 대신 볼 것.
+
+    Args:
+        sector: 판정 기준(업종 구분).
+
+    Returns:
+        `NOT_APPLICABLE_BY_SECTOR` 순서, 해설 문장이 있는 지표만.
+    """
     out: list[Caveat] = []
     for key in NOT_APPLICABLE_BY_SECTOR.get(sector, {}):
         explainer = get_explainer(key)
@@ -86,7 +100,14 @@ def caveats_for(sector: Sector) -> list[Caveat]:
 
 
 def member_sectors(entries: list[CompanyEntry]) -> list[Sector]:
-    """회사들에 실제로 적용된 판정 기준, Sector 정의 순서. 묶음 하나에 둘이 섞일 수 있다(64992)."""
+    """회사들에 실제로 적용된 판정 기준, Sector 정의 순서. 묶음 하나에 둘이 섞일 수 있다(64992).
+
+    Args:
+        entries: 회사들.
+
+    Returns:
+        겹치지 않는 판정 기준들.
+    """
     used = {e.checkup.result.sector for e in entries}
     return [s for s in Sector if s in used]
 
@@ -95,6 +116,13 @@ def threshold_lines(key: str, sectors: list[Sector]) -> tuple[ThresholdLine, ...
     """기준마다 경계값 한 줄. 문장이 같은 기준은 한 줄로 합친다(라벨 "일반·부동산업").
 
     기준이 하나뿐이거나 모든 기준의 문장이 같으면 라벨 없이 한 줄.
+
+    Args:
+        key: 지표 키.
+        sectors: 묶음에 적용된 판정 기준들.
+
+    Returns:
+        경계값 줄들.
     """
     texts: dict[str, list[str]] = {}
     for sector in sectors:
@@ -105,7 +133,15 @@ def threshold_lines(key: str, sectors: list[Sector]) -> tuple[ThresholdLine, ...
 
 
 def metric_blocks(entries: list[CompanyEntry], sectors: list[Sector]) -> list[MetricBlock]:
-    """지표마다 분포 + 경계값 문장. 기준이 둘 이상이면 기준마다 (어느 쪽도 감추지 않는다)."""
+    """지표마다 분포 + 경계값 문장. 기준이 둘 이상이면 기준마다 (어느 쪽도 감추지 않는다).
+
+    Args:
+        entries: 분포를 낼 회사들.
+        sectors: 그 회사들에 적용된 판정 기준들 (`member_sectors`).
+
+    Returns:
+        지표마다 블록 하나. 차트의 경계값 띠는 기준이 하나이고 그 지표가 ⊘ 가 아닐 때만 그린다.
+    """
     out: list[MetricBlock] = []
     single_sector = sectors[0] if len(sectors) == 1 else None
     for d in distributions(entries):
@@ -144,6 +180,15 @@ def metric_blocks(entries: list[CompanyEntry], sectors: list[Sector]) -> list[Me
 
 @company_context("peer_group")
 def company_peer_group(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """회사 페이지가 링크할 자기 업종 묶음.
+
+    Args:
+        entry: 페이지를 만들 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        `peer_group` 키 하나 — 업종 묶음이 없으면 값이 None.
+    """
     code = peer_group_of(entry)
     if not code:
         return {"peer_group": None}
@@ -152,6 +197,15 @@ def company_peer_group(entry: CompanyEntry, site: Site) -> dict[str, Any]:
 
 
 def _overview(blocks: list[MetricBlock], chart_id: str) -> Markup:
+    """지표마다 신호 비율을 한 그림으로.
+
+    Args:
+        blocks: 지표 블록들.
+        chart_id: 차트 id (페이지 안에서 겹치지 않게).
+
+    Returns:
+        인라인 SVG.
+    """
     return signal_overview_svg(
         [
             (
@@ -167,6 +221,14 @@ def _overview(blocks: list[MetricBlock], chart_id: str) -> Markup:
 
 @page("sector")
 def sector_pages(site: Site) -> Iterator[Output]:
+    """업종 목록 `/s/` 와 묶음마다 업종 페이지를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `s/index.html` 과 `s/<묶음코드>/index.html` 들.
+    """
     groups = peer_groups(site)
     links = [GroupLink(peer_group_info(code), sector_path(code), len(m)) for code, m in groups.items()]
     hm_rows = []

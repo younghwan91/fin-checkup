@@ -50,6 +50,8 @@ INSTALL_HINT = (
 
 @dataclass(frozen=True)
 class FontFace:
+    """글꼴 파일 하나와 그 안의 면 번호 (.ttc 면 0 이 아닐 수 있다)."""
+
     path: str
     index: int = 0
 
@@ -62,17 +64,49 @@ class FontSet:
     bold: FontFace
 
     def font(self, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+        """그 크기의 글꼴 (캐시된다).
+
+        Args:
+            size: 글자 크기.
+            bold: 굵게.
+
+        Returns:
+            Pillow 글꼴.
+
+        Raises:
+            OSError: 글꼴 파일을 열지 못할 때.
+        """
         face = self.bold if bold else self.regular
         return _load(face.path, face.index, size)
 
 
 @lru_cache(maxsize=256)
 def _load(path: str, index: int, size: int) -> ImageFont.FreeTypeFont:
+    """글꼴을 연다 (경로·면·크기별로 캐시).
+
+    Args:
+        path: 글꼴 파일 경로.
+        index: .ttc 안의 면 번호.
+        size: 글자 크기.
+
+    Returns:
+        Pillow 글꼴.
+
+    Raises:
+        OSError: 글꼴 파일을 열지 못할 때.
+    """
     return ImageFont.truetype(path, size, index=index)
 
 
 def has_hangul(face: FontFace) -> bool:
-    """이 글꼴이 한글을 그리는가. 없는 글자는 전부 같은 .notdef 모양이라 '가'와 '힣'이 똑같이 찍힌다."""
+    """이 글꼴이 한글을 그리는가. 없는 글자는 전부 같은 .notdef 모양이라 '가'와 '힣'이 똑같이 찍힌다.
+
+    Args:
+        face: 볼 글꼴.
+
+    Returns:
+        한글을 그리면 True. 열지 못해도 False.
+    """
     try:
         font = _load(face.path, face.index, 40)
     except OSError:
@@ -84,7 +118,14 @@ def has_hangul(face: FontFace) -> bool:
 
 
 def _korean_index(path: str) -> int:
-    """.ttc 안에서 한국어 면. 이름에 KR·Korean 이 든 면이 없으면 0."""
+    """.ttc 안에서 한국어 면. 이름에 KR·Korean 이 든 면이 없으면 0.
+
+    Args:
+        path: 글꼴 파일 경로.
+
+    Returns:
+        면 번호 (.ttc 가 아니면 0).
+    """
     if not path.lower().endswith(".ttc"):
         return 0
     for index in range(32):
@@ -98,6 +139,15 @@ def _korean_index(path: str) -> int:
 
 
 def _face(path: str, index: int | None = None) -> FontFace | None:
+    """경로를 한글을 그리는 글꼴 면으로.
+
+    Args:
+        path: 글꼴 파일 경로 (`~` 가능).
+        index: .ttc 면 번호. None 이면 한국어 면을 찾는다.
+
+    Returns:
+        파일이 있고 한글을 그리면 그 면, 아니면 None.
+    """
     expanded = str(Path(path).expanduser())
     if not Path(expanded).is_file():
         return None
@@ -106,6 +156,15 @@ def _face(path: str, index: int | None = None) -> FontFace | None:
 
 
 def _pair(regular: str, bold: str) -> FontSet | None:
+    """보통·굵게 경로로 한 벌을 만든다. 굵게가 안 되면 보통으로 대신한다.
+
+    Args:
+        regular: 보통 글꼴 경로.
+        bold: 굵은 글꼴 경로.
+
+    Returns:
+        한 벌, 보통이 안 되면 None.
+    """
     reg = _face(regular)
     if reg is None:
         return None
@@ -113,7 +172,11 @@ def _pair(regular: str, bold: str) -> FontSet | None:
 
 
 def _from_fc_list() -> FontSet | None:
-    """fontconfig 가 아는 한국어 산세리프. 명조·세리프는 고르지 않는다(작은 글씨가 흐려진다)."""
+    """fontconfig 가 아는 한국어 산세리프. 명조·세리프는 고르지 않는다(작은 글씨가 흐려진다).
+
+    Returns:
+        찾은 한 벌, fc-list 가 없거나 못 찾으면 None.
+    """
     if shutil.which("fc-list") is None:
         return None
     try:
@@ -154,6 +217,13 @@ def find_fonts(regular: str = "", bold: str = "") -> FontSet | None:
     """설정 → 후보 경로 → fc-list.
 
     설정한 경로가 있는데 한글이 안 되면 다른 데서 찾지 않는다 — 설정이 틀린 걸 감추지 않게.
+
+    Args:
+        regular: 설정한 보통 글꼴 경로. 비면 후보·fc-list 로 찾는다.
+        bold: 설정한 굵은 글꼴 경로. 비면 regular 를 쓴다.
+
+    Returns:
+        찾은 한 벌, 못 찾으면 None.
     """
     if regular:
         return _pair(regular, bold or regular)
@@ -166,14 +236,26 @@ def find_fonts(regular: str = "", bold: str = "") -> FontSet | None:
 
 @lru_cache(maxsize=1)
 def resolve_fonts() -> FontSet | None:
-    """설정을 읽어 한 번만 찾는다."""
+    """설정을 읽어 한 번만 찾는다.
+
+    Returns:
+        찾은 한 벌, 못 찾으면 None.
+    """
     from fin_checkup.config import settings
 
     return find_fonts(settings.fin_checkup_font_regular, settings.fin_checkup_font_bold)
 
 
 def missing_glyphs(text: str, font: ImageFont.FreeTypeFont) -> set[str]:
-    """이 글꼴이 그리지 못하는 글자 — 두부(□)로 찍힐 것들. 컬러 이모지(🟢)가 대표적이다."""
+    """이 글꼴이 그리지 못하는 글자 — 두부(□)로 찍힐 것들. 컬러 이모지(🟢)가 대표적이다.
+
+    Args:
+        text: 볼 글.
+        font: 볼 글꼴.
+
+    Returns:
+        .notdef 와 같은 모양으로 찍히는 글자들 (공백 제외).
+    """
     notdef = font.getmask("\U000f0001")
     missing = set()
     for ch in set(text):

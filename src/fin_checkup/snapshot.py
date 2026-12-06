@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
@@ -69,22 +70,51 @@ class SnapshotError(RuntimeError):
 
 
 def _tables(conn: duckdb.DuckDBPyConnection) -> set[str]:
+    """연결된 DB 에 있는 테이블 이름을 모은다.
+
+    Args:
+        conn: 읽을 DuckDB 연결.
+
+    Returns:
+        테이블 이름 집합.
+    """
     rows = conn.execute("SELECT table_name FROM duckdb_tables()").fetchall()
     return {row[0] for row in rows}
 
 
 def _sql_path(path: Path) -> str:
-    """COPY ... TO 는 경로를 매개변수로 받지 않는다. 작은따옴표만 이스케이프한다."""
+    """COPY ... TO 는 경로를 매개변수로 받지 않는다. 작은따옴표만 이스케이프한다.
+
+    Args:
+        path: SQL 에 넣을 파일 경로.
+
+    Returns:
+        작은따옴표로 감싼 SQL 문자열 리터럴.
+    """
     return "'" + str(path).replace("'", "''") + "'"
 
 
 def _clear(created: list[Path]) -> None:
+    """지금까지 쓴 파일을 지운다.
+
+    Args:
+        created: 지울 파일 경로 목록. 없는 파일은 건너뛴다.
+    """
     for path in created:
         path.unlink(missing_ok=True)
 
 
 def _leaks(conn: duckdb.DuckDBPyConnection, path: Path, secrets: list[str]) -> bool:
-    """parquet 의 문자열 칸 어디에든 비밀값이 들어 있는가. 압축 때문에 바이트 검색만으론 못 믿는다."""
+    """parquet 의 문자열 칸 어디에든 비밀값이 들어 있는가. 압축 때문에 바이트 검색만으론 못 믿는다.
+
+    Args:
+        conn: parquet 을 읽을 DuckDB 연결.
+        path: 검사할 산출물 파일.
+        secrets: 찾을 비밀값 목록.
+
+    Returns:
+        파일 바이트나 parquet 문자열 칸에 비밀값이 하나라도 있으면 True.
+    """
     if any(secret.encode() in path.read_bytes() for secret in secrets):
         return True
     if path.suffix != ".parquet":
@@ -105,10 +135,22 @@ def _leaks(conn: duckdb.DuckDBPyConnection, path: Path, secrets: list[str]) -> b
     return False
 
 
-def export_snapshot(db_path: Path | str, out_dir: Path | str, secrets: Iterable[str] = ()) -> dict:
+def export_snapshot(db_path: Path | str, out_dir: Path | str, secrets: Iterable[str] = ()) -> dict[str, Any]:
     """허용목록 테이블을 `out_dir/<table>.parquet` 과 `manifest.json` 으로 쓴다.
 
     secrets(DART 인증키 등) 중 하나라도 산출물에 들어 있으면 쓴 파일을 지우고 멈춘다.
+
+    Args:
+        db_path: 읽을 캐시 DB 경로.
+        out_dir: 산출물을 쓸 빈 폴더.
+        secrets: 산출물에 들어가면 안 되는 값들. 빈 값은 무시한다.
+
+    Returns:
+        manifest.json 에 쓴 내용.
+
+    Raises:
+        SnapshotError: 캐시가 없거나, 출력 폴더가 비어 있지 않거나, 분류하지 않은 테이블이나
+            빠진 테이블이 있거나, 산출물에 비밀값이 들어 있을 때.
     """
     db_path, out_dir = Path(db_path), Path(out_dir)
     secrets = [s for s in (s.strip() for s in secrets) if s]
@@ -180,7 +222,18 @@ def export_snapshot(db_path: Path | str, out_dir: Path | str, secrets: Iterable[
     return manifest
 
 
-def read_manifest(src_dir: Path | str) -> dict:
+def read_manifest(src_dir: Path | str) -> dict[str, Any]:
+    """스냅샷 폴더의 manifest.json 을 읽는다.
+
+    Args:
+        src_dir: 스냅샷 폴더.
+
+    Returns:
+        manifest 내용.
+
+    Raises:
+        SnapshotError: manifest 가 없거나 JSON 으로 읽을 수 없을 때.
+    """
     path = Path(src_dir) / MANIFEST
     if not path.exists():
         raise SnapshotError(f"{MANIFEST} 가 없습니다: {src_dir}")
@@ -190,11 +243,22 @@ def read_manifest(src_dir: Path | str) -> dict:
         raise SnapshotError(f"{MANIFEST} 를 읽을 수 없습니다: {exc}") from exc
 
 
-def import_snapshot(src_dir: Path | str, db_path: Path | str) -> dict:
+def import_snapshot(src_dir: Path | str, db_path: Path | str) -> dict[str, Any]:
     """스냅샷 폴더로 새 캐시 DB 를 만든다. 이미 있는 파일은 덮어쓰지 않는다.
 
     허용목록 밖의 테이블이 manifest 에 있으면 들여오지 않고 멈춘다 — 릴리스 자산은
     누구나 다시 올릴 수 있는 파일이라 내용을 믿지 않는다.
+
+    Args:
+        src_dir: 스냅샷 폴더.
+        db_path: 새로 만들 캐시 DB 경로. 이미 있으면 안 된다.
+
+    Returns:
+        읽은 manifest 내용.
+
+    Raises:
+        SnapshotError: DB 파일이 이미 있거나, manifest 형식이 다르거나, 허용목록 밖·빠진 테이블이
+            있거나, parquet 파일이 없거나, 행 수가 manifest 와 다를 때.
     """
     src_dir, db_path = Path(src_dir), Path(db_path)
     if db_path.exists():

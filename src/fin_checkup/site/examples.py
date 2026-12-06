@@ -32,6 +32,8 @@ RULE_TEXT = (
 
 @dataclass(frozen=True)
 class Example:
+    """지표 하나의 예시 — 고른 회사와 그 회사 숫자로 계산해 본 과정."""
+
     entry: CompanyEntry
     worked: WorkedExample
     #: 기본 예시 회사인가 (아니면 화면에 "이 지표는 다른 회사로" 를 밝힌다).
@@ -39,6 +41,14 @@ class Example:
 
 
 def _revenue(entry: CompanyEntry) -> float | None:
+    """최근 사업연도 매출액.
+
+    Args:
+        entry: 회사.
+
+    Returns:
+        매출액. 없으면 None.
+    """
     return entry.checkup.history[-1].revenue
 
 
@@ -46,7 +56,14 @@ _MEMO: tuple[Site, list[CompanyEntry]] | None = None
 
 
 def by_revenue(site: Site) -> list[CompanyEntry]:
-    """원화 회사, 최근 사업연도 매출액 큰 순(같으면 종목코드순). 매출액이 없는 회사는 빠진다."""
+    """원화 회사, 최근 사업연도 매출액 큰 순(같으면 종목코드순). 매출액이 없는 회사는 빠진다.
+
+    Args:
+        site: 빌드 공유 상태. 같은 `Site` 면 앞서 정렬한 결과를 다시 쓴다.
+
+    Returns:
+        정렬한 회사 목록.
+    """
     global _MEMO
     if _MEMO is not None and _MEMO[0] is site:
         return _MEMO[1]
@@ -59,15 +76,40 @@ def by_revenue(site: Site) -> list[CompanyEntry]:
 
 
 def default_example(site: Site) -> CompanyEntry | None:
-    """기본 예시 회사 — 일반 업종 중 매출액 최대. 없으면 None."""
+    """기본 예시 회사 — 일반 업종 중 매출액 최대. 없으면 None.
+
+    Args:
+        site: 빌드 공유 상태.
+
+    Returns:
+        기본 예시 회사. 일반 업종 원화 회사가 없으면 None.
+    """
     return next((e for e in by_revenue(site) if e.checkup.result.sector is Sector.GENERAL), None)
 
 
 def _applies(entry: CompanyEntry, key: str) -> bool:
+    """이 회사의 업종에서 지표가 판정 대상인가 (⊘ 가 아닌가).
+
+    Args:
+        entry: 회사.
+        key: 지표 key.
+
+    Returns:
+        업종별 해당 없음 목록에 없으면 True.
+    """
     return key not in NOT_APPLICABLE_BY_SECTOR.get(entry.checkup.result.sector, {})
 
 
 def _worked(entry: CompanyEntry, key: str) -> WorkedExample | None:
+    """이 회사 숫자로 지표 계산 과정을 만든다.
+
+    Args:
+        entry: 회사.
+        key: 지표 key.
+
+    Returns:
+        계산 과정. 지표가 없거나 계산할 수 없으면 None.
+    """
     metric = entry.checkup.result.by_key(key)
     if metric is None:
         return None
@@ -75,7 +117,15 @@ def _worked(entry: CompanyEntry, key: str) -> WorkedExample | None:
 
 
 def example_for(site: Site, key: str) -> Example | None:
-    """지표 key 의 예시. 계산할 수 있는 회사가 하나도 없으면 None."""
+    """지표 key 의 예시. 계산할 수 있는 회사가 하나도 없으면 None.
+
+    Args:
+        site: 빌드 공유 상태.
+        key: 지표 key.
+
+    Returns:
+        기본 예시 회사를 먼저, 아니면 판정 업종 회사를 매출액 순으로 본 첫 예시. 없으면 None.
+    """
     default = default_example(site)
     # 기본 예시 회사는 일반 업종이라 17개 지표가 모두 판정 대상이다 — 늘 맨 앞.
     rest = [e for e in by_revenue(site) if e is not default and _applies(e, key)]

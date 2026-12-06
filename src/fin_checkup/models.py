@@ -15,6 +15,11 @@ class ReportCode(str, Enum):
 
     @property
     def label(self) -> str:
+        """보고서 이름(1분기보고서·반기보고서·3분기보고서·사업보고서).
+
+        Returns:
+            보고서의 한국어 이름.
+        """
         return {
             "11013": "1분기보고서",
             "11012": "반기보고서",
@@ -30,17 +35,9 @@ class FsDiv(str, Enum):
     OFS = "OFS"
 
 
-class SjDiv(str, Enum):
-    """재무제표 종류 (sj_div)."""
-
-    BS = "BS"  # 재무상태표
-    IS = "IS"  # 손익계산서
-    CIS = "CIS"  # 포괄손익계산서
-    CF = "CF"  # 현금흐름표
-    SCE = "SCE"  # 자본변동표
-
-
 class Market(str, Enum):
+    """상장 시장 — 유가증권(KOSPI)·코스닥·코넥스·그 밖(DART corp_cls 'E')."""
+
     KOSPI = "KOSPI"
     KOSDAQ = "KOSDAQ"
     KONEX = "KONEX"
@@ -69,6 +66,11 @@ class CorpCode(BaseModel):
 
     @property
     def is_listed(self) -> bool:
+        """종목코드가 있는가.
+
+        Returns:
+            stock_code 가 비어 있지 않으면 True.
+        """
         return bool(self.stock_code.strip())
 
 
@@ -112,11 +114,20 @@ class Disclosure(BaseModel):
 
     @property
     def url(self) -> str:
-        """DART 원문 링크. 알림에는 항상 원문을 같이 보낸다 — 판단은 사용자 몫이다."""
+        """DART 원문 링크. 알림에는 항상 원문을 같이 보낸다 — 판단은 사용자 몫이다.
+
+        Returns:
+            DART 공시 뷰어 URL.
+        """
         return f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={self.rcept_no}"
 
     @property
     def rcept_date_display(self) -> str:
+        """접수일을 "YYYY-MM-DD" 로(여덟 자리가 아니면 그대로).
+
+        Returns:
+            화면에 쓰는 접수일 문자열.
+        """
         d = self.rcept_dt
         return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 else d
 
@@ -164,6 +175,11 @@ class InterestSource(str, Enum):
 
     @property
     def label(self) -> str:
+        """이자비용 출처의 한국어 이름.
+
+        Returns:
+            출처 이름(대체값이면 그 표시 포함).
+        """
         return {
             "income_statement": "손익계산서 이자비용",
             "cash_flow": "현금흐름표 이자의 지급",
@@ -173,7 +189,11 @@ class InterestSource(str, Enum):
 
     @property
     def is_proxy(self) -> bool:
-        """이자비용 그 자체가 아니라 다른 것이 섞인 값인가 (값만 보여 주고 판정하지 않는다)."""
+        """이자비용 그 자체가 아니라 다른 것이 섞인 값인가 (값만 보여 주고 판정하지 않는다).
+
+        Returns:
+            금융원가·순이자비용이면 True.
+        """
         return self in (InterestSource.FINANCE_COSTS, InterestSource.NET_INTEREST)
 
 
@@ -192,6 +212,11 @@ class ReceivableSource(str, Enum):
 
     @property
     def label(self) -> str:
+        """매출채권 출처의 한국어 이름.
+
+        Returns:
+            출처 이름.
+        """
         return {"trade": "매출채권", "trade_and_other": "매출채권및기타채권 합계"}[self.value]
 
 
@@ -211,6 +236,11 @@ class CapexSource(str, Enum):
 
     @property
     def label(self) -> str:
+        """설비투자 출처의 한국어 이름.
+
+        Returns:
+            출처 이름.
+        """
         return {
             "ppe": "유형자산의 취득",
             "ppe_itemized": "유형자산 종류별 취득의 합",
@@ -275,13 +305,22 @@ class Financials(BaseModel):
 
     @property
     def free_cash_flow(self) -> float | None:
+        """잉여현금흐름 = 영업활동현금흐름 − 설비투자.
+
+        Returns:
+            잉여현금흐름, 둘 중 하나라도 없으면 None.
+        """
         if self.operating_cash_flow is None or self.capex is None:
             return None
         return self.operating_cash_flow - self.capex
 
     @property
     def impairment_equity(self) -> float | None:
-        """자본잠식 판정에 쓰는 자기자본 — 지배기업 소유주지분, 그 줄이 없으면 자본총계."""
+        """자본잠식 판정에 쓰는 자기자본 — 지배기업 소유주지분, 그 줄이 없으면 자본총계.
+
+        Returns:
+            자기자본 값, 둘 다 없으면 None.
+        """
         return self.owners_equity if self.owners_equity is not None else self.total_equity
 
     @property
@@ -289,6 +328,9 @@ class Financials(BaseModel):
         """자본잠식률(%) = (자본금 − 자기자본) ÷ 자본금 × 100. 자기자본은 `impairment_equity`.
 
         음수면 잠식이 아니다. 자본금을 못 찾으면 None — 추정하지 않는다.
+
+        Returns:
+            자본잠식률(%), 계산할 수 없으면 None.
         """
         equity = self.impairment_equity
         if self.capital_stock is None or self.capital_stock <= 0 or equity is None:

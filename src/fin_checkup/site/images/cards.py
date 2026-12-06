@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, get_explainer, why_color
@@ -37,6 +38,10 @@ from fin_checkup.site.images.fonts import FontSet
 from fin_checkup.site.images.layout import Box, Canvas, line_height, text_width, wrap_text
 from fin_checkup.site.view import CompanyView, company_view
 from fin_checkup.theme import BORDER, INK, INK_MUTED, SURFACE, SURFACE_SUNK
+
+if TYPE_CHECKING:
+    from fin_checkup.explain.metrics import SectorCaveat
+    from fin_checkup.site.images.market import MarketDeck
 
 WIDTH, HEIGHT = 1080, 1350
 MARGIN = 72
@@ -80,7 +85,14 @@ class BannedPhraseError(ValueError):
 
 
 def plain(text: str) -> str:
-    """신호 기호(🟢🟡🔴⚪⊘⚫)를 걷어낸다. 바로 뒤 글자(정상·주의 …)가 같은 뜻을 이미 말한다."""
+    """신호 기호(🟢🟡🔴⚪⊘⚫)를 걷어낸다. 바로 뒤 글자(정상·주의 …)가 같은 뜻을 이미 말한다.
+
+    Args:
+        text: 설명 문장.
+
+    Returns:
+        기호를 걷어내고 겹친 띄어쓰기를 하나로 줄인 문장.
+    """
     text = text.replace(f"{Signal.NOT_APPLICABLE.emoji}로", "‘해당 없음’으로")
     for symbol in _SIGNAL_SYMBOLS:
         text = text.replace(f"{symbol} ", "").replace(symbol, "")
@@ -92,6 +104,8 @@ def plain(text: str) -> str:
 
 @dataclass(frozen=True)
 class MetricBlock:
+    """지표 한 블록에 그릴 값 — 이름·값·신호·경계값·계산식과 길이별 설명."""
+
     label: str
     value_text: str
     signal: Signal
@@ -110,6 +124,8 @@ class MetricBlock:
 
 @dataclass(frozen=True)
 class Section:
+    """지표 묶음 한 장 — 제목·부제와 블록들."""
+
     title: str
     subtitle: str
     blocks: tuple[MetricBlock, ...]
@@ -117,6 +133,8 @@ class Section:
 
 @dataclass(frozen=True)
 class CardDeck:
+    """회사 한 곳의 카드뉴스에 그릴 값 전부."""
+
     name: str
     stock_code: str
     market: str
@@ -134,10 +152,24 @@ class CardDeck:
 
     @property
     def source_line(self) -> str:
+        """카드 바닥의 출처 한 줄.
+
+        Returns:
+            출처·사업연도·보고서·재무제표 구분.
+        """
         return f"출처: {SOURCE_NAME} · {self.year} {self.report_label} · {self.statement_label}"
 
 
-def _caveat(metric: Metric, sector: Sector):
+def _caveat(metric: Metric, sector: Sector) -> SectorCaveat | None:
+    """⊘ 지표의 업종 안내 (대신 볼 것).
+
+    Args:
+        metric: 지표 측정값.
+        sector: 회사에 적용된 판정 기준.
+
+    Returns:
+        ⊘ 이고 그 업종 안내가 있으면 그것, 아니면 None.
+    """
     if metric.signal is not Signal.NOT_APPLICABLE:
         return None
     return get_explainer(metric.key).caveat_for(sector)
@@ -147,7 +179,14 @@ _SENTENCE_END = re.compile(r"(?<=\.)\s+")
 
 
 def first_sentence(text: str) -> str:
-    """첫 문장. 숫자 속 마침표(0.73%)는 뒤에 띄어쓰기가 없어 끊지 않는다."""
+    """첫 문장. 숫자 속 마침표(0.73%)는 뒤에 띄어쓰기가 없어 끊지 않는다.
+
+    Args:
+        text: 설명 문단.
+
+    Returns:
+        첫 문장 (마침표 포함).
+    """
     return _SENTENCE_END.split(text, maxsplit=1)[0]
 
 
@@ -156,7 +195,16 @@ def _short_why(metric: Metric, sector: Sector, why: str) -> str:
 
     나머지는 긴 설명의 첫 문장이다 — 값·구간·신호·(작년 …) 이 다 들어 있고 덧붙인 근거 비고만 빠진다.
     ⚫ 는 '…계정을 찾지 못했어요.' 까지라 짧은 이유가 된다. 예전엔 작년 값 없이 다시 만들어서, 장 하나가
-    짧은 설명으로 내려가면 ROA·ROE 의 '(작년 …)' 까지 사라졌다 (2026-11-21 KB금융 수익성 장)."""
+    짧은 설명으로 내려가면 ROA·ROE 의 '(작년 …)' 까지 사라졌다 (2026-11-21 KB금융 수익성 장).
+
+    Args:
+        metric: 지표 측정값.
+        sector: 회사에 적용된 판정 기준.
+        why: 긴 설명 (`plain` 을 거친 것).
+
+    Returns:
+        짧은 설명.
+    """
     caveat = _caveat(metric, sector)
     if caveat is not None:
         return f"대신 볼 것: {caveat.instead}."
@@ -169,6 +217,18 @@ _MISSING_GROWTH_TINY = "작년 재무가 없거나 계산에 필요한 계정을
 
 
 def _tiny_why(metric: Metric, sector: Sector, short: str, delta: SelfDelta | None, currency: str) -> str:
+    """한 줄짜리 설명 — ⊘ 는 대신 볼 것, 작년 값이 있으면 '작년 …', 계정 못 찾은 ⚫ 는 그 이유.
+
+    Args:
+        metric: 지표 측정값.
+        sector: 회사에 적용된 판정 기준.
+        short: 짧은 설명 (`_short_why`).
+        delta: 작년 값과의 차이. 없으면 None.
+        currency: 금액 통화.
+
+    Returns:
+        한 줄 설명. 해당하는 게 없으면 빈 문자열.
+    """
     if _caveat(metric, sector) is not None:
         return short
     if delta is not None:
@@ -180,12 +240,31 @@ def _tiny_why(metric: Metric, sector: Sector, short: str, delta: SelfDelta | Non
 
 
 def _band(metric: Metric, sector: Sector) -> str:
+    """신호 이름과 경계값 한 줄.
+
+    Args:
+        metric: 지표 측정값.
+        sector: 회사에 적용된 판정 기준.
+
+    Returns:
+        '정상 — 기준: …' 꼴. ⊘ 면 판정 기준을 적용하지 않는다는 말.
+    """
     if _caveat(metric, sector) is not None:
         return f"{metric.signal.label} — {sector.label}에는 판정 기준을 적용하지 않음"
     return f"{metric.signal.label} — 기준: {band_text(metric)}"
 
 
 def _block(metric: Metric, view_value: str, data: Checkup) -> MetricBlock:
+    """지표 측정값을 블록에 그릴 값으로.
+
+    Args:
+        metric: 지표 측정값.
+        view_value: 화면에 쓰는 값 글자 (`site.view`).
+        data: 회사 진단 결과.
+
+    Returns:
+        블록에 그릴 값.
+    """
     sector, currency = data.result.sector, data.result.currency
     delta = data.deltas.get(metric.key)
     why = plain(why_color(metric, delta=delta, sector=sector, currency=currency))
@@ -205,7 +284,14 @@ def _block(metric: Metric, view_value: str, data: Checkup) -> MetricBlock:
 
 def card_sector_notice(sector: Sector) -> str:
     """요약 장의 업종 안내. 카드는 해요체 하나로 쓴다 — `presentation.sector_notice`(합니다체)를 그대로
-    옮기면 바로 아래 신호 뜻(…적어요)과 말투가 갈린다."""
+    옮기면 바로 아래 신호 뜻(…적어요)과 말투가 갈린다.
+
+    Args:
+        sector: 회사에 적용된 판정 기준.
+
+    Returns:
+        업종 안내 문장. 일반 기준이면 빈 문자열.
+    """
     if sector is Sector.GENERAL:
         return ""
     return (
@@ -215,6 +301,15 @@ def card_sector_notice(sector: Sector) -> str:
 
 
 def card_deck(data: Checkup, site_url: str = DEFAULT_SITE_URL) -> CardDeck:
+    """회사 진단 결과에서 카드뉴스에 그릴 값만 뽑는다. 지표가 없는 묶음의 장은 빠진다.
+
+    Args:
+        data: 회사 진단 결과.
+        site_url: 사이트 주소 (읽는 법 장의 회사 페이지 링크).
+
+    Returns:
+        그릴 값 전부.
+    """
     view: CompanyView = company_view(data)
     values = {row.key: row.value_text for group in view.groups for row in group.rows}
     by_category = dict(metrics_by_category(data.result))
@@ -249,14 +344,36 @@ FOOTER_SIZE = 22
 FOOTER_LEADING = 1.45
 
 
-def footer_height(canvas: Canvas, deck: CardDeck) -> int:
+def footer_height(canvas: Canvas, deck: CardDeck | MarketDeck) -> int:
+    """바닥글(출처·면책 전문)이 차지하는 높이.
+
+    Args:
+        canvas: 잴 때 쓰는 판 (글꼴).
+        deck: 회사 또는 시장 전체 카드뉴스 값 (`source_line` 을 쓴다).
+
+    Returns:
+        구분선 위 여백까지 더한 높이.
+    """
     font = canvas.font(FOOTER_SIZE)
     lines = len(wrap_text(deck.source_line, font, CONTENT)) + len(wrap_text(DISCLAIMER, font, CONTENT))
     return 28 + lines * line_height(FOOTER_SIZE, FOOTER_LEADING)
 
 
-def _frame(canvas: Canvas, deck: CardDeck, page: int, pages: int, cover: bool = False) -> tuple[float, float]:
-    """머리(도구 이름·쪽수·회사)와 바닥(출처·면책). 본문이 쓸 (위, 아래) y 를 돌려준다."""
+def _frame(
+    canvas: Canvas, deck: CardDeck | MarketDeck, page: int, pages: int, cover: bool = False
+) -> tuple[float, float]:
+    """머리(도구 이름·쪽수·회사)와 바닥(출처·면책). 본문이 쓸 (위, 아래) y 를 돌려준다.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 회사 또는 시장 전체 카드뉴스 값 (`name`·`year`·`source_line` 을 쓴다).
+        page: 이 장 번호.
+        pages: 전체 장 수.
+        cover: 표지면 회사 줄을 머리에 싣지 않는다.
+
+    Returns:
+        본문이 쓸 (위 y, 아래 y).
+    """
     logo = canvas.logo(MARGIN, 54, 38)
     brand = canvas.text(logo.x1 + 12, 60, "fin-checkup", 26, bold=True, fill=INK)
     canvas.text(brand.x1 + 12, 60, "재무제표 신호등", 26, fill=INK_MUTED)
@@ -278,6 +395,17 @@ def _frame(canvas: Canvas, deck: CardDeck, page: int, pages: int, cover: bool = 
 
 
 def _title(canvas: Canvas, y: float, title: str, subtitle: str) -> float:
+    """장 제목과 부제.
+
+    Args:
+        canvas: 그릴 판.
+        y: 제목 위 y.
+        title: 장 제목.
+        subtitle: 부제 한 줄.
+
+    Returns:
+        본문이 시작할 y.
+    """
     canvas.fit_text(MARGIN, y, title, (56, 50, 44), CONTENT, bold=True, fill=INK)
     canvas.fit_text(MARGIN, y + 80, subtitle, (30, 28, 26), CONTENT, fill=INK_MUTED)
     return y + 140
@@ -287,6 +415,14 @@ def _title(canvas: Canvas, y: float, title: str, subtitle: str) -> float:
 
 
 def draw_cover(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> None:
+    """표지 — 회사 이름·종목코드·사업연도와 차례.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 카드뉴스 값.
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages, cover=True)
     y = top + 120
     canvas.text(MARGIN, y, TAGLINE, 36, bold=True, fill=INK_MUTED)
@@ -316,6 +452,14 @@ def draw_cover(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> None:
 
 
 def draw_summary(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> None:
+    """신호등 요약 장 — 신호별 개수와 그 뜻, 업종 안내, 자리가 있으면 지표별 신호.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 카드뉴스 값.
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages)
     y = _title(canvas, top, "신호등 요약", f"지표 {deck.total}개를 신호별로 센 개수 — 점수가 아니에요")
     row_h = 104 if len(deck.chips) <= 4 else 94
@@ -376,11 +520,31 @@ _SMALL_LEADING = 1.4
 
 
 def _why_lines(canvas: Canvas, why: str, scale: Scale) -> int:
+    """설명이 차지할 줄 수.
+
+    Args:
+        canvas: 잴 때 쓰는 판 (글꼴).
+        why: 설명. 비어 있으면 0 줄.
+        scale: 크기 한 벌.
+
+    Returns:
+        줄 수.
+    """
     return len(wrap_text(why, canvas.font(scale.body), CONTENT - 40)) if why else 0
 
 
 def _block_height(canvas: Canvas, block: MetricBlock, why: str, scale: Scale) -> float:
-    """`_draw_block` 이 실제로 쓰는 높이와 똑같이 잰다 — 재는 식과 그리는 식이 어긋나면 넘치거나 남는다."""
+    """`_draw_block` 이 실제로 쓰는 높이와 똑같이 잰다 — 재는 식과 그리는 식이 어긋나면 넘치거나 남는다.
+
+    Args:
+        canvas: 잴 때 쓰는 판 (글꼴).
+        block: 그릴 블록.
+        why: 이 블록에 쓸 설명 (빈 문자열이면 설명 없음).
+        scale: 크기 한 벌.
+
+    Returns:
+        블록 높이.
+    """
     small_font = canvas.font(scale.small)
     lines = len(wrap_text(block.band, small_font, CONTENT - 40))
     lines += len(wrap_text(f"계산식: {block.formula}", small_font, CONTENT - 40))
@@ -393,6 +557,8 @@ def _block_height(canvas: Canvas, block: MetricBlock, why: str, scale: Scale) ->
 
 @dataclass(frozen=True)
 class BlockPlan:
+    """한 장의 블록 배치 — 쓸 크기, 블록마다 쓸 설명, 그릴 블록 수."""
+
     scale: Scale
     whys: list[str]
     #: 앞에서부터 그릴 블록 수. 다 못 그리면 나머지는 '사이트에서' 한 줄로 — 최소 크기에 설명까지 빼고도
@@ -414,10 +580,28 @@ def _plan_blocks(canvas: Canvas, blocks: tuple[MetricBlock, ...], room: float) -
 
     예전 2 는 줄 수를 잘라 끝에 '… 회사 페이지에서 계속' 을 붙였다 — 퍼 가는 그림에 '…않았을 수…' 같은
     끊긴 문장이 남았다 (2026-11-21 KB금융 수익성 장).
+
+    Args:
+        canvas: 잴 때 쓰는 판 (글꼴).
+        blocks: 이 장의 블록들.
+        room: 본문이 쓸 수 있는 높이.
+
+    Returns:
+        배치.
     """
     n = len(blocks)
 
-    def total(whys, scale: Scale, k: int = n) -> float:
+    def total(whys: list[str], scale: Scale, k: int = n) -> float:
+        """앞 k 블록을 그 설명으로 그렸을 때의 높이 (블록 사이 간격 포함).
+
+        Args:
+            whys: 블록마다 쓸 설명.
+            scale: 크기 한 벌.
+            k: 셀 블록 수.
+
+        Returns:
+            높이.
+        """
         heights = sum(_block_height(canvas, b, w, scale) for b, w in zip(blocks[:k], whys[:k], strict=True))
         return heights + scale.gap * 2 * max(0, k - 1)
 
@@ -455,6 +639,18 @@ def _plan_blocks(canvas: Canvas, blocks: tuple[MetricBlock, ...], room: float) -
 
 
 def _draw_block(canvas: Canvas, y: float, block: MetricBlock, why: str, scale: Scale) -> float:
+    """블록 하나 — 신호 기호·이름·값, 경계값, 계산식, 설명.
+
+    Args:
+        canvas: 그릴 판.
+        y: 블록 위 y.
+        block: 그릴 블록.
+        why: 쓸 설명 (빈 문자열이면 싣지 않는다).
+        scale: 크기 한 벌.
+
+    Returns:
+        블록 아래 y.
+    """
     head, value = scale.head, scale.value
     mid = y + head * 0.75
     canvas.signal_mark(MARGIN + 14, mid, 14, block.signal)
@@ -500,6 +696,15 @@ def _draw_block(canvas: Canvas, y: float, block: MetricBlock, why: str, scale: S
 
 
 def draw_section(canvas: Canvas, deck: CardDeck, section: Section, page: int, pages: int) -> None:
+    """지표 묶음 한 장 — `_plan_blocks` 가 고른 크기·설명으로 블록을 그린다.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 카드뉴스 값.
+        section: 그릴 묶음.
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages)
     y = _title(canvas, top, section.title, section.subtitle)
     plan = _plan_blocks(canvas, section.blocks, bottom - y)
@@ -515,6 +720,14 @@ def draw_section(canvas: Canvas, deck: CardDeck, section: Section, page: int, pa
 
 
 def draw_how_to_read(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> None:
+    """읽는 법 · 출처 · 사이트 주소 장.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 카드뉴스 값.
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages)
     y = _title(canvas, top, "읽는 법 · 출처", "이 카드가 말하는 것과 말하지 않는 것")
     for item in HOW_TO_READ:
@@ -547,7 +760,14 @@ Drawer = Callable[[Canvas, int, int], None]
 
 
 def deck_pages(deck: CardDeck) -> list[tuple[str, Drawer]]:
-    """(파일 이름 꼬리, 그리기). 파일은 `<코드>-<번호>-<꼬리>.png`."""
+    """(파일 이름 꼬리, 그리기). 파일은 `<코드>-<번호>-<꼬리>.png`.
+
+    Args:
+        deck: 카드뉴스 값.
+
+    Returns:
+        장 순서대로 (꼬리, 그리기 함수).
+    """
     pages: list[tuple[str, Drawer]] = [
         ("cover", lambda c, p, n: draw_cover(c, deck, p, n)),
         ("summary", lambda c, p, n: draw_summary(c, deck, p, n)),
@@ -559,7 +779,19 @@ def deck_pages(deck: CardDeck) -> list[tuple[str, Drawer]]:
 
 
 def draw_deck(deck: CardDeck, fonts: FontSet, scale: int = 2) -> list[tuple[str, Canvas]]:
-    """장마다 (파일 이름, 다 그린 판). 금지 표현이 있으면 `BannedPhraseError`."""
+    """장마다 (파일 이름, 다 그린 판). 금지 표현이 있으면 `BannedPhraseError`.
+
+    Args:
+        deck: 카드뉴스 값.
+        fonts: 한국어 글꼴 한 벌.
+        scale: 그리는 배율.
+
+    Returns:
+        장 순서대로 (파일 이름, 판).
+
+    Raises:
+        BannedPhraseError: 어느 장이든 금지 표현(회사 이름 안은 빼고)이 있을 때.
+    """
     pages = deck_pages(deck)
     drawn = []
     for number, (tail, draw) in enumerate(pages, start=1):

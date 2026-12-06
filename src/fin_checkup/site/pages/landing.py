@@ -19,6 +19,8 @@ from fin_checkup.site.view import CompanyView, MetricGroup, company_view
 
 @dataclass(frozen=True)
 class LandingExample:
+    """첫 화면에 싣는 예시 회사 하나와 그 한눈에 보기 첫 묶음."""
+
     entry: CompanyEntry
     c: CompanyView
     #: 한눈에 보기의 첫 묶음 — 카드 순서·신호 그대로.
@@ -28,6 +30,14 @@ class LandingExample:
 
 
 def landing_example(site: Site) -> LandingExample | None:
+    """고정 규칙(`examples.default_example`)으로 고른 예시 회사.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Returns:
+        예시 회사가 없거나 보여 줄 묶음이 없으면 None.
+    """
     entry = default_example(site)
     if entry is None:
         return None
@@ -40,6 +50,14 @@ def landing_example(site: Site) -> LandingExample | None:
 
 @page("landing")
 def landing_page(site: Site) -> Iterator[Output]:
+    """첫 화면 `/` 을 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `index.html` 하나.
+    """
     yield site.render(
         "index.html",
         "index.html",

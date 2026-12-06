@@ -22,6 +22,8 @@ from fin_checkup.metrics.sector import (
 
 @dataclass(frozen=True)
 class PeerGroupInfo:
+    """업종 묶음(KSIC 중분류) 하나의 이름·설명·판정 기준."""
+
     code: str
     #: KSIC 중분류 이름.
     name: str
@@ -34,6 +36,11 @@ class PeerGroupInfo:
 
     @property
     def title(self) -> str:
+        """페이지 제목 — "이름 (KSIC 코드)".
+
+        Returns:
+            제목 문자열.
+        """
         return f"{self.name} (KSIC {self.code})"
 
 
@@ -129,7 +136,14 @@ _HOLDING_NOTE = (
 
 
 def group_sector(code: str) -> Sector:
-    """묶음 코드(앞 두 자리)에 쓰는 판정 기준. `metrics.sector.sector_for` 와 같은 접두 규칙."""
+    """묶음 코드(앞 두 자리)에 쓰는 판정 기준. `metrics.sector.sector_for` 와 같은 접두 규칙.
+
+    Args:
+        code: 업종 묶음 코드(KSIC 앞 두 자리).
+
+    Returns:
+        그 묶음에 쓰는 업종 구분.
+    """
     if code in FINANCIAL_PREFIXES:
         return Sector.FINANCIAL
     if code in REAL_ESTATE_PREFIXES:
@@ -138,7 +152,17 @@ def group_sector(code: str) -> Sector:
 
 
 def peer_group_info(code: str) -> PeerGroupInfo:
-    """묶음 코드의 이름·설명. 표에 없는 코드도 페이지가 생기도록 코드 그대로의 이름을 준다."""
+    """묶음 코드의 이름·설명. 표에 없는 코드도 페이지가 생기도록 코드 그대로의 이름을 준다.
+
+    Args:
+        code: 업종 묶음 코드(KSIC 앞 두 자리).
+
+    Returns:
+        이름·설명·판정 기준을 담은 묶음 정보.
+
+    Raises:
+        ValueError: code 길이가 `PEER_GROUP_DIGITS` 가 아닐 때.
+    """
     if len(code) != PEER_GROUP_DIGITS:
         raise ValueError(f"업종 묶음 코드는 {PEER_GROUP_DIGITS}자리다: {code!r}")
     name, plain = KSIC_DIVISIONS.get(

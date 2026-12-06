@@ -50,9 +50,27 @@ COMPANY_CONTEXTS: dict[str, CompanyContext] = {}
 
 
 def page(name: str) -> Callable[[PageBuilder], PageBuilder]:
-    """페이지 빌더를 등록한다. 같은 이름을 두 번 쓰면 실패한다 — 조용히 덮으면 페이지가 사라진다."""
+    """페이지 빌더를 등록한다. 같은 이름을 두 번 쓰면 실패한다 — 조용히 덮으면 페이지가 사라진다.
+
+    Args:
+        name: 페이지 이름 (`PAGES` 의 키).
+
+    Returns:
+        빌더를 `PAGES` 에 등록하고 그대로 돌려주는 데코레이터.
+    """
 
     def register(builder: PageBuilder) -> PageBuilder:
+        """빌더를 `PAGES` 에 등록한다.
+
+        Args:
+            builder: 페이지 빌더.
+
+        Returns:
+            받은 빌더 그대로.
+
+        Raises:
+            ValueError: 다른 곳에서 정의한 빌더가 같은 이름으로 이미 등록돼 있을 때.
+        """
         _register(PAGES, name, builder, "page")
         return builder
 
@@ -60,16 +78,45 @@ def page(name: str) -> Callable[[PageBuilder], PageBuilder]:
 
 
 def company_context(name: str) -> Callable[[CompanyContext], CompanyContext]:
-    """회사 페이지 템플릿에 값을 보태는 함수를 등록한다."""
+    """회사 페이지 템플릿에 값을 보태는 함수를 등록한다.
+
+    Args:
+        name: 컨텍스트 공급자 이름 (`COMPANY_CONTEXTS` 의 키).
+
+    Returns:
+        공급자를 `COMPANY_CONTEXTS` 에 등록하고 그대로 돌려주는 데코레이터.
+    """
 
     def register(provider: CompanyContext) -> CompanyContext:
+        """공급자를 `COMPANY_CONTEXTS` 에 등록한다.
+
+        Args:
+            provider: `(entry, site) -> dict` 컨텍스트 공급자.
+
+        Returns:
+            받은 공급자 그대로.
+
+        Raises:
+            ValueError: 다른 곳에서 정의한 공급자가 같은 이름으로 이미 등록돼 있을 때.
+        """
         _register(COMPANY_CONTEXTS, name, provider, "company_context")
         return provider
 
     return register
 
 
-def _register(table: dict, name: str, fn: Callable, kind: str) -> None:
+def _register(table: dict[str, Any], name: str, fn: Callable[..., Any], kind: str) -> None:
+    """이름 하나로 함수를 표에 넣는다. 같은 정의 위치에서 다시 온 함수면 교체한다.
+
+    Args:
+        table: 등록할 표 (`PAGES` 또는 `COMPANY_CONTEXTS`).
+        name: 등록 이름.
+        fn: 등록할 함수.
+        kind: 오류 메시지에 쓸 종류 이름.
+
+    Raises:
+        ValueError: 정의 위치가 다른 함수가 같은 이름으로 이미 등록돼 있을 때.
+    """
     existing = table.get(name)
     if existing is not None and existing is not fn:
         # 모듈을 다시 import 하면 같은 이름의 새 함수 객체가 온다. 정의 위치가 같으면 교체한다.
@@ -80,7 +127,11 @@ def _register(table: dict, name: str, fn: Callable, kind: str) -> None:
 
 
 def load_pages() -> dict[str, PageBuilder]:
-    """`fin_checkup.site.pages` 의 모든 모듈을 import 해 등록을 끝낸다. 여러 번 불러도 된다."""
+    """`fin_checkup.site.pages` 의 모든 모듈을 import 해 등록을 끝낸다. 여러 번 불러도 된다.
+
+    Returns:
+        페이지 이름 → 빌더 (`PAGES`).
+    """
     from fin_checkup.site import pages
 
     for module in pkgutil.iter_modules(pages.__path__):

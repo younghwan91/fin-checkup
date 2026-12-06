@@ -31,6 +31,8 @@ class PeerView(TypedDict):
 
 
 class LastYearView(TypedDict):
+    """전년 대비 — 전년 값과 사이트 JSON 의 문장을 그대로."""
+
     previous: float | None
     summary: str | None
 

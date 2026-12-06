@@ -39,6 +39,8 @@ TIGHT_VIEWBOX = "8 3 48 58"
 
 @dataclass(frozen=True)
 class Palette:
+    """마크와 워드마크를 칠하는 색 한 벌(밝은·어두운 바탕용)."""
+
     sheet: str
     fold: str
     bar: str
@@ -88,10 +90,23 @@ _CLASSES = {
 
 
 def _fmt(v: float) -> str:
+    """SVG 좌표 숫자를 짧게(불필요한 소수점 없이).
+
+    Args:
+        v: 좌표 값.
+
+    Returns:
+        `:g` 형식 문자열.
+    """
     return f"{v:g}"
 
 
 def _sheet_path() -> str:
+    """귀퉁이가 접힌 보고서 한 장의 SVG path.
+
+    Returns:
+        path 의 d 속성 값.
+    """
     x0, y0, x1, y1 = SHEET
     r, f = SHEET_RADIUS, FOLD
     return (
@@ -103,6 +118,11 @@ def _sheet_path() -> str:
 
 
 def _fold_path() -> str:
+    """접힌 귀퉁이의 SVG path.
+
+    Returns:
+        path 의 d 속성 값.
+    """
     _x0, y0, x1, _y1 = SHEET
     f, fr = FOLD, FOLD_RADIUS
     return (
@@ -112,7 +132,14 @@ def _fold_path() -> str:
 
 
 def _triangle(cy: float) -> list[tuple[float, float]]:
-    """주의 ▲ — 원·사각형과 눈으로 같은 무게가 되게 조금 크게."""
+    """주의 ▲ — 원·사각형과 눈으로 같은 무게가 되게 조금 크게.
+
+    Args:
+        cy: 줄의 가운데 y.
+
+    Returns:
+        삼각형 꼭짓점 세 개.
+    """
     half_w, h = 6.4, 11.2
     top = cy - h / 2 - 0.4
     return [(MARK_X, top), (MARK_X + half_w, top + h), (MARK_X - half_w, top + h)]
@@ -124,7 +151,11 @@ SQUARE_RADIUS = 1.4
 
 
 def _elements() -> list[tuple[str, str]]:
-    """(class, SVG 요소 본문) — class 는 _CLASSES 의 키."""
+    """(class, SVG 요소 본문) — class 는 _CLASSES 의 키.
+
+    Returns:
+        (class, 요소 본문) 목록 — 종이·귀퉁이·신호 모양 셋·막대 셋.
+    """
     g, y, r = ROWS
     tri = " ".join(f"{_fmt(px)},{_fmt(py)}" for px, py in _triangle(y))
     s = SQUARE
@@ -151,16 +182,38 @@ def _elements() -> list[tuple[str, str]]:
 
 
 def mark_svg(theme: str = "light") -> str:
-    """한 테마로 색을 박은 마크 SVG (64×64)."""
+    """한 테마로 색을 박은 마크 SVG (64×64).
+
+    Args:
+        theme: "light" 또는 "dark".
+
+    Returns:
+        SVG 문서 문자열.
+
+    Raises:
+        KeyError: 없는 테마일 때.
+    """
     pal = PALETTES[theme]
     body = "".join(f'<{el} fill="{getattr(pal, _CLASSES[cls])}"/>' for cls, el in _elements())
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {GRID} {GRID}">{body}</svg>\n'
 
 
 def adaptive_mark_svg() -> str:
-    """밝은 색이 기본이고 `prefers-color-scheme: dark` 면 어두운 색 — 브라우저 탭 파비콘용."""
+    """밝은 색이 기본이고 `prefers-color-scheme: dark` 면 어두운 색 — 브라우저 탭 파비콘용.
+
+    Returns:
+        밝은·어두운 색 규칙을 품은 SVG 문서 문자열.
+    """
 
     def rules(pal: Palette) -> str:
+        """팔레트를 class 별 fill CSS 규칙으로.
+
+        Args:
+            pal: 칠할 팔레트.
+
+        Returns:
+            CSS 규칙 문자열.
+        """
         return "".join(f".{cls}{{fill:{getattr(pal, field)}}}" for cls, field in _CLASSES.items())
 
     style = f"{rules(LIGHT)}@media (prefers-color-scheme:dark){{{rules(DARK)}}}"
@@ -174,7 +227,14 @@ def adaptive_mark_svg() -> str:
 def inline_mark_svg(css_class: str = "fc-logo") -> str:
     """HTML 에 바로 넣는 마크 — 색은 site.css 가 class 로 칠한다(CSP 가 인라인 style 을 막는다).
 
-    장식이라 화면 읽기에서 숨긴다."""
+    장식이라 화면 읽기에서 숨긴다.
+
+    Args:
+        css_class: svg 요소에 붙일 class.
+
+    Returns:
+        svg 요소 문자열.
+    """
     body = "".join(f'<{el} class="{cls}"/>' for cls, el in _elements())
     attrs = f'class="{css_class}" viewBox="{TIGHT_VIEWBOX}" aria-hidden="true" focusable="false"'
     return f"<svg {attrs}>{body}</svg>"
@@ -186,6 +246,19 @@ def inline_mark_svg(css_class: str = "fc-logo") -> str:
 def _arc(
     cx: float, cy: float, r: float, start: float, end: float, steps: int = 12
 ) -> list[tuple[float, float]]:
+    """원호를 점들로(steps 칸, 양 끝 포함).
+
+    Args:
+        cx: 중심 x.
+        cy: 중심 y.
+        r: 반지름.
+        start: 시작 각도(도).
+        end: 끝 각도(도).
+        steps: 나눌 칸 수.
+
+    Returns:
+        steps + 1 개의 점.
+    """
     return [
         (cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a)))
         for a in (start + (end - start) * i / steps for i in range(steps + 1))
@@ -193,6 +266,11 @@ def _arc(
 
 
 def _sheet_polygon() -> list[tuple[float, float]]:
+    """보고서 한 장의 다각형(둥근 모서리는 점으로 근사).
+
+    Returns:
+        꼭짓점 목록.
+    """
     x0, y0, x1, y1 = SHEET
     r, f = SHEET_RADIUS, FOLD
     return [
@@ -205,19 +283,44 @@ def _sheet_polygon() -> list[tuple[float, float]]:
 
 
 def _fold_polygon() -> list[tuple[float, float]]:
+    """접힌 귀퉁이의 다각형.
+
+    Returns:
+        꼭짓점 목록.
+    """
     _x0, y0, x1, _y1 = SHEET
     f, fr = FOLD, FOLD_RADIUS
     return [(x1 - f, y0), *_arc(x1 - f + fr, y0 + f - fr, fr, 180, 90), (x1, y0 + f)]
 
 
 def draw_mark(size: int, theme: str = "light", supersample: int = 8) -> Image.Image:
-    """size×size RGBA 마크. 크게 그려 줄인다 — Pillow 도형엔 안티에일리어싱이 없다."""
+    """size×size RGBA 마크. 크게 그려 줄인다 — Pillow 도형엔 안티에일리어싱이 없다.
+
+    Args:
+        size: 한 변 픽셀.
+        theme: "light" 또는 "dark".
+        supersample: 크게 그릴 배수.
+
+    Returns:
+        RGBA 이미지.
+
+    Raises:
+        KeyError: 없는 테마일 때.
+    """
     pal = PALETTES[theme]
     k = size * supersample / GRID
     image = Image.new("RGBA", (size * supersample, size * supersample), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
 
     def pts(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        """격자 좌표를 그릴 크기의 픽셀 좌표로.
+
+        Args:
+            points: 64×64 격자 좌표.
+
+        Returns:
+            배율을 곱한 좌표.
+        """
         return [(x * k, y * k) for x, y in points]
 
     draw.polygon(pts(_sheet_polygon()), fill=pal.sheet)
@@ -244,7 +347,18 @@ def draw_mark(size: int, theme: str = "light", supersample: int = 8) -> Image.Im
 
 
 def draw_tight_mark(height: int, theme: str = "light") -> Image.Image:
-    """여백(TIGHT 밖)을 잘라 낸 RGBA 마크 — 높이 height 픽셀."""
+    """여백(TIGHT 밖)을 잘라 낸 RGBA 마크 — 높이 height 픽셀.
+
+    Args:
+        height: 높이 픽셀.
+        theme: "light" 또는 "dark".
+
+    Returns:
+        RGBA 이미지.
+
+    Raises:
+        KeyError: 없는 테마일 때.
+    """
     x0, y0, x1, y1 = TIGHT
     full = round(height * GRID / (y1 - y0))
     image = draw_mark(full, theme)

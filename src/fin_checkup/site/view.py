@@ -40,17 +40,29 @@ class SignalView:
 
     @classmethod
     def of(cls, signal: Signal) -> SignalView:
+        """신호 열거값에서 만든다.
+
+        Args:
+            signal: 신호.
+
+        Returns:
+            CSS 키·이모지·이름을 담은 값.
+        """
         return cls(key=signal.value, emoji=signal.emoji, label=signal.label)
 
 
 @dataclass(frozen=True)
 class Chip:
+    """요약 칩 하나 — 신호와 그 신호를 받은 지표 수."""
+
     signal: SignalView
     count: int
 
 
 @dataclass(frozen=True)
 class MetricRow:
+    """지표 카드 하나에 넘길 문장·숫자."""
+
     key: str
     label: str
     why_text: str
@@ -77,12 +89,16 @@ class MetricRow:
 
 @dataclass(frozen=True)
 class MetricGroup:
+    """지표 분류 하나와 그 분류의 지표 카드들."""
+
     category: str
     rows: list[MetricRow]
 
 
 @dataclass(frozen=True)
 class ChangeRow:
+    """작년 대비 신호가 바뀐 지표 하나."""
+
     label: str
     summary: str
     prior: SignalView
@@ -91,6 +107,8 @@ class ChangeRow:
 
 @dataclass(frozen=True)
 class ChangesView:
+    """직전 사업연도 대비 신호가 바뀐 지표들."""
+
     prior_year: int
     latest_year: int
     rows: list[ChangeRow]
@@ -98,6 +116,8 @@ class ChangesView:
 
 @dataclass(frozen=True)
 class CompanyView:
+    """회사 페이지 템플릿에 넘길 값 전부."""
+
     name: str
     stock_code: str
     corp_code: str
@@ -125,6 +145,21 @@ def _row(
     peer_stat: PeerStat | None,
     sector: Sector,
 ) -> MetricRow:
+    """지표 하나를 카드 값으로 — 표시 값·계산식·경계값 문장·작년 대비 한 줄·막대 SVG.
+
+    Args:
+        metric: 엔진이 계산한 지표.
+        currency: 금액 통화 코드.
+        delta: 작년의 자기 자신과 견준 값. 없으면 None.
+        peer_stat: 대조군 통계 (지금 카드에는 쓰지 않는다).
+        sector: 회사 업종.
+
+    Returns:
+        카드 하나의 값.
+
+    Raises:
+        KeyError: 지표 해설이 없는 key 일 때 (`get_explainer`).
+    """
     explainer = get_explainer(metric.key)
     return MetricRow(
         key=metric.key,
@@ -154,7 +189,15 @@ def _row(
 
 
 def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
-    """한눈에 보기 맨 위 '측정 요약' — LLM 없이 공시 수치·신호만으로 '그래서 무엇을 먼저 볼까'를 짚는다."""
+    """한눈에 보기 맨 위 '측정 요약' — LLM 없이 공시 수치·신호만으로 '그래서 무엇을 먼저 볼까'를 짚는다.
+
+    Args:
+        data: 회사 건강검진 결과.
+        changes: 작년 대비 신호가 바뀐 지표들. 직전 사업연도가 없으면 None.
+
+    Returns:
+        요약 문장들 (위험 신호·경계값 밖 지표·작년 대비 변화·⊘/⚫ 지표 수).
+    """
     result = data.result
     currency = result.currency
     points: list[str] = []
@@ -207,6 +250,14 @@ def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
 
 
 def company_view(data: Checkup) -> CompanyView:
+    """건강검진 결과를 회사 페이지 값으로 — 템플릿은 판정하지 않고 배치만 한다.
+
+    Args:
+        data: 회사 건강검진 결과 (`history` 가 비어 있지 않아야 한다).
+
+    Returns:
+        회사 페이지 템플릿에 넘길 값.
+    """
     latest = data.history[-1]
     result = data.result
     currency = result.currency

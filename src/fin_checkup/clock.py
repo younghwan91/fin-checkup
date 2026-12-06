@@ -15,7 +15,17 @@ KST = ZoneInfo("Asia/Seoul")
 
 
 def kst_now(now: datetime | None = None) -> datetime:
-    """지금(또는 주어진 aware datetime)을 KST 로."""
+    """지금(또는 주어진 aware datetime)을 KST 로.
+
+    Args:
+        now: 바꿀 시각(시간대가 붙은 것). None 이면 지금.
+
+    Returns:
+        KST 시간대의 datetime.
+
+    Raises:
+        ValueError: now 에 시간대 정보가 없을 때.
+    """
     if now is None:
         return datetime.now(KST)
     if now.tzinfo is None:
@@ -24,4 +34,15 @@ def kst_now(now: datetime | None = None) -> datetime:
 
 
 def kst_today(now: datetime | None = None) -> date:
+    """KST 기준 오늘 날짜.
+
+    Args:
+        now: 기준 시각(시간대가 붙은 것). None 이면 지금.
+
+    Returns:
+        KST 로 바꾼 시각의 날짜.
+
+    Raises:
+        ValueError: now 에 시간대 정보가 없을 때(`kst_now` 에서).
+    """
     return kst_now(now).date()

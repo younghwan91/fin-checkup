@@ -25,6 +25,14 @@ PATH = "market/index.html"
 
 @page("market")
 def market_page(site: Site) -> Iterator[Output]:
+    """시장 전체 분포 페이지 `/market/` 을 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `market/index.html` 하나.
+    """
     sectors = member_sectors(site.companies)
     blocks = metric_blocks(site.companies, sectors)
     overview = signal_overview_svg(

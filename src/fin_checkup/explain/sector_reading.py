@@ -23,11 +23,21 @@ from fin_checkup.metrics.sector import (
 
 
 def _codes(prefixes: frozenset[str]) -> str:
+    """업종코드 접두 집합을 '·' 로 이은 정렬된 문자열로.
+
+    Args:
+        prefixes: KSIC 업종코드 접두 집합.
+
+    Returns:
+        정렬해 '·' 로 이은 문자열.
+    """
     return "·".join(sorted(prefixes))
 
 
 @dataclass(frozen=True)
 class SectorReading:
+    """업종 하나를 어떻게 읽는지 — 누가 해당하고, 왜 숫자가 다르게 생겼고, 어디서 더 보나."""
+
     sector: Sector
     #: 어떤 회사가 이 기준으로 판정되나 (업종코드 규칙 포함).
     who: str
@@ -141,7 +151,3 @@ GENERAL_READING = (
     "회전율 세 가지(총자산·재고자산·매출채권)는 업종 차이가 너무 커서 아예 경계값을 두지 않고 ⚪ 측정값으로만 보여 줘요.",
     "반대로 부채비율·유동비율·이자보상배율 같은 안정성 지표는 '갚을 수 있는가'라는 뜻이 업종과 상관없어서 같은 경계값을 써요.",
 )
-
-
-def reading_for(sector: Sector) -> SectorReading:
-    return next(r for r in READINGS if r.sector is sector)

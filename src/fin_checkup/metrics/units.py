@@ -42,6 +42,13 @@ def pair_scale(own: Financials | None, following: Financials | None) -> float | 
     """그해 보고서(own)의 당기 값 ÷ 다음 해 보고서(following)의 전기 값이 1,000배 또는 1/1,000 이면 그 배수.
 
     둘이 맞으면 1.0, 견줄 수 없으면(보고서·전기 열·기준 계정이 없으면) None.
+
+    Args:
+        own: 그해 사업보고서 재무.
+        following: 다음 해 사업보고서 재무(전기 열을 쓴다).
+
+    Returns:
+        1000.0·0.001·1.0 중 하나, 견줄 수 없으면 None.
     """
     comparative = following.comparative if following is not None else None
     if own is None or comparative is None:
@@ -60,7 +67,14 @@ def pair_scale(own: Financials | None, following: Financials | None) -> float | 
 
 
 def unit_suspects(reports: Mapping[int, Financials]) -> dict[int, str]:
-    """사업연도 → 단위 오류가 의심되는 보고서의 메모. 해마다 그해 사업보고서(전기 열 포함)를 넘긴다."""
+    """사업연도 → 단위 오류가 의심되는 보고서의 메모. 해마다 그해 사업보고서(전기 열 포함)를 넘긴다.
+
+    Args:
+        reports: 사업연도 → 그해 사업보고서 재무.
+
+    Returns:
+        의심 사업연도 → 메모(`UNIT_SUSPECT_NOTE` 또는 `UNIT_SUSPECT_PREVIOUS_NOTE`).
+    """
     found: dict[int, str] = {}
     for year in sorted(reports):
         scale = pair_scale(reports.get(year), reports.get(year + 1))
@@ -79,7 +93,14 @@ def unit_suspects(reports: Mapping[int, Financials]) -> dict[int, str]:
 
 
 def mark_unit_suspects(reports: Mapping[int, Financials]) -> dict[int, Financials]:
-    """의심 연도의 Financials 에 `unit_suspect` 메모를 단 사본. 나머지는 그대로."""
+    """의심 연도의 Financials 에 `unit_suspect` 메모를 단 사본. 나머지는 그대로.
+
+    Args:
+        reports: 사업연도 → 그해 사업보고서 재무.
+
+    Returns:
+        사업연도 → 재무(의심 연도만 `unit_suspect` 를 채운 사본).
+    """
     suspects = unit_suspects(reports)
     return {
         year: fin.model_copy(update={"unit_suspect": suspects[year]}) if year in suspects else fin

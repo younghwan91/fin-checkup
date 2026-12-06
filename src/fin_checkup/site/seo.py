@@ -43,7 +43,14 @@ _METRIC_PAGE = re.compile(r"^m/([a-z_]+)/index\.html$")
 
 
 def share_image_for(rel: str) -> str | None:
-    """그 페이지의 공유 카드 PNG 경로 — 회사·시장 전체·지표 해설 페이지만. 나머지는 None."""
+    """그 페이지의 공유 카드 PNG 경로 — 회사·시장 전체·지표 해설 페이지만. 나머지는 None.
+
+    Args:
+        rel: 출력 폴더 기준 POSIX 경로.
+
+    Returns:
+        공유 카드 PNG 의 사이트 내 경로, 또는 None.
+    """
     if m := _COMPANY_PAGE.match(rel):
         return f"og/{m.group(1)}.png"
     if rel == "market/index.html":
@@ -61,6 +68,7 @@ class _HeadScan(HTMLParser):
     """`<head>` 에서 제목·메타·canonical·JSON-LD 만 모은다."""
 
     def __init__(self) -> None:
+        """빈 수집 결과로 시작한다 (문자 참조는 풀어서 받는다)."""
         super().__init__(convert_charrefs=True)
         self.title: str | None = None
         self.meta: dict[tuple[str, str], str] = {}
@@ -71,6 +79,12 @@ class _HeadScan(HTMLParser):
         self._buf: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """`<title>`·JSON-LD `<script>` 의 시작을 표시하고, 메타·robots·canonical 을 모은다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+            attrs: (속성 이름, 값) 목록.
+        """
         a = {k.lower(): (v or "") for k, v in attrs}
         if tag == "title":
             self._in, self._buf = "title", []
@@ -86,6 +100,11 @@ class _HeadScan(HTMLParser):
             self.canonical = a.get("href", "")
 
     def handle_endtag(self, tag: str) -> None:
+        """`<title>`·JSON-LD `<script>` 가 닫히면 모은 글자를 저장한다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+        """
         if tag == "title" and self._in == "title":
             self.title = " ".join("".join(self._buf).split())
             self._in = None
@@ -94,11 +113,24 @@ class _HeadScan(HTMLParser):
             self._in = None
 
     def handle_data(self, data: str) -> None:
+        """`<title>`·JSON-LD 안의 글자를 모은다.
+
+        Args:
+            data: 태그 사이의 글자.
+        """
         if self._in:
             self._buf.append(data)
 
 
 def _scan(text: str) -> _HeadScan:
+    """HTML 의 `<head>` 부분만 읽는다.
+
+    Args:
+        text: 페이지 HTML.
+
+    Returns:
+        다 읽은 `<head>` 수집기.
+    """
     scan = _HeadScan()
     scan.feed(text.split("</head>", 1)[0])
     scan.close()
@@ -106,6 +138,16 @@ def _scan(text: str) -> _HeadScan:
 
 
 def _check_json_ld(rel: str, scan: _HeadScan, url: str) -> list[Violation]:
+    """JSON-LD 가 하나이고, 이 페이지의 `WebPage` 이며, 회사 페이지면 회사 이름을 담는지.
+
+    Args:
+        rel: 출력 폴더 기준 POSIX 경로.
+        scan: 그 페이지의 `<head>` 수집 결과.
+        url: 그 페이지의 canonical 주소.
+
+    Returns:
+        위반 목록. 없으면 빈 목록.
+    """
     if len(scan.json_ld) != 1:
         return [Violation(rel, RULE, f"JSON-LD 가 {len(scan.json_ld)}개 (정확히 하나)")]
     try:
@@ -121,6 +163,17 @@ def _check_json_ld(rel: str, scan: _HeadScan, url: str) -> list[Violation]:
 
 
 def _check_dataset(rel: str, scan: _HeadScan, base: str, out: Path) -> list[Violation]:
+    """JSON-LD `mainEntity` 가 `Dataset` 이고 내려받기 주소가 이 빌드의 파일인지.
+
+    Args:
+        rel: 출력 폴더 기준 POSIX 경로.
+        scan: 그 페이지의 `<head>` 수집 결과.
+        base: 사이트 절대주소 (robots.txt 의 `Sitemap:` 에서 읽은 것).
+        out: 빌드 출력 폴더.
+
+    Returns:
+        위반 목록. JSON-LD 자체가 읽히지 않으면 빈 목록 (`_check_json_ld` 가 잡는다).
+    """
     try:
         entity = json.loads(scan.json_ld[0]).get("mainEntity") or {}
     except (IndexError, ValueError):
@@ -138,7 +191,14 @@ def _check_dataset(rel: str, scan: _HeadScan, base: str, out: Path) -> list[Viol
 
 
 def check_seo(out: Path) -> list[Violation]:
-    """출력 폴더의 검색 노출 요소. 위반이 없으면 빈 목록."""
+    """출력 폴더의 검색 노출 요소. 위반이 없으면 빈 목록.
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        `rule == "seo"` 위반 목록.
+    """
     if not out.is_dir():
         return [Violation("", RULE, f"출력 폴더가 없다: {out}")]
     found: list[Violation] = []

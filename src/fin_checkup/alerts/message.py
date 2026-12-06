@@ -14,7 +14,14 @@ FOOTER = "ℹ️ 사실 전달이며 투자권유가 아닙니다. 판단은 원
 
 
 def _escape(text: str) -> str:
-    """텔레그램 HTML 파스 모드에서 깨지지 않게."""
+    """텔레그램 HTML 파스 모드에서 깨지지 않게.
+
+    Args:
+        text: 원문 문자열.
+
+    Returns:
+        `&`·`<`·`>` 를 HTML 엔티티로 바꾼 문자열.
+    """
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
@@ -22,12 +29,25 @@ def _tidy(text: str) -> str:
     """DART 공시명에 들어 있는 정렬용 공백을 정리한다.
 
     '주권매매거래정지              (지정자문인 선임계약 해지)' 처럼 온다.
+
+    Args:
+        text: DART 공시명.
+
+    Returns:
+        연속 공백을 한 칸으로 줄이고 HTML 이스케이프한 문자열.
     """
     return _escape(" ".join(text.split()))
 
 
 def format_alert(risk: RiskDisclosure) -> str:
-    """위험 공시 한 건을 텔레그램 HTML 메시지로."""
+    """위험 공시 한 건을 텔레그램 HTML 메시지로.
+
+    Args:
+        risk: 분류된 위험 공시.
+
+    Returns:
+        회사·종류·공시명·사실 설명·원문 링크·면책 문구를 담은 HTML 메시지.
+    """
     d = risk.disclosure
     name = _escape(d.corp_name)
     ticker = f" ({d.stock_code})" if d.stock_code else ""
@@ -49,6 +69,13 @@ def format_channel_alert(risk: RiskDisclosure, bot_username: str = "") -> str:
 
     관심종목 알림과 두 가지가 다르다. 채널 구독자는 이 종목을 갖고 있는지 알 수
     없으므로 종목명을 앞세우고, 자기 종목 알림으로 넘어가는 길을 함께 안내한다.
+
+    Args:
+        risk: 분류된 위험 공시.
+        bot_username: 관심종목 봇 사용자명. 비어 있으면 봇 안내 줄을 넣지 않는다.
+
+    Returns:
+        채널에 보낼 HTML 메시지.
     """
     d = risk.disclosure
     name = _escape(d.corp_name)
@@ -77,7 +104,15 @@ def format_channel_alert(risk: RiskDisclosure, bot_username: str = "") -> str:
 
 
 def format_digest(risks: list[RiskDisclosure], limit: int = 10) -> str:
-    """여러 건을 한 메시지로 묶는다. 알림 폭탄을 막기 위한 것."""
+    """여러 건을 한 메시지로 묶는다. 알림 폭탄을 막기 위한 것.
+
+    Args:
+        risks: 묶을 위험 공시 목록.
+        limit: 메시지에 펼쳐 보일 최대 건수. 넘는 건은 '…외 N건' 으로 줄인다.
+
+    Returns:
+        묶음 HTML 메시지. `risks` 가 비면 빈 문자열.
+    """
     if not risks:
         return ""
     head = f"📋 <b>관심종목 공시 {len(risks)}건</b>\n"

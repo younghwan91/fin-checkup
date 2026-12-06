@@ -29,6 +29,15 @@ RULES_FOR_AGENT: tuple[str, ...] = (
 
 
 def _server(env: dict[str, str] | None = None, *, vscode: bool = False) -> dict[str, Any]:
+    """클라이언트 설정 파일에 넣을 fin-checkup 서버 항목 하나.
+
+    Args:
+        env: 넣을 환경변수. 비면 env 키를 넣지 않는다.
+        vscode: True 면 VS Code 형식대로 `"type": "stdio"` 를 앞에 붙인다.
+
+    Returns:
+        command·args(·type·env) 사전.
+    """
     server: dict[str, Any] = {"command": "uvx", "args": list(MCP_ARGS)}
     if vscode:
         server = {"type": "stdio", **server}
@@ -38,10 +47,26 @@ def _server(env: dict[str, str] | None = None, *, vscode: bool = False) -> dict[
 
 
 def _json(obj: Any) -> str:
+    """설정 조각을 사람이 읽기 좋은 JSON 으로.
+
+    Args:
+        obj: JSON 으로 바꿀 값.
+
+    Returns:
+        한글을 그대로 두고 2칸 들여쓴 JSON 문자열.
+    """
     return json.dumps(obj, ensure_ascii=False, indent=2)
 
 
 def _mcp_servers_block(env: dict[str, str] | None = None) -> str:
+    """`mcpServers` 형식(Claude Desktop·Cursor·Gemini)의 설정 조각.
+
+    Args:
+        env: 서버 항목에 넣을 환경변수. None 이면 넣지 않는다.
+
+    Returns:
+        JSON 문자열.
+    """
     return _json({"mcpServers": {"fin-checkup": _server(env)}})
 
 
@@ -210,6 +235,14 @@ _ALIASES = {
 
 
 def normalize_client(client: str | None) -> str | None:
+    """사용자가 말한 클라이언트 이름을 `CLIENTS` 의 키로 맞춘다.
+
+    Args:
+        client: 'Claude Code'·'cursor'·'copilot' 처럼 자유롭게 쓴 이름.
+
+    Returns:
+        `CLIENTS` 의 키. 비었거나 모르는 이름이면 None.
+    """
     if not client:
         return None
     key = "".join(ch for ch in client.lower() if ch.isalnum())
@@ -217,6 +250,11 @@ def normalize_client(client: str | None) -> str | None:
 
 
 def _uv_step() -> dict[str, Any]:
+    """모든 클라이언트에 공통인 첫 단계 — uv 확인·설치.
+
+    Returns:
+        제목·OS별 설치 명령·ask_first 를 담은 단계.
+    """
     return {
         "title": "uv 확인 — `uv --version`. 없으면 공식 설치 명령을 보여 주고, 사용자가 좋다고 한 뒤에 실행한다",
         "commands": dict(onboarding.UV_INSTALL),
@@ -225,6 +263,14 @@ def _uv_step() -> dict[str, Any]:
 
 
 def _verify_steps(want_key: bool) -> list[dict[str, Any]]:
+    """설치 뒤 확인 단계.
+
+    Args:
+        want_key: True 면 인증키 확인 단계를 덧붙인다.
+
+    Returns:
+        연결 확인·시험 진단(·키 확인) 단계 목록.
+    """
     steps = [
         {"title": "연결 확인 — setup_status() 를 부른다 (site.reachable 이 true 면 됨)"},
         {"title": '시험 진단 — diagnose_company("005930") 결과를 presentation_guidance 대로 보여 준다'},
@@ -240,6 +286,14 @@ def _verify_steps(want_key: bool) -> list[dict[str, Any]]:
 
 
 def _key_section(client_info: dict[str, Any] | None) -> dict[str, Any]:
+    """인증키 받는 법·넣는 법·안전 수칙. 키는 사용자가 직접 넣는다(`user_runs`).
+
+    Args:
+        client_info: `CLIENTS` 의 항목. None 이면 클라이언트 공통 안내만.
+
+    Returns:
+        why·get_key_steps·open_url·store·where_it_goes·env_alternative·safety 사전.
+    """
     store = (client_info or {}).get("store_key") or {
         "title": "키 넣기 — 사용자가 자기 터미널에서 직접",
         "command": onboarding.SETUP_ANYWHERE,
@@ -259,6 +313,15 @@ def _key_section(client_info: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def setup_guide(client: str | None = None, want_key: bool = False) -> dict[str, Any]:
+    """`setup_guide` 도구의 결과 — 클라이언트별 설치 단계와 (원하면) 인증키 안내.
+
+    Args:
+        client: 클라이언트 이름. None 이거나 모르는 이름이면 status 가 "choose_client".
+        want_key: True 면 인증키 안내(`key`)와 키 확인 단계를 넣는다.
+
+    Returns:
+        status·client·server_command·rules_for_agent·steps·docs·disclaimer 등을 담은 사전.
+    """
     name = normalize_client(client)
     info = CLIENTS.get(name) if name else None
     out: dict[str, Any] = {

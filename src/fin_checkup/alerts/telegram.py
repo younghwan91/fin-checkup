@@ -24,7 +24,15 @@ MAX_RETRY_AFTER = 60.0
 
 
 def split_message(text: str, limit: int = SPLIT_AT) -> list[str]:
-    """줄 단위로 끊어 limit 이하 조각으로 나눈다. 한 줄이 limit 보다 길면 그 줄을 자른다."""
+    """줄 단위로 끊어 limit 이하 조각으로 나눈다. 한 줄이 limit 보다 길면 그 줄을 자른다.
+
+    Args:
+        text: 보낼 메시지 전체.
+        limit: 조각 하나의 최대 길이(문자 수).
+
+    Returns:
+        limit 이하 조각 목록. text 가 limit 이하면 원문 하나짜리 목록.
+    """
     if len(text) <= limit:
         return [text]
     chunks: list[str] = []
@@ -50,10 +58,22 @@ def split_message(text: str, limit: int = SPLIT_AT) -> list[str]:
 class Notifier(Protocol):
     """알림 채널. 텔레그램 외에 카카오 등을 붙일 때 이 모양을 지킨다."""
 
-    async def send(self, chat_id: str, text: str) -> bool: ...
+    async def send(self, chat_id: str, text: str) -> bool:
+        """메시지 한 건을 보낸다.
+
+        Args:
+            chat_id: 받는 대화방 ID.
+            text: 보낼 메시지.
+
+        Returns:
+            보냈으면 True.
+        """
+        ...
 
 
 class TelegramNotifier:
+    """텔레그램 Bot API 로 메시지를 보내고 받는 채널."""
+
     def __init__(
         self,
         bot_token: str,
@@ -61,6 +81,17 @@ class TelegramNotifier:
         timeout: float = 15.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        """텔레그램 채널을 만든다.
+
+        Args:
+            bot_token: @BotFather 가 발급한 봇 토큰.
+            client: 쓸 HTTP 클라이언트. None 이면 새로 만들고 `aclose` 에서 닫는다.
+            timeout: 새로 만드는 클라이언트의 요청 제한 시간(초).
+            sleep: 429 재시도 전 대기 함수(테스트에서 바꿔 끼운다).
+
+        Raises:
+            ValueError: 봇 토큰이 비어 있을 때.
+        """
         if not bot_token.strip():
             raise ValueError(
                 "텔레그램 봇 토큰이 없습니다. @BotFather에서 발급받아 "
@@ -72,6 +103,11 @@ class TelegramNotifier:
         self._sleep = sleep
 
     async def __aenter__(self) -> TelegramNotifier:
+        """비동기 컨텍스트에 들어간다.
+
+        Returns:
+            자기 자신.
+        """
         return self
 
     async def __aexit__(
@@ -80,9 +116,17 @@ class TelegramNotifier:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        """컨텍스트를 나가며 직접 만든 HTTP 클라이언트를 닫는다.
+
+        Args:
+            exc_type: 블록에서 난 예외 종류(없으면 None).
+            exc: 블록에서 난 예외(없으면 None).
+            tb: 예외 트레이스백(없으면 None).
+        """
         await self.aclose()
 
     async def aclose(self) -> None:
+        """직접 만든 HTTP 클라이언트면 닫는다. 넘겨받은 클라이언트는 그대로 둔다."""
         if self._owns_client:
             await self._client.aclose()
 
@@ -94,6 +138,13 @@ class TelegramNotifier:
 
         실패를 []로 돌려주면 호출한 쪽이 "조용한 하루"로 알고 쉬지 않고 다시 묻는다.
         토큰이 틀렸거나(401) 봇을 두 곳에서 띄웠을 때(409) 초당 수백 번 때리게 된다.
+
+        Args:
+            offset: 받을 첫 update_id. 이미 처리한 것 다음 번호.
+            timeout: 롱폴링 대기 초.
+
+        Returns:
+            update 목록(없으면 빈 목록). 네트워크 오류·200 아닌 응답·`ok` 거짓이면 None.
         """
         url = f"https://api.telegram.org/bot{self.bot_token}/getUpdates"
         try:
@@ -115,7 +166,11 @@ class TelegramNotifier:
         return payload.get("result", [])
 
     async def me(self) -> dict | None:
-        """봇 자신의 정보. username을 채널 안내 문구에 쓴다."""
+        """봇 자신의 정보. username을 채널 안내 문구에 쓴다.
+
+        Returns:
+            getMe 의 result 사전. 실패하면 None.
+        """
         url = f"https://api.telegram.org/bot{self.bot_token}/getMe"
         try:
             resp = await self._client.get(url)
@@ -133,6 +188,13 @@ class TelegramNotifier:
         4096자를 넘으면 줄 단위로 나눠 여러 건으로 보낸다. 첫 조각이 나갔으면 True 다 —
         뒤 조각이 실패했다고 False 를 돌려주면 호출한 쪽이 '안 보냄'으로 알고 다음 회차에
         첫 조각을 또 보낸다. 잘린 꼬리는 로그에 남긴다.
+
+        Args:
+            chat_id: 받는 대화방 ID.
+            text: 보낼 HTML 메시지.
+
+        Returns:
+            첫 조각이 나갔으면 True, 첫 조각부터 실패하면 False.
         """
         chunks = split_message(text)
         for index, chunk in enumerate(chunks):
@@ -148,6 +210,16 @@ class TelegramNotifier:
         return True
 
     async def _send_one(self, chat_id: str, text: str, retried: bool = False) -> bool:
+        """조각 하나를 sendMessage 로 보낸다. 429 면 retry_after 만큼 쉬고 한 번만 다시 보낸다.
+
+        Args:
+            chat_id: 받는 대화방 ID.
+            text: 4096자 이하 HTML 조각.
+            retried: 이미 한 번 재시도한 호출인가.
+
+        Returns:
+            텔레그램이 `ok` 로 받았으면 True. 네트워크 오류·거절이면 False.
+        """
         url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
         try:
             resp = await self._client.post(
@@ -182,6 +254,14 @@ class TelegramNotifier:
 
 
 def _retry_after(resp: httpx.Response) -> float | None:
+    """429 응답에서 기다릴 초를 읽는다. 본문 `parameters.retry_after` 가 먼저, 없으면 헤더.
+
+    Args:
+        resp: 텔레그램 응답.
+
+    Returns:
+        대기 초. 읽을 수 없으면 None.
+    """
     try:
         value = resp.json().get("parameters", {}).get("retry_after")
     except ValueError:
@@ -198,9 +278,19 @@ class ConsoleNotifier:
     """토큰 없이 워커를 돌려볼 때 쓰는 채널. 터미널에 찍기만 한다."""
 
     def __init__(self) -> None:
+        """보낸 메시지를 `sent` 에 쌓는 빈 채널을 만든다."""
         self.sent: list[tuple[str, str]] = []
 
     async def send(self, chat_id: str, text: str) -> bool:
+        """메시지를 터미널에 찍고 `sent` 에 남긴다.
+
+        Args:
+            chat_id: 받는 대화방 ID(표시용).
+            text: 메시지.
+
+        Returns:
+            언제나 True.
+        """
         self.sent.append((chat_id, text))
         print(f"\n─── to {chat_id} ───\n{text}\n")
         return True

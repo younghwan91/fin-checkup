@@ -43,7 +43,12 @@ Kind = Literal["ratio", "pct", "growth", "value", "minus"]
 
 @dataclass(frozen=True)
 class Recipe:
-    """지표 하나를 어떤 숫자로 어떻게 계산하나. engine.METRIC_DEFS 와 1:1."""
+    """지표 하나를 어떤 숫자로 어떻게 계산하나. engine.METRIC_DEFS 와 1:1.
+
+    Attributes:
+        kind: 계산 모양(비율·백분율·증가율·값·뺄셈).
+        fields: 계산에 넣는 Financials 필드 이름, 계산식 순서.
+    """
 
     kind: Kind
     fields: tuple[str, ...]
@@ -82,6 +87,8 @@ ROUNDING_NOTE = "금액은 읽기 쉽게 억 원 단위로 반올림해 적었�
 
 @dataclass(frozen=True)
 class Input:
+    """계산식에 넣는 공시 숫자 하나 — 계정 이름·실린 표·사업연도·값."""
+
     label: str
     #: 이 숫자가 실린 표 (재무상태표·손익계산서·현금흐름표).
     statement: str
@@ -92,6 +99,8 @@ class Input:
 
 @dataclass(frozen=True)
 class WorkedExample:
+    """한 회사의 숫자로 풀어 쓴 계산 과정 하나."""
+
     key: str
     year: int
     inputs: tuple[Input, ...]
@@ -102,7 +111,15 @@ class WorkedExample:
 
 
 def money_text(value: float, currency: str = "KRW") -> str:
-    """계산 과정용 금액. 원화는 억 원 단위(쉼표), 1억 미만은 원 단위. 다른 통화는 원래 숫자."""
+    """계산 과정용 금액. 원화는 억 원 단위(쉼표), 1억 미만은 원 단위. 다른 통화는 원래 숫자.
+
+    Args:
+        value: 금액.
+        currency: 통화 코드.
+
+    Returns:
+        계산식에 쓸 금액 문자열.
+    """
     if currency != "KRW":
         symbol = "$" if currency == "USD" else f"{currency} "
         return f"{symbol}{value:,.0f}"
@@ -112,6 +129,18 @@ def money_text(value: float, currency: str = "KRW") -> str:
 
 
 def result_text(metric: Metric, currency: str = "KRW") -> str:
+    """엔진이 낸 값을 계산 결과 모양으로.
+
+    Args:
+        metric: 값이 있는 지표.
+        currency: 금액 지표에 쓸 통화.
+
+    Returns:
+        "2.18%" 같은 결과 문자열.
+
+    Raises:
+        AssertionError: metric.value 가 None 일 때.
+    """
     assert metric.value is not None
     if metric.unit == MONEY:
         return money_text(metric.value, currency)
@@ -119,12 +148,30 @@ def result_text(metric: Metric, currency: str = "KRW") -> str:
 
 
 def _prior(history: Sequence[Financials], latest: Financials) -> Financials | None:
+    """증가율 계산에 쓸 '작년' 재무.
+
+    Args:
+        history: 회사의 재무 이력.
+        latest: 올해 재무.
+
+    Returns:
+        비교 기준 재무, 없으면 None.
+    """
     # service.run 과 같은 규칙 — 올해 보고서의 전기 열, 없으면 바로 앞 사업연도만 '작년' 이다.
     previous = next((f for f in history if f.bsns_year == latest.bsns_year - 1), None)
     return comparison_base(latest, previous)
 
 
 def _label(field: str, fin: Financials) -> str:
+    """계산식에 적을 계정 이름(이자비용은 실제로 가져온 계정).
+
+    Args:
+        field: Financials 필드 이름.
+        fin: 그 숫자가 있는 재무.
+
+    Returns:
+        화면에 적을 계정 이름.
+    """
     label, _ = FIELDS[field]
     if field == "interest_expense" and fin.interest_expense_source is not None:
         # 이자비용을 어느 계정에서 가져왔는지 그대로 적는다. 표 이름은 Input.statement 가 따로 말한다.
@@ -133,6 +180,16 @@ def _label(field: str, fin: Financials) -> str:
 
 
 def _input(field: str, fin: Financials, currency: str) -> Input | None:
+    """재무의 필드 하나를 계산식 입력으로.
+
+    Args:
+        field: Financials 필드 이름.
+        fin: 그 숫자가 있는 재무.
+        currency: 금액에 쓸 통화.
+
+    Returns:
+        계산식 입력, 값이 없으면 None.
+    """
     value = getattr(fin, field)
     if value is None:
         return None
@@ -145,7 +202,19 @@ def _input(field: str, fin: Financials, currency: str) -> Input | None:
 def worked_example(
     metric: Metric, history: Sequence[Financials], currency: str = "KRW"
 ) -> WorkedExample | None:
-    """이 회사의 숫자로 계산 과정을 만든다. 엔진 값이 없거나(⚫·규칙 판정) 숫자가 모자라면 None."""
+    """이 회사의 숫자로 계산 과정을 만든다. 엔진 값이 없거나(⚫·규칙 판정) 숫자가 모자라면 None.
+
+    Args:
+        metric: 엔진이 계산한 지표.
+        history: 회사의 재무 이력.
+        currency: 금액에 쓸 통화.
+
+    Returns:
+        계산 과정, 만들 수 없으면 None.
+
+    Raises:
+        KeyError: `RECIPES` 에 없는 지표 key 일 때.
+    """
     if metric.value is None or not history:
         return None
     recipe = RECIPES[metric.key]
@@ -186,7 +255,17 @@ def worked_example(
 
 
 def recompute(example: WorkedExample) -> float:
-    """입력 숫자만으로 다시 계산한 값 — 테스트가 엔진 값과 견준다."""
+    """입력 숫자만으로 다시 계산한 값 — 테스트가 엔진 값과 견준다.
+
+    Args:
+        example: 계산 과정.
+
+    Returns:
+        입력 숫자로 다시 계산한 값.
+
+    Raises:
+        KeyError: `RECIPES` 에 없는 지표 key 일 때.
+    """
     kind = RECIPES[example.key].kind
     values = [i.value for i in example.inputs]
     if kind == "value":

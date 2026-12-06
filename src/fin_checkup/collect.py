@@ -30,6 +30,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date
+from typing import Any
 
 import httpx
 
@@ -58,7 +59,10 @@ _KEY_IN_URL = re.compile(r"(crtfc_key=)[^&\s'\"]+")
 
 @dataclass
 class CollectSummary:
-    """수집 결과. `to_dict()` 가 워크플로가 읽는 JSON 이다 (키 이름을 바꾸면 collect.yml 도 고친다)."""
+    """수집 결과. `to_dict()` 가 워크플로가 읽는 JSON 이다 (키 이름을 바꾸면 collect.yml 도 고친다).
+
+    필드마다의 뜻은 각 필드 위 주석에 있다.
+    """
 
     years: list[int]
     #: 이번 실행에 쓸 수 있었던 호출 수 (요청 예산과 오늘 남은 일별 허용량 중 작은 쪽).
@@ -90,15 +94,28 @@ class CollectSummary:
 
     @property
     def new_data(self) -> bool:
-        """사이트에 보이는 데이터가 늘었나 (재무·기업개황)."""
+        """사이트에 보이는 데이터가 늘었나 (재무·기업개황).
+
+        Returns:
+            재무·기업개황·분기 주요계정 중 하나라도 새로 받았으면 True.
+        """
         return bool(self.fetched or self.companies or self.quarter_fetched)
 
     @property
     def changed(self) -> bool:
-        """스냅샷으로 남길 게 있나. 빈 응답 기록도 넣는다 — 안 남기면 다음 실행이 같은 회사를 또 묻는다."""
+        """스냅샷으로 남길 게 있나. 빈 응답 기록도 넣는다 — 안 남기면 다음 실행이 같은 회사를 또 묻는다.
+
+        Returns:
+            새 데이터나 빈 응답 기록이 있으면 True.
+        """
         return self.new_data or bool(self.empty)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
+        """워크플로가 읽는 JSON 형태로 바꾼다.
+
+        Returns:
+            모든 필드에 `new_data`·`changed` 를 더한 dict. `errors` 는 앞 20개만 남긴다.
+        """
         data = asdict(self)
         data["errors"] = data["errors"][:20]
         data["new_data"] = self.new_data
@@ -107,6 +124,15 @@ class CollectSummary:
 
 
 def _safe(message: str, settings: Settings) -> str:
+    """메시지에서 DART 인증키를 가린다.
+
+    Args:
+        message: 찍을 메시지.
+        settings: 가릴 인증키를 담은 설정.
+
+    Returns:
+        인증키 원문과 URL 의 `crtfc_key=` 값을 `***` 로 바꾼 메시지.
+    """
     key = settings.dart_api_key.strip()
     if key:
         message = message.replace(key, "***")
@@ -124,7 +150,22 @@ async def collect(
     progress: Callable[[str], None] = print,
     clock: Callable[[], float] = time.monotonic,
 ) -> CollectSummary:
-    """예산 안에서 빈 곳을 채운다. 예외로 끝나지 않는다 — 멈춘 이유는 `summary.stopped`."""
+    """예산 안에서 빈 곳을 채운다. 예외로 끝나지 않는다 — 멈춘 이유는 `summary.stopped`.
+
+    Args:
+        cache: 읽고 쓸 캐시.
+        settings: DART 인증키·일별 허용량·타임아웃 설정.
+        budget: 이번 실행에 쓸 최대 호출 수. 오늘 남은 일별 허용량이 더 작으면 그쪽을 쓴다.
+        years: 수집할 사업연도. 없으면 `fiscal.collect_years` 기본값.
+        today: 기준 날짜. 없으면 오늘(KST).
+        max_seconds: 이 시간을 넘으면 멈춘다. 없거나 0 이면 시간 제한 없음.
+        limit: 0 이 아니면 상장사를 앞에서부터 이만큼만 본다.
+        progress: 진행 상황을 받을 함수.
+        clock: 경과 시간을 잴 단조 시계.
+
+    Returns:
+        수집 결과와 멈춘 이유.
+    """
     today = today or kst_today()
     years = list(years) if years else collect_years(today)
     service = CheckupService(cache, settings)
@@ -140,10 +181,26 @@ async def collect(
     service.http = http
 
     def fits(calls: int) -> bool:
+        """호출을 이만큼 더 해도 예산 안인지 본다.
+
+        Args:
+            calls: 더 할 호출 수.
+
+        Returns:
+            예산 안이면 True.
+        """
         return service.calls_made + calls <= allowed
 
     def failed(label: str, exc: Exception) -> bool:
-        """오류 하나를 세고, 멈춰야 하면 True."""
+        """오류 하나를 세고, 멈춰야 하면 True.
+
+        Args:
+            label: 오류 메시지 앞에 붙일 대상 이름.
+            exc: 난 예외.
+
+        Returns:
+            인증키 문제이거나 오류가 연달아 한도에 닿아 멈춰야 하면 True.
+        """
         nonlocal errors_in_row
         summary.failed += 1
         errors_in_row += 1

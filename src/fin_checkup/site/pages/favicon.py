@@ -21,11 +21,20 @@ SIZE = 32
 
 
 def favicon_svg() -> str:
+    """어두운 화면이면 어두운 마크로 바뀌는 SVG 파비콘.
+
+    Returns:
+        SVG 문서.
+    """
     return adaptive_mark_svg()
 
 
 def favicon_ico() -> bytes:
-    """32×32 · 32비트 BMP 한 장을 담은 ICO."""
+    """32×32 · 32비트 BMP 한 장을 담은 ICO.
+
+    Returns:
+        ICO 파일 바이트.
+    """
     image = draw_mark(SIZE)
     # BMP 는 BGRA, 아래 줄부터.
     rows = [
@@ -45,5 +54,13 @@ def favicon_ico() -> bytes:
 
 @page("favicon")
 def favicon_files(site: Site) -> Iterator[Output]:
+    """`favicon.svg` 와 `favicon.ico`.
+
+    Args:
+        site: 이번 빌드 (쓰지 않는다 — 페이지 빌더 모양을 맞춘다).
+
+    Yields:
+        파비콘 두 파일.
+    """
     yield Output("favicon.svg", favicon_svg())
     yield Output("favicon.ico", favicon_ico())
