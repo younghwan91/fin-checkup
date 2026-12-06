@@ -118,6 +118,49 @@ https://younghwan91.github.io/fin-checkup/llms.txt 를 읽고 그 방법대로 �
 - **경계값 근거**: 🟢/🟡/🔴 경계는 실제 상장사 분포(분위수)에 맞췄으며 [`metrics/engine.py`](src/fin_checkup/metrics/engine.py) 주석에 근거가 있습니다.
 - **면책**: 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
 
+## 설정
+
+키가 없어도 `checkup` 과 MCP 서버는 공개 사이트 데이터로 동작합니다. 키가 필요한 일을 할 때만 아래 값을 넣습니다.
+설정은 환경변수 → 작업 폴더의 `.env` → 사용자 설정 파일(`~/.config/fin-checkup/.env`) 순서로 읽습니다.
+`cli setup` 은 DART 인증키를 사용자 설정 파일에 저장하고, 키를 화면과 로그에 출력하지 않습니다. 예시는 [`.env.example`](.env.example) 에 있습니다.
+
+| 이름 | 필요한 경우 | 설명 |
+|---|---|---|
+| `DART_API_KEY` | DART 에서 직접 받을 때 (`sync`·`collect`·`poll`·다른 사업연도 진단) | [OpenDART](https://opendart.fss.or.kr) 에서 무료로 발급합니다 |
+| `SEC_USER_AGENT` | `us` (미국 기업) | SEC 가 요구하는 연락처입니다. 예: `fin-checkup you@example.com` |
+| `TELEGRAM_BOT_TOKEN` | `bot`·`poll` 발송 | 없으면 `poll` 은 콘솔에만 출력합니다 |
+| `FIN_CHECKUP_DB_PATH` | 선택 | 캐시 DB 경로입니다. 기본값은 `data/fin_checkup.duckdb` 입니다 |
+| `DART_MIN_DELAY` · `DART_DAILY_QUOTA` | 선택 | DART 호출 간격(기본 0.3초)과 일별 호출 기준선(기본 20,000건)입니다. 오늘 사용량은 `cli budget` 으로 봅니다 |
+| `FIN_CHECKUP_MCP_SOURCE` | 선택 (MCP) | `site`(공개 사이트만)·`dart`(늘 DART)·`local`(로컬 캐시) 중 하나입니다. 비우면 공개 사이트를 읽고, 키가 있으면 사이트에 없는 연도만 DART 에서 받습니다 |
+| `FIN_CHECKUP_CONFIG_DIR` | 선택 | 사용자 설정 폴더 위치를 바꿉니다 |
+
+전체 환경 변수 목록은 [`ARCHITECTURE.md`](ARCHITECTURE.md#4-외부-연동-명세) 에 있습니다.
+
+## 저장소 구성
+
+```text
+fin-checkup/
+├── src/fin_checkup/
+│   ├── cli.py          터미널 명령 (checkup · us · sync · collect · poll · serve …)
+│   ├── app.py          Streamlit 화면
+│   ├── service.py      캐시와 DART 를 묶어 진단 결과를 만드는 공통 계층
+│   ├── dart/ · sec/    DART·SEC EDGAR 수집과 정규화
+│   ├── metrics/        지표 17개 계산과 신호등 판정 (경계값 근거 주석)
+│   ├── explain/        지표·위험 신호·공시 해설 문장
+│   ├── storage/        DuckDB 캐시
+│   ├── alerts/         위험 공시 알림 (텔레그램)
+│   ├── api/            HTTP API (FastAPI)
+│   ├── mcp/            MCP 서버
+│   └── site/           정적 사이트 생성기 (GitHub Pages)
+├── tests/              pytest — .env 없이 돕니다
+├── scripts/            스냅샷 올리기·받기, 릴리스, 분석 도구
+├── docs/               운영·규제 원칙·에이전트 연동·정적 API 문서
+├── plugins/fin-checkup/  Claude Code 플러그인과 스킬 원본
+└── mcpb/               Claude Desktop 확장 번들
+```
+
+구성 요소 사이의 데이터 흐름과 외부 연동은 [`ARCHITECTURE.md`](ARCHITECTURE.md) 에 있습니다.
+
 ## 문서
 
 | 문서 | 내용 |
