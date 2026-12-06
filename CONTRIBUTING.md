@@ -21,6 +21,30 @@ uv run ruff check src tests scripts         # CI 가 막는 린트
 `DART_API_KEY=...` 를 넣으세요. 키는 커밋하지 않습니다(`.gitignore` 에 있음). 자기 키를 포크·배포물에 섞으면
 DART 이용약관 제19조 위반입니다.
 
+### 커밋 전 검사 (pre-commit)
+
+```bash
+uvx pre-commit install                      # 한 번만 — 이후 git commit 때마다 돕니다
+uvx pre-commit run --all-files              # 전체 파일에 한 번 돌려 보기
+```
+
+`.pre-commit-config.yaml` 은 `ruff check --fix`(`src`·`tests`·`scripts`), YAML·TOML 문법, 파일 끝 줄바꿈·줄 끝 공백,
+큰 파일(1MB 초과), 개인 키, `.env` 파일 커밋을 봅니다. `ruff format` 훅은 일부러 넣지 않았습니다(아래 커밋·PR 참고).
+
+### CI 가 돌리는 것
+
+`.github/workflows/ci.yml` 의 잡은 서로 기다리지 않고 따로 돕니다.
+
+| 잡 | 하는 일 | 병합을 막나 |
+| --- | --- | --- |
+| `lint` | `uv run ruff check src tests scripts` | 막습니다 |
+| `test (3.11)` · `test (3.13)` | `uv run pytest -q` (한국어 글꼴을 깔고 그리기 테스트까지) | 막습니다 |
+| `mcpb` | Claude Desktop 번들을 만들어 띄워 봅니다 | 막습니다 |
+| `typecheck` | `mypy src/fin_checkup` (설정은 `pyproject.toml` 의 `[tool.mypy]`) | 아직 막지 않습니다 |
+
+`typecheck` 는 타입 힌트가 다 붙어 오류가 0 이 되면 막는 검사로 바꿉니다. 그 전이라도 새 코드에는 힌트를 붙이고,
+PR 이 오류 수를 늘리지 않는지 잡 로그로 봐 주세요.
+
 ## 넘지 않는 선
 
 자세한 이유는 [`docs/REGULATORY.md`](docs/REGULATORY.md). PR 템플릿의 체크리스트가 같은 내용입니다.
@@ -85,7 +109,7 @@ DART 이용약관 제19조 위반입니다.
 - 고친 것에는 테스트를 붙입니다. 실패하는 테스트를 먼저 쓰고 고치면 리뷰가 빠릅니다.
 - 커밋 메시지는 [Conventional Commits](https://www.conventionalcommits.org/ko/) 형식, 한국어 권장:
   `fix(format): 1조 직전 금액이 '10,000억원' 으로 나오던 것`. 본문에는 **무엇이 문제였나(실패 시나리오)** 를 적습니다.
-- CI 가 `pytest`·`ruff check` 를 3.11·3.13 에서 돌립니다. 둘 다 녹색이어야 병합됩니다.
+- CI 가 `ruff check` 와 `pytest`(3.11·3.13)를 돌립니다. 둘 다 녹색이어야 병합됩니다(위 [CI 가 돌리는 것](#ci-가-돌리는-것)).
 
 ## 행동 규범
 
@@ -100,6 +124,9 @@ Contributions of code, explanatory text and data-error reports are welcome.
 
 - **Setup:** `uv sync --all-extras`, then `uv run pytest -q` and `uv run ruff check src tests scripts`. Tests need no `.env` and no
   network — a settings fixture injects a fake key and site tests build from a seeded temporary cache.
+  Optional: `uvx pre-commit install` runs `ruff check --fix` and basic file checks on each commit (no `ruff format`).
+- **CI:** `lint` (ruff check), `test (3.11)`/`test (3.13)` (pytest) and `mcpb` (bundle build) must pass; `typecheck` (mypy) runs
+  but does not block yet — it becomes blocking once the type-error count reaches zero.
 - **Red lines** (`docs/REGULATORY.md`): no stock recommendations or buy/sell wording, no rankings or "top N" lists (Korean law treats
   that as unregistered investment advice); always show the formula and thresholds; missing data is ⚫, never 0; ⊘ (not applicable)
   only when a ratio is computable but meaningless for a sector, always with what to look at instead; **do not change the threshold
