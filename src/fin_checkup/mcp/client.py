@@ -20,9 +20,8 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,11 +29,12 @@ from typing import Any, Protocol
 
 import httpx
 
+from fin_checkup.mcp.settings import DEFAULT_BASE_URL, DEFAULT_TTL_SECONDS, McpSettings
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = "https://younghwan91.github.io/fin-checkup/"
-#: 사이트의 `Cache-Control: max-age=600` 과 같은 값.
-DEFAULT_TTL_SECONDS = 600.0
+# `DEFAULT_BASE_URL`·`DEFAULT_TTL_SECONDS` 와 환경변수 읽기는 `mcp.settings` 한 곳에 있다 — 여기서는 이름만 그대로 쓴다.
+
 #: 디스크 캐시 파일 상한. 회사 JSON 하나가 ~13KB 라 이 정도면 수 MB 다.
 DISK_CACHE_MAX_FILES = 400
 USER_AGENT = "fin-checkup-mcp/0.1 (+https://github.com/younghwan91/fin-checkup)"
@@ -73,15 +73,6 @@ class Source(Protocol):
     async def disclosures(self) -> Fetched: ...
 
     async def aclose(self) -> None: ...
-
-
-def default_cache_dir(env: dict[str, str] | None = None) -> Path:
-    env = dict(os.environ if env is None else env)
-    explicit = env.get("FIN_CHECKUP_MCP_CACHE_DIR")
-    if explicit:
-        return Path(explicit).expanduser()
-    base = env.get("XDG_CACHE_HOME") or Path.home() / ".cache"
-    return Path(base) / "fin-checkup-mcp"
 
 
 def _normalize_base(url: str) -> str:
@@ -362,31 +353,30 @@ def _settings() -> Any:
     return Settings()
 
 
-def source_from_env(env: dict[str, str] | None = None, settings: Any = None) -> Source:
-    """환경변수로 출처를 고른다.
+def source_from_env(env: Mapping[str, str] | None = None, settings: Any = None) -> Source:
+    """환경변수(`McpSettings`, 기본은 지금의 `os.environ`)로 출처를 고른다.
 
     - `FIN_CHECKUP_MCP_SOURCE=local` 로컬 DuckDB 캐시(DART 호출 0).
     - `site` 공개 사이트만(키가 있어도 DART 를 부르지 않는다).
     - `dart` 진단은 늘 개인 키로 DART 에서 받는다.
     - 비우면: 공개 사이트. DART 인증키가 설정돼 있으면 사이트에 없는 회사·연도만 DART 에서 받는다(`site+dart`).
+
+    DB 위치: `local` 은 환경변수 `FIN_CHECKUP_DB_PATH` > `Settings.fin_checkup_db_path`(작업 폴더 `.env`·사용자 설정
+    파일 — CLI 와 같은 캐시. 전에는 파일에 적은 값을 무시하고 `data/fin_checkup.duckdb` 를 열었다).
+    `site+dart`·`dart` 의 개인 캐시는 환경변수가 없으면 `<캐시 폴더>/dart.duckdb` — 설정 파일의 CLI 캐시를 쓰지 않는다
+    (DuckDB 는 writer 가 하나라 `serve`·수집과 부딪치지 않게).
     """
-    env = dict(os.environ if env is None else env)
-    base_url = env.get("FIN_CHECKUP_MCP_BASE_URL") or DEFAULT_BASE_URL
-    choice = (env.get("FIN_CHECKUP_MCP_SOURCE") or "").strip().lower()
-    if choice == "local":
-        db_path = env.get("FIN_CHECKUP_DB_PATH") or "data/fin_checkup.duckdb"
-        return LocalSource(db_path, base_url=base_url)
-    ttl = float(env.get("FIN_CHECKUP_MCP_TTL") or DEFAULT_TTL_SECONDS)
-    no_disk = (env.get("FIN_CHECKUP_MCP_CACHE_DIR") or "").strip().lower() in {"off", "none", "0"}
-    cache_dir = None if no_disk else default_cache_dir(env)
-    site = SiteSource(base_url, cache_dir=cache_dir, ttl=ttl)
-    if choice == "site":
+    mcp = McpSettings.from_env(env)
+    if mcp.source == "local":
+        db_path = mcp.db_path or (settings if settings is not None else _settings()).fin_checkup_db_path
+        return LocalSource(db_path, base_url=mcp.base_url)
+    site = SiteSource(mcp.base_url, cache_dir=mcp.site_cache_dir, ttl=mcp.ttl)
+    if mcp.source == "site":
         return site
     settings = settings if settings is not None else _settings()
-    if choice == "dart" or settings.has_api_key:
+    if mcp.source == "dart" or settings.has_api_key:
         from fin_checkup.mcp.live import DartLiveSource
 
-        live_dir = default_cache_dir({k: v for k, v in env.items() if k != "FIN_CHECKUP_MCP_CACHE_DIR"}) if no_disk else cache_dir
-        db_path = env.get("FIN_CHECKUP_DB_PATH") or str(Path(live_dir) / "dart.duckdb")
-        return DartLiveSource(site, settings, db_path, always_live=choice == "dart")
+        live_db = mcp.db_path or str(mcp.cache_root() / "dart.duckdb")
+        return DartLiveSource(site, settings, live_db, always_live=mcp.source == "dart")
     return site

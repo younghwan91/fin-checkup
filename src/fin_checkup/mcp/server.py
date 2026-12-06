@@ -108,7 +108,12 @@ def build_server(source: Source) -> MCPServer:
         query: Annotated[
             str, Field(description="회사 이름·종목코드·초성 / company name, stock code, or initials")
         ],
-        limit: Annotated[int, Field(description="최대 결과 수 (1~50) / max results", ge=1, le=50)] = 10,
+        limit: Annotated[
+            int,
+            Field(
+                description=f"최대 결과 수 (1~{core.SEARCH_LIMIT_MAX}) / max results", ge=1, le=core.SEARCH_LIMIT_MAX
+            ),
+        ] = core.SEARCH_LIMIT,
     ) -> dict[str, Any]:
         return await guarded(core.search_companies(source, query, limit))
 
@@ -169,7 +174,9 @@ def build_server(source: Source) -> MCPServer:
         companies: Annotated[
             list[str],
             Field(
-                description="회사 이름 또는 종목코드 2~4개 / 2-4 names or codes", min_length=2, max_length=4
+                description="회사 이름 또는 종목코드 2~4개 / 2-4 names or codes",
+                min_length=2,
+                max_length=core.MAX_COMPARE,
             ),
         ],
     ) -> dict[str, Any]:
@@ -190,8 +197,12 @@ def build_server(source: Source) -> MCPServer:
             str | None,
             Field(description="회사 이름 또는 종목코드. 비우면 시장 전체 / company; omit for market-wide"),
         ] = None,
-        days: Annotated[int, Field(description="최근 며칠 (1~수집 기간) / last N days", ge=1, le=31)] = 7,
-        limit: Annotated[int, Field(description="최대 건수 / max items", ge=1, le=100)] = 30,
+        days: Annotated[
+            int, Field(description="최근 며칠 (1~수집 기간) / last N days", ge=1, le=31)
+        ] = core.DISCLOSURE_DAYS,
+        limit: Annotated[
+            int, Field(description="최대 건수 / max items", ge=1, le=core.DISCLOSURE_LIMIT_MAX)
+        ] = core.DISCLOSURE_LIMIT,
     ) -> dict[str, Any]:
         return await guarded(core.recent_risk_disclosures(source, company, days, limit))
 

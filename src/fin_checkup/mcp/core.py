@@ -18,6 +18,7 @@ from fin_checkup.clock import KST
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, explainers, get_disclosure_explainer, get_explainer, why_color
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
+from fin_checkup.mcp.schemas import CompanyBrief, DisclosureView, MetricView
 from fin_checkup.metrics import engine
 from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
@@ -27,7 +28,13 @@ from fin_checkup.site.hangul import normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
 MAX_COMPARE = 4
+#: 회사 찾기 결과 수 — 기본값 / 상한. 위험 공시 목록 건수 — 기본값 / 상한, 기본 기간(일).
+#: MCP 도구 입력 범위(`server.py` 의 Field)도 이 값을 쓴다 — 두 곳이 어긋나지 않게.
 SEARCH_LIMIT = 10
+SEARCH_LIMIT_MAX = 50
+DISCLOSURE_LIMIT = 30
+DISCLOSURE_LIMIT_MAX = 100
+DISCLOSURE_DAYS = 7
 #: 신호를 보여 주는 순서. 나쁜 쪽부터 줄 세우지 않는다 — 신호등 순서 그대로.
 SIGNAL_ORDER = (
     Signal.GREEN,
@@ -136,7 +143,7 @@ def _search(items: list[dict[str, Any]], query: str, limit: int) -> list[tuple[i
     return hits[:limit]
 
 
-def _company_brief(source: Source, item: dict[str, Any]) -> dict[str, Any]:
+def _company_brief(source: Source, item: dict[str, Any]) -> CompanyBrief:
     code = str(item.get("code", ""))
     return {
         "name": item.get("name"),
@@ -167,7 +174,7 @@ async def search_companies(source: Source, query: str, limit: int = SEARCH_LIMIT
         raise ToolInputError(
             "검색어가 비어 있습니다. 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ)을 넣어 주세요."
         )
-    limit = max(1, min(int(limit), 50))
+    limit = max(1, min(int(limit), SEARCH_LIMIT_MAX))
     items = await _index_items(source)
     hits = _search(items, query, limit)
     if not hits and await _refresh(source):
@@ -312,7 +319,7 @@ def _signal_text(signal: dict[str, Any]) -> str:
     return f"{signal.get('emoji', '')} {signal.get('label', '')}".strip()
 
 
-def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, currency: str) -> dict[str, Any]:
+def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, currency: str) -> MetricView:
     peer = raw.get("peer") if isinstance(raw.get("peer"), dict) else None
     delta = raw.get("delta") if isinstance(raw.get("delta"), dict) else None
     signal = raw.get("signal") or {}
@@ -346,7 +353,7 @@ def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, cur
     }
 
 
-def _counts(metrics: list[dict[str, Any]]) -> dict[str, int]:
+def _counts(metrics: list[MetricView]) -> dict[str, int]:
     counts = {f"{s.emoji} {s.label}": 0 for s in SIGNAL_ORDER}
     for m in metrics:
         key = m.get("signal_key")
@@ -358,7 +365,9 @@ def _counts(metrics: list[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
-def _summary(doc: dict[str, Any], metrics: list[dict[str, Any]], disclosures: list[dict] | None) -> list[str]:
+def _summary(
+    doc: dict[str, Any], metrics: list[MetricView], disclosures: list[DisclosureView] | None
+) -> list[str]:
     company = doc.get("company") or {}
     report = doc.get("report") or {}
     fs = {"CFS": "연결", "OFS": "개별"}.get(report.get("fs_div"), report.get("fs_div") or "")
@@ -383,7 +392,7 @@ def _summary(doc: dict[str, Any], metrics: list[dict[str, Any]], disclosures: li
     return facts
 
 
-def _disclosure_view(source: Source, item: Any) -> dict[str, Any]:
+def _disclosure_view(source: Source, item: Any) -> DisclosureView:
     try:
         what = get_disclosure_explainer(item.kind).what
     except KeyError:
@@ -674,14 +683,14 @@ def explain_metric(source: Source, key_or_label: str) -> dict[str, Any]:
 
 
 async def recent_risk_disclosures(
-    source: Source, company: str | None = None, days: int = 7, limit: int = 30
+    source: Source, company: str | None = None, days: int = DISCLOSURE_DAYS, limit: int = DISCLOSURE_LIMIT
 ) -> dict[str, Any]:
     feed, problem, fetched = await _feed(source)
     if feed is None:
         raise SourceError(problem or "최근 위험 공시 목록을 불러오지 못했습니다.")
     window = (feed.end - feed.begin).days + 1
     days = max(1, min(int(days), window))
-    limit = max(1, min(int(limit), 100))
+    limit = max(1, min(int(limit), DISCLOSURE_LIMIT_MAX))
     since = feed.end - timedelta(days=days - 1)
 
     target = None

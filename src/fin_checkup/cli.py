@@ -163,12 +163,16 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
     계산하지 않고 사이트의 신호를 그대로 옮기며, 출처와 기준일을 화면에 적는다.
     """
     from fin_checkup.mcp import core
-    from fin_checkup.mcp.client import DEFAULT_BASE_URL, SiteSource, SourceError, default_cache_dir
+    from fin_checkup.mcp.client import SiteSource, SourceError
+    from fin_checkup.mcp.settings import McpSettings
     from fin_checkup.metrics.engine import CheckupResult
     from fin_checkup.metrics.redflags import RedFlag
 
-    base_url = os.environ.get("FIN_CHECKUP_MCP_BASE_URL") or DEFAULT_BASE_URL
-    source = SiteSource(base_url, cache_dir=default_cache_dir())
+    # MCP 서버와 같은 환경변수·같은 디스크 캐시. `FIN_CHECKUP_MCP_CACHE_DIR=off` 면 메모리만
+    # (전에는 작업 폴더에 'off' 라는 캐시 폴더를 만들었다).
+    mcp = McpSettings.from_env()
+    base_url = mcp.base_url
+    source = SiteSource(base_url, cache_dir=mcp.site_cache_dir, ttl=mcp.ttl)
     try:
         out = await core.diagnose_company(source, args.query, args.year)
         doc = (await source.company(out["company"]["stock_code"])).data if out["status"] == "ok" else None
