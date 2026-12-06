@@ -45,7 +45,14 @@ ALLOWED_SENTENCES: tuple[str, ...] = (
 
 
 def find(text: str) -> list[str]:
-    """text 에 들어 있는 금지 표현 목록 (없으면 빈 목록)."""
+    """text 에 들어 있는 금지 표현 목록 (없으면 빈 목록).
+
+    Args:
+        text: 검사할 문장.
+
+    Returns:
+        `BANNED_PHRASES` 순서대로, text 에 들어 있는 표현.
+    """
     return [phrase for phrase in BANNED_PHRASES if phrase in text]
 
 
@@ -54,6 +61,13 @@ def find_outside_allowed(text: str, proper_nouns: Iterable[str] = ()) -> list[st
 
     고유명사는 우리가 쓴 문장이 아니다 — 회사 이름에 '대박' 이 있다고 배포를 막을 수는 없다.
     정확히 같은 문자열만 걷어낸다.
+
+    Args:
+        text: 검사할 문장.
+        proper_nouns: 걷어낼 고유명사(회사 이름 등).
+
+    Returns:
+        허용 문장·고유명사를 뺀 뒤에도 남는 금지 표현 목록.
     """
     if not find(text):
         return []
@@ -67,7 +81,14 @@ def find_outside_allowed(text: str, proper_nouns: Iterable[str] = ()) -> list[st
 
 
 def iter_strings(obj: object) -> Iterator[str]:
-    """dataclass·튜플·dict 안의 문자열을 전부 꺼낸다. Enum 값은 코드라 건너뛴다."""
+    """dataclass·튜플·dict 안의 문자열을 전부 꺼낸다. Enum 값은 코드라 건너뛴다.
+
+    Args:
+        obj: 훑을 값(문자열·dataclass 인스턴스·dict·반복 가능한 값).
+
+    Yields:
+        obj 안에서 찾은 문자열 하나씩(dict 는 키와 값 모두).
+    """
     if isinstance(obj, Enum):
         return
     if isinstance(obj, str):
@@ -93,6 +114,9 @@ def explain_texts() -> Iterator[tuple[str, str]]:
 
     모듈 수준 값(상수·표·dataclass 목록)을 전부 훑는다. 함수가 그때그때 만드는 문장
     (`why.py`)은 그 모듈의 테스트가 결과 문장을 검사한다.
+
+    Yields:
+        ("explain/<모듈>.py:<이름>", 문장) 쌍.
     """
     import fin_checkup.explain as package
 

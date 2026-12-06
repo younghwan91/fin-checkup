@@ -74,12 +74,22 @@ REFERENCES: dict[str, dict[Market, str]] = {
 
 
 def reference_for(key: str, market: Market | None) -> str:
-    """그 시장의 관련 규정 안내. 유가증권·코스닥이 아니거나 시장을 모르면 빈 문자열."""
+    """그 시장의 관련 규정 안내. 유가증권·코스닥이 아니거나 시장을 모르면 빈 문자열.
+
+    Args:
+        key: 위험 신호 key.
+        market: 상장 시장.
+
+    Returns:
+        `REFERENCES` 의 안내 문장, 없으면 빈 문자열.
+    """
     return REFERENCES.get(key, {}).get(market, "") if market is not None else ""
 
 
 @dataclass(frozen=True)
 class RedFlag:
+    """재무제표로 확인된 위험 신호 하나 — key·이름·관측된 사실·관련 규정."""
+
     key: str
     label: str
     #: 관측된 사실. 해석이나 권유를 담지 않는다.
@@ -99,6 +109,14 @@ def detect_red_flags(
 
     금융업에는 이자보상배율 기반 판정을 적용하지 않는다 — 이자비용이 차입 원가가
     아니라 영업의 원가여서 1 미만이 정상이다.
+
+    Args:
+        history: 재무 이력(순서는 함수가 맞춘다).
+        sector: 업종 구분.
+        market: 상장 시장. 모르면 None.
+
+    Returns:
+        찾은 위험 신호 목록(없으면 빈 목록).
     """
     if not history:
         return []
@@ -110,6 +128,14 @@ def detect_red_flags(
         return flags
 
     def money(value: float | None) -> str:
+        """공시 통화로 쓴 금액(줄이지 않은 모양).
+
+        Args:
+            value: 금액.
+
+        Returns:
+            금액 문자열.
+        """
         # 공시 통화로 적는다. '원'을 박아두면 미국 기업에도 원이 붙는다.
         return format_money(value, latest.currency, compact=False)
 
@@ -192,11 +218,27 @@ def _skips_a_year(ordered: list[Financials], fin: Financials, streak: int) -> bo
 
     "N년 연속" 은 그 N년이 모두 있어야 말할 수 있다. 2022년이 없는데 2021·2023·2024년이
     적자라고 "3년 연속 … 2021~2024년" 이라 쓰면 데이터가 없는 해를 적자로 단정하게 된다.
+
+    Args:
+        ordered: 연도 오름차순 재무 이력.
+        fin: 지금 보는 해의 재무.
+        streak: 지금까지 센 연속 햇수.
+
+    Returns:
+        사이에 빠진 해가 있으면 True.
     """
     return fin.bsns_year != ordered[-1].bsns_year - streak
 
 
 def _trailing_loss_streak(ordered: list[Financials]) -> int:
+    """최신 해부터 거슬러 센 연속 영업손실 햇수.
+
+    Args:
+        ordered: 연도 오름차순 재무 이력.
+
+    Returns:
+        연속 햇수(빠진 해·단위 의심 해에서 끊는다).
+    """
     streak = 0
     for fin in reversed(ordered):
         if fin.unit_suspect or _skips_a_year(ordered, fin, streak):
@@ -209,6 +251,14 @@ def _trailing_loss_streak(ordered: list[Financials]) -> int:
 
 
 def _trailing_zombie_streak(ordered: list[Financials]) -> int:
+    """최신 해부터 거슬러 센, 이자보상배율이 `ZOMBIE_COVERAGE_MAX` 미만인 연속 햇수.
+
+    Args:
+        ordered: 연도 오름차순 재무 이력.
+
+    Returns:
+        연속 햇수(빠진 해·단위 의심 해·대체 이자비용에서 끊는다).
+    """
     streak = 0
     for fin in reversed(ordered):
         if fin.unit_suspect or _skips_a_year(ordered, fin, streak):

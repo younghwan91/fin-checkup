@@ -16,6 +16,8 @@ from fin_checkup.metrics import redflags as _rf
 
 @dataclass(frozen=True)
 class RedFlagExplainer:
+    """위험 신호 하나의 해설 — 제목·뜻·중요한 까닭·탐지 방법."""
+
     key: str
     #: 쉬운 제목. {…} 자리에 redflags.py 상수가 들어간다. 회사 화면 제목은 RedFlag.label(실제 해 수)을 쓴다.
     title_template: str
@@ -28,14 +30,29 @@ class RedFlagExplainer:
 
     @property
     def title(self) -> str:
+        """redflags.py 상수를 채운 쉬운 제목.
+
+        Returns:
+            `title_template` 에 경계값을 넣은 문자열.
+        """
         return self.title_template.format(**_thresholds())
 
     @property
     def detection(self) -> str:
+        """redflags.py 상수를 채운 탐지 방법 문장.
+
+        Returns:
+            `detection_template` 에 경계값을 넣은 문자열.
+        """
         return self.detection_template.format(**_thresholds())
 
 
 def _thresholds() -> dict[str, object]:
+    """해설 문장 자리표시자에 넣을 redflags.py 경계값.
+
+    Returns:
+        자리표시자 이름 → 상수 값.
+    """
     # 호출할 때마다 읽는다 — 상수를 바꾸면 문장이 바로 따라간다.
     return {
         "impairment_rate_min": _rf.IMPAIRMENT_RATE_MIN,
@@ -138,9 +155,24 @@ RED_FLAG_EXPLAINERS: dict[str, RedFlagExplainer] = {e.key: e for e in _ENTRIES}
 
 
 def get_red_flag_explainer(key: str) -> RedFlagExplainer:
-    """RedFlag.key 의 해설. 없는 key 면 KeyError."""
+    """RedFlag.key 의 해설. 없는 key 면 KeyError.
+
+    Args:
+        key: 위험 신호 key.
+
+    Returns:
+        그 key 의 해설.
+
+    Raises:
+        KeyError: 해설이 없는 key 일 때.
+    """
     return RED_FLAG_EXPLAINERS[key]
 
 
 def red_flag_explainers() -> tuple[RedFlagExplainer, ...]:
+    """위험 신호 해설 전부(정의한 순서).
+
+    Returns:
+        해설 튜플.
+    """
     return _ENTRIES

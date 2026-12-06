@@ -51,6 +51,14 @@ class DartLiveSource:
         *,
         always_live: bool = False,
     ) -> None:
+        """DART 실시간 출처를 만든다. 개인 캐시 DB 는 받을 때만 연다.
+
+        Args:
+            site: 먼저 볼 공개 사이트 출처.
+            settings: DART 인증키를 담은 `config.Settings`.
+            db_path: 개인 캐시 DuckDB 경로.
+            always_live: True 면 진단은 사이트를 보지 않고 늘 DART 에서 받는다(`dart` 모드).
+        """
         self.site = site
         self.settings = settings
         self.db_path = Path(db_path)
@@ -63,12 +71,24 @@ class DartLiveSource:
 
     @property
     def has_key(self) -> bool:
+        """개인 DART 인증키가 설정돼 있는가.
+
+        Returns:
+            `settings.has_api_key`.
+        """
         return bool(self.settings.has_api_key)
 
     # ── Source 프로토콜 ───────────────────────────────────────────
 
     async def search_index(self) -> Fetched:
-        """사이트 색인 + (키가 있으면) 개인 캐시의 고유번호 목록 중 사이트에 없는 회사."""
+        """사이트 색인 + (키가 있으면) 개인 캐시의 고유번호 목록 중 사이트에 없는 회사.
+
+        Returns:
+            합친 색인 문서. 사이트 TTL 동안은 기억한 것을 쓴다.
+
+        Raises:
+            SourceError: 사이트 색인을 받지 못했는데 키가 없거나, 개인 캐시도 읽지 못할 때.
+        """
         if self._index is not None and time.time() - self._index.fetched_at < self.site.ttl:
             return self._index
         site_index: Fetched | None = None
@@ -97,6 +117,19 @@ class DartLiveSource:
         return self._index
 
     async def company(self, stock_code: str, year: int | None = None) -> Fetched:
+        """사이트에 그 회사·연도가 있으면 사이트 문서, 없으면 DART 에서 받아 계산한 문서.
+
+        Args:
+            stock_code: 6자리 종목코드.
+            year: 사업연도. None 이면 사이트의 최신(사이트에 없으면 DART 의 최근 연도).
+
+        Returns:
+            회사 진단 문서.
+
+        Raises:
+            SourceError: 사이트를 받지 못했는데 키가 없을 때, 또는 DART 에서 받지 못할 때.
+            NotFound: DART 에도 그 회사·연도가 없을 때.
+        """
         if not self.always_live:
             try:
                 fetched = await self.site.company(stock_code, year)
@@ -111,17 +144,39 @@ class DartLiveSource:
         return await self.live_company(stock_code, year)
 
     async def build_info(self) -> Fetched:
+        """사이트의 신선도 문서를 그대로.
+
+        Returns:
+            `build.json` 문서.
+
+        Raises:
+            SourceError: 사이트에서 받지 못했을 때.
+        """
         return await self.site.build_info()
 
     async def disclosures(self) -> Fetched:
+        """사이트의 최근 위험 공시 문서를 그대로.
+
+        Returns:
+            `data/disclosures.json` 문서.
+
+        Raises:
+            SourceError: 사이트에서 받지 못했을 때.
+        """
         return await self.site.disclosures()
 
     async def aclose(self) -> None:
+        """사이트 출처를 닫는다(개인 캐시는 쓸 때마다 이미 닫혀 있다)."""
         await self.site.aclose()
 
     # ── DART ────────────────────────────────────────────────────
 
     def _require_key(self) -> None:
+        """키가 없으면 사용자가 직접 넣는 법을 담아 멈춘다.
+
+        Raises:
+            SourceError: 개인 DART 인증키가 없을 때.
+        """
         if not self.has_key:
             raise SourceError(
                 "DART 인증키가 설정되지 않아 DART 에서 받아 올 수 없습니다. 사용자가 직접 터미널에서 "
@@ -130,6 +185,14 @@ class DartLiveSource:
             )
 
     def _open(self) -> Any:
+        """개인 캐시 DB 를 쓰기로 연다. 부른 쪽이 닫는다.
+
+        Returns:
+            `Cache`.
+
+        Raises:
+            SourceError: 다른 프로세스가 쓰고 있어 열지 못할 때.
+        """
         from fin_checkup.storage import Cache
         from fin_checkup.storage.db import CacheLocked
 
@@ -141,11 +204,27 @@ class DartLiveSource:
             ) from exc
 
     def _service(self, cache: Any) -> Any:
+        """개인 키 설정으로 `CheckupService` 를 만든다.
+
+        Args:
+            cache: 연 개인 캐시(`Cache`).
+
+        Returns:
+            `CheckupService`.
+        """
         from fin_checkup.service import CheckupService
 
         return CheckupService(cache, settings=self.settings)
 
     def _check_budget(self, service: Any) -> None:
+        """오늘 쓴 호출 + 회사 하나의 최대 호출(`LIVE_WORST_CALLS`)이 일별 한도를 넘으면 멈춘다.
+
+        Args:
+            service: 호출 기록을 읽을 `CheckupService`.
+
+        Raises:
+            SourceError: 한도를 넘을 수 있을 때.
+        """
         used, quota = service.dart_budget()
         if used + LIVE_WORST_CALLS > quota:
             raise SourceError(
@@ -154,6 +233,17 @@ class DartLiveSource:
             )
 
     async def _guarded(self, work: Any) -> Any:
+        """DART 작업을 기다리고, DART·네트워크 오류를 키가 새지 않는 `SourceError` 로 바꾼다.
+
+        Args:
+            work: 기다릴 코루틴(`CheckupService` 의 DART 작업).
+
+        Returns:
+            코루틴의 결과.
+
+        Raises:
+            SourceError: DART 가 한도 초과(020)·다른 오류를 주거나 연결하지 못했을 때.
+        """
         from fin_checkup.dart.client import DartError, RateLimitExceeded
 
         try:
@@ -176,7 +266,17 @@ class DartLiveSource:
             ) from exc
 
     async def _extra_companies(self, known: set[str]) -> list[dict[str, Any]]:
-        """개인 캐시에 이미 있는 고유번호 목록 중 사이트에 없는 회사. DART 를 부르지 않는다."""
+        """개인 캐시에 이미 있는 고유번호 목록 중 사이트에 없는 회사. DART 를 부르지 않는다.
+
+        Args:
+            known: 사이트 색인에 이미 있는 종목코드들.
+
+        Returns:
+            색인 항목 모양(`on_site: False`)의 회사 목록. 개인 캐시가 없으면 빈 목록.
+
+        Raises:
+            SourceError: 개인 캐시를 열지 못할 때.
+        """
         from fin_checkup.site.hangul import chosung
 
         if not self.db_path.is_file():
@@ -204,6 +304,12 @@ class DartLiveSource:
         """사이트 색인에서 못 찾았을 때만 부른다 — DART 고유번호 목록(7일마다 1번)을 받아 색인에 더한다.
 
         새로 더한 게 있으면 True. 프로세스마다 한 번만 시도한다(못 찾는 이름마다 다시 받지 않게).
+
+        Returns:
+            목록을 받아 색인을 비웠으면 True. 키가 없거나 이미 시도했으면 False.
+
+        Raises:
+            SourceError: 개인 캐시를 열지 못하거나, 한도에 가깝거나, DART 에서 받지 못할 때.
         """
         if not self.has_key or self._refreshed:
             return False
@@ -221,7 +327,19 @@ class DartLiveSource:
         return True
 
     async def live_company(self, stock_code: str, year: int | None = None) -> Fetched:
-        """DART 에서 받아 계산한 회사 JSON (사이트 JSON 과 같은 스키마 + source/live_note)."""
+        """DART 에서 받아 계산한 회사 JSON (사이트 JSON 과 같은 스키마 + source/live_note).
+
+        Args:
+            stock_code: 6자리 종목코드.
+            year: 사업연도. None 이면 기본 사업연도, 없으면 그 전 해.
+
+        Returns:
+            `source: "dart-live"` 가 붙은 회사 진단 문서.
+
+        Raises:
+            SourceError: 키가 없거나, 개인 캐시를 열지 못하거나, 한도에 가깝거나, DART 에서 받지 못할 때.
+            NotFound: 연도가 범위 밖이거나, 종목코드가 없거나, 그 연도 재무가 DART 에 없을 때.
+        """
         from fin_checkup.clock import kst_today
         from fin_checkup.fiscal import default_fiscal_year
         from fin_checkup.site.context import CompanyEntry
@@ -266,6 +384,11 @@ class DartLiveSource:
         return Fetched(doc, time.time(), url="https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json")
 
     def cache_years(self) -> list[int]:
+        """개인 캐시에 재무가 있는 사업연도들(상태 보고용).
+
+        Returns:
+            사업연도 목록. 캐시가 없거나 열지 못하면 빈 목록.
+        """
         if not self.db_path.is_file():
             return []
         from fin_checkup.storage import Cache

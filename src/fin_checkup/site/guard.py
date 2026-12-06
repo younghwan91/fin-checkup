@@ -85,17 +85,32 @@ AGENT_TEXT_SUFFIXES = frozenset({".md"})
 
 
 def is_agent_text(path: str) -> bool:
+    """에이전트가 읽고 옮겨 말하는 글(`llms.txt`·`llms-full.txt`·`*.md`)인가.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+
+    Returns:
+        에이전트용 글이면 True.
+    """
     return path in AGENT_TEXT_FILES or Path(path).suffix.lower() in AGENT_TEXT_SUFFIXES
 
 
 @dataclass(frozen=True)
 class Violation:
+    """가드 위반 하나 — 어느 파일이 어떤 규칙을 왜 어겼나."""
+
     #: 출력 폴더 기준 POSIX 경로. 사이트 전체에 걸친 규칙은 빈 문자열.
     path: str
     rule: str
     detail: str
 
     def __str__(self) -> str:
+        """보고서 한 줄.
+
+        Returns:
+            `<파일>: [<규칙>] <내용>`. 경로가 없으면 `(사이트 전체)`.
+        """
         where = self.path or "(사이트 전체)"
         return f"{where}: [{self.rule}] {self.detail}"
 
@@ -115,6 +130,7 @@ class _PageScan(HTMLParser):
     """HTML 한 장에서 가드가 볼 것만 모은다. 템플릿이 태그를 닫는다는 전제(Jinja 산출물)."""
 
     def __init__(self) -> None:
+        """빈 수집 결과로 시작한다 (문자 참조는 풀어서 받는다)."""
         super().__init__(convert_charrefs=True)
         self.stack: list[str] = []
         self.csp: list[str] = []
@@ -143,6 +159,12 @@ class _PageScan(HTMLParser):
     # -- 태그 ------------------------------------------------------------
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """여는 태그 하나 — 핸들러·`javascript:`·인라인 스타일·CSP·자원 로드·랜드마크·신호·카드를 모은다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+            attrs: (속성 이름, 값) 목록.
+        """
         a = {k.lower(): (v or "") for k, v in attrs}
         for name, value in a.items():
             if name.startswith("on"):
@@ -197,11 +219,22 @@ class _PageScan(HTMLParser):
                 self._dd = []
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """스스로 닫는 태그 — 여는 태그로 모으고, 빈 요소가 아니면 바로 닫는다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+            attrs: (속성 이름, 값) 목록.
+        """
         self.handle_starttag(tag, attrs)
         if tag not in _VOID:
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
+        """닫는 태그 — 인라인 스크립트를 세고, 카드의 dt/dd 쌍과 신호 요소의 글자를 마무리한다.
+
+        Args:
+            tag: 태그 이름 (소문자).
+        """
         if tag in _VOID or tag not in self.stack:
             return
         if tag == "script" and self._script_inline and "".join(self._script_text).strip():
@@ -224,6 +257,11 @@ class _PageScan(HTMLParser):
                 break
 
     def handle_data(self, data: str) -> None:
+        """글자를 열려 있는 스크립트·dt·dd·신호 요소에 모은다.
+
+        Args:
+            data: 태그 사이의 글자.
+        """
         if self.stack and self.stack[-1] == "script":
             self._script_text.append(data)
         if self._dt is not None:
@@ -240,6 +278,14 @@ class _PageScan(HTMLParser):
 
 
 def _csp_directives(content: str) -> dict[str, list[str]]:
+    """CSP 문자열을 지시어별로 나눈다.
+
+    Args:
+        content: CSP `<meta>` 의 content.
+
+    Returns:
+        소문자 지시어 → 소문자 소스 목록.
+    """
     directives: dict[str, list[str]] = {}
     for part in content.split(";"):
         tokens = part.split()
@@ -249,6 +295,15 @@ def _csp_directives(content: str) -> dict[str, list[str]]:
 
 
 def _check_csp(path: str, scan: _PageScan) -> Iterator[Violation]:
+    """`csp` 규칙 — CSP `<meta>` 하나, default-src 'self', unsafe-eval 없음, unsafe-inline 은 style-src 만.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+        scan: 그 페이지의 수집 결과.
+
+    Yields:
+        위반.
+    """
     if len(scan.csp) != 1:
         yield Violation(path, "csp", f"CSP <meta http-equiv> 가 {len(scan.csp)}개 (정확히 하나여야 함)")
         return
@@ -272,6 +327,15 @@ def _check_csp(path: str, scan: _PageScan) -> Iterator[Violation]:
 
 
 def _check_a11y(path: str, scan: _PageScan) -> Iterator[Violation]:
+    """`a11y` 규칙 — lang·건너뛰기 링크·랜드마크, 신호는 색만으로 말하지 않는다.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+        scan: 그 페이지의 수집 결과.
+
+    Yields:
+        위반.
+    """
     if scan.lang != "ko":
         yield Violation(path, "a11y", f'<html lang="ko"> 가 아니다: lang="{scan.lang}"')
     if not scan.skip_link:
@@ -293,6 +357,15 @@ def _check_a11y(path: str, scan: _PageScan) -> Iterator[Violation]:
 
 
 def _check_page(path: str, text: str) -> Iterator[Violation]:
+    """HTML 한 장의 규칙 — disclaimer·csp·script·handler·a11y·basis.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+        text: 페이지 HTML.
+
+    Yields:
+        위반.
+    """
     if DISCLAIMER not in text:
         yield Violation(path, "disclaimer", "면책 문구(DISCLAIMER)가 없다")
 
@@ -324,6 +397,15 @@ def _check_page(path: str, text: str) -> Iterator[Violation]:
 
 
 def _check_storage(path: str, text: str) -> Iterator[Violation]:
+    """`storage` 규칙 — 쿠키·sessionStorage·indexedDB 없음, localStorage 는 `fin-checkup:` 키만.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+        text: 파일 내용 (HTML·JS).
+
+    Yields:
+        위반.
+    """
     for m in _STORAGE_BANNED.finditer(text):
         yield Violation(path, "storage", f"{m.group(0)} 사용 — 쿠키·세션 저장소는 쓰지 않는다")
     allowed = {m.start() for m in _LOCAL_STORAGE_OK.finditer(text)}
@@ -338,6 +420,15 @@ def _check_storage(path: str, text: str) -> Iterator[Violation]:
 
 
 def _check_secrets(path: str, text: str) -> Iterator[Violation]:
+    """`secret` 규칙 — 40자리 16진수·`crtfc_key` 가 없다.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+        text: 파일 내용 (바이너리는 latin-1 로 읽은 것).
+
+    Yields:
+        위반. 인증키처럼 생긴 값은 앞 6자리만 적는다.
+    """
     for m in _HEX40.finditer(text):
         yield Violation(path, "secret", f"DART 인증키처럼 생긴 40자리 16진수 {m.group(0)[:6]}…")
     if "crtfc_key" in text:
@@ -345,6 +436,16 @@ def _check_secrets(path: str, text: str) -> Iterator[Violation]:
 
 
 def _check_banned(path: str, text: str, proper_nouns: Iterable[str]) -> Iterator[Violation]:
+    """`banned` 규칙 — 금지 표현(`explain.banned`)이 허용 문장·고유명사 밖에 없다.
+
+    Args:
+        path: 위반에 적을 경로.
+        text: 검사할 글.
+        proper_nouns: 걷어낼 고유명사 (회사 이름).
+
+    Yields:
+        위반. 앞뒤 30자 문맥을 붙인다.
+    """
     for phrase in banned.find_outside_allowed(text, proper_nouns):
         at = text.find(phrase)
         context = " ".join(text[max(0, at - 30) : at + len(phrase) + 30].split())
@@ -355,6 +456,17 @@ def check_file(path: str, data: bytes, proper_nouns: Iterable[str] = ()) -> list
     """파일 하나. `path` 는 출력 폴더 기준 경로(확장자로 규칙을 고른다).
 
     `proper_nouns` 는 금지 표현 검사에서 걷어낼 고유명사(회사 이름) — `check_site` 가 검색 인덱스에서 읽는다.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 경로.
+        data: 파일 바이트.
+        proper_nouns: 금지 표현 검사에서 걷어낼 고유명사.
+
+    Returns:
+        위반 목록. 없으면 빈 목록.
+
+    Raises:
+        UnicodeDecodeError: 텍스트 확장자인데 UTF-8 이 아닐 때.
     """
     suffix = Path(path).suffix.lower()
     # 바이너리(ico·png)도 인증키 검사는 한다 — latin-1 은 어떤 바이트든 글자로 읽는다.
@@ -382,6 +494,15 @@ _JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.DOTALL)
 
 
 def _walk_templates(node: Traversable, prefix: str) -> Iterator[tuple[str, Traversable]]:
+    """템플릿 폴더를 이름순으로 내려가며 텍스트 템플릿을 내놓는다.
+
+    Args:
+        node: 내려갈 폴더.
+        prefix: 내놓을 경로 앞에 붙일 접두사.
+
+    Yields:
+        (접두사 붙은 경로, 파일) 쌍. `.html`·`.xml`·`.svg`·`.txt` 만.
+    """
     for child in sorted(node.iterdir(), key=lambda c: c.name):
         if child.is_dir():
             yield from _walk_templates(child, f"{prefix}{child.name}/")
@@ -390,7 +511,11 @@ def _walk_templates(node: Traversable, prefix: str) -> Iterator[tuple[str, Trave
 
 
 def check_sources() -> list[Violation]:
-    """빌드와 무관하게 소스 쪽 — 사이트 템플릿(Jinja 주석 제외)과 `fin_checkup.explain` 해설 데이터."""
+    """빌드와 무관하게 소스 쪽 — 사이트 템플릿(Jinja 주석 제외)과 `fin_checkup.explain` 해설 데이터.
+
+    Returns:
+        `banned` 위반 목록. 없으면 빈 목록.
+    """
     found: list[Violation] = []
     for rel, resource in _walk_templates(TEMPLATES, "templates/"):
         text = _JINJA_COMMENT.sub(" ", resource.read_text(encoding="utf-8"))
@@ -401,7 +526,14 @@ def check_sources() -> list[Violation]:
 
 
 def _proper_nouns(out: Path) -> list[str]:
-    """검색 인덱스의 회사 이름. 인덱스가 없거나 깨졌으면 빈 목록(그만큼 엄격해질 뿐)."""
+    """검색 인덱스의 회사 이름. 인덱스가 없거나 깨졌으면 빈 목록(그만큼 엄격해질 뿐).
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        `search-index.json` 의 회사 이름들.
+    """
     try:
         payload = json.loads((out / "search-index.json").read_text(encoding="utf-8"))
         return [c["name"] for c in payload["companies"]]
@@ -410,7 +542,18 @@ def _proper_nouns(out: Path) -> list[str]:
 
 
 def check_site(out: Path, sources: bool = True) -> list[Violation]:
-    """출력 폴더 전체(+ 기본으로 템플릿·해설 데이터). 위반이 없으면 빈 목록."""
+    """출력 폴더 전체(+ 기본으로 템플릿·해설 데이터). 위반이 없으면 빈 목록.
+
+    Args:
+        out: 빌드 출력 폴더.
+        sources: 템플릿·해설 데이터도 검사할지 (`check_sources`).
+
+    Returns:
+        위반 목록. 폴더가 없거나 HTML 이 하나도 없으면 `site` 위반을 담는다.
+
+    Raises:
+        UnicodeDecodeError: 텍스트 파일이 UTF-8 이 아닐 때 (`check_file`).
+    """
     violations = check_sources() if sources else []
     if not out.is_dir():
         return [*violations, Violation("", "site", f"출력 폴더가 없다: {out}")]
@@ -431,6 +574,13 @@ def check_coverage(out: Path, min_companies: int) -> list[Violation]:
     `--year` 가 데이터에 없는 사업연도를 가리키면(예: 2025 를 아직 수집하지 않았는데 기본값 2025 로
     빌드) 빌드는 성공하고 다른 가드도 모두 통과한 채 회사 몇 곳짜리 사이트가 나간다. 가장 최근 해가
     그 몇 곳 덕에 2025 로 보여 신선도 경고도 뜨지 않는다. 0 이면 검사하지 않는다(픽스처 빌드용).
+
+    Args:
+        out: 빌드 출력 폴더.
+        min_companies: 최소 회사 페이지 수. 0 이하면 검사하지 않는다.
+
+    Returns:
+        `coverage` 위반 목록 (많아야 하나).
     """
     if min_companies <= 0 or not out.is_dir():
         return []

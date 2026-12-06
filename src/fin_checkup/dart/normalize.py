@@ -28,7 +28,16 @@ CF = frozenset({"CF"})
 
 @dataclass(frozen=True)
 class FieldSpec:
-    """한 필드를 찾는 방법. 후보는 우선순위 순서대로 나열한다."""
+    """한 필드를 찾는 방법. 후보는 우선순위 순서대로 나열한다.
+
+    Attributes:
+        name: 채울 `Financials` 필드 이름.
+        sections: 찾을 재무제표 구분(sj_div) 집합.
+        account_ids: XBRL 표준 태그 후보.
+        account_names: 한글 계정명 후보(공백은 무시하고 비교).
+        absolute: 절댓값으로 정규화할지.
+        aliases: 별칭(repr 에 찍지 않는다).
+    """
 
     name: str
     sections: frozenset[str]
@@ -295,16 +304,39 @@ _FOOTNOTE = re.compile(r"(?:\(주[0-9,]*\))+$|\.$")
 
 
 def _key(text: str) -> str:
-    """공백을 제거해 표기 흔들림('매출채권 및 기타유동채권')을 흡수한다."""
+    """공백을 제거해 표기 흔들림('매출채권 및 기타유동채권')을 흡수한다.
+
+    Args:
+        text: 계정 태그나 계정명.
+
+    Returns:
+        모든 공백을 뺀 문자열.
+    """
     return "".join(text.split())
 
 
 def _name_key(text: str) -> str:
-    """계정명 비교용 열쇠: 공백 · 로마 숫자 머리 · 주석 번호를 뗀다."""
+    """계정명 비교용 열쇠: 공백 · 로마 숫자 머리 · 주석 번호를 뗀다.
+
+    Args:
+        text: 계정명.
+
+    Returns:
+        비교용으로 다듬은 계정명.
+    """
     return _FOOTNOTE.sub("", _SECTION.sub("", _key(text)))
 
 
 def _find(lines: Iterable[AccountLine], spec: FieldSpec) -> float | None:
+    """`spec` 의 태그 → 계정명 순서로 당기 금액 하나를 찾는다.
+
+    Args:
+        lines: 계정 줄.
+        spec: 찾을 필드의 구분·태그·계정명 후보.
+
+    Returns:
+        처음 찾은 0 이 아닌 값(후보가 모두 0 이면 0). `spec.absolute` 면 절댓값. 못 찾으면 None.
+    """
     candidates = [ln for ln in lines if ln.sj_div in spec.sections and ln.thstrm_amount is not None]
     if not candidates:
         return None
@@ -327,7 +359,15 @@ def _find(lines: Iterable[AccountLine], spec: FieldSpec) -> float | None:
 
 
 def _net_income(lines: Iterable[AccountLine], total: float | None) -> float | None:
-    """당기순이익. 합계 줄이 없으면 지배기업 귀속 + 비지배 귀속 — 두 줄이 다 있을 때만."""
+    """당기순이익. 합계 줄이 없으면 지배기업 귀속 + 비지배 귀속 — 두 줄이 다 있을 때만.
+
+    Args:
+        lines: 계정 줄.
+        total: `FIELD_SPECS` 로 찾은 당기순이익 합계(없으면 None).
+
+    Returns:
+        당기순이익. 합계 줄도 귀속 두 줄도 없으면 None.
+    """
     if total is not None:
         return total
     parts = {
@@ -342,13 +382,28 @@ def _net_income(lines: Iterable[AccountLine], total: float | None) -> float | No
 
 
 def _operating_cash_flow(lines: list[AccountLine]) -> float | None:
-    """영업활동현금흐름. '창출된 현금' 소계 줄은 다른 후보가 없을 때만 쓴다."""
+    """영업활동현금흐름. '창출된 현금' 소계 줄은 다른 후보가 없을 때만 쓴다.
+
+    Args:
+        lines: 계정 줄.
+
+    Returns:
+        영업활동현금흐름. 못 찾으면 None.
+    """
     proper = [ln for ln in lines if _CASH_GENERATED not in ln.account_nm]
     found = _find(proper, OPERATING_CASH_FLOW)
     return found if found is not None else _find(lines, OPERATING_CASH_FLOW)
 
 
 def _is_insurance_revenue(line: AccountLine) -> bool:
+    """IFRS 17 보험수익 줄인지(태그 또는 계정명).
+
+    Args:
+        line: 계정 줄.
+
+    Returns:
+        보험수익 태그이거나 계정명이 '보험수익' 이면 True.
+    """
     return line.account_id == INSURANCE_REVENUE_ID or _key(line.account_nm) == INSURANCE_REVENUE_NAME
 
 
@@ -359,6 +414,12 @@ def _revenue(lines: Iterable[AccountLine]) -> float | None:
     중소기업은행·KB·신한·하나·iM 금융지주(2023·2024)가 보험 자회사의 보험수익을 매출로 써서
     영업이익률이 70~3,845% 🟢 로 나갔다. 보험사는 보험수익이 이자수익보다 크다(2023~2025 보험사 12곳
     34 회사-연도 모두). 다만 생명보험사는 차이가 얇다 — 삼성생명 2023 8.54조 대 8.44조, 동양생명 1.14~1.20배.
+
+    Args:
+        lines: 계정 줄.
+
+    Returns:
+        매출액(또는 보험수익). 못 찾으면 None.
     """
     income = [ln for ln in lines if ln.sj_div in INCOME and ln.thstrm_amount is not None]
     interest = max(
@@ -386,7 +447,14 @@ def _revenue(lines: Iterable[AccountLine]) -> float | None:
 def _trade_receivables(
     lines: Iterable[AccountLine],
 ) -> tuple[float | None, ReceivableSource | None]:
-    """매출채권과 그 출처: 매출채권 단독 줄 → 매출채권및기타채권 합계 줄."""
+    """매출채권과 그 출처: 매출채권 단독 줄 → 매출채권및기타채권 합계 줄.
+
+    Args:
+        lines: 계정 줄. 비유동(장기) 매출채권 줄은 뺀다.
+
+    Returns:
+        (매출채권, 출처). 못 찾으면 (None, None).
+    """
     current = [
         ln for ln in lines
         if ln.sj_div in BS
@@ -406,6 +474,12 @@ def _capex(lines: Iterable[AccountLine]) -> tuple[float | None, CapexSource | No
 
     합계 줄과 종류별 줄을 함께 적은 회사(2024 29곳)는 합계만 쓴다 — 종류별 줄이 합계의
     내역인지 별도 항목인지 공시만으로는 가를 수 없다(셋 중 하나꼴로 합이 합계와 같았다).
+
+    Args:
+        lines: 계정 줄.
+
+    Returns:
+        (설비투자 절댓값, 출처). 못 찾으면 (None, None).
     """
     totals: list[AccountLine] = []
     classes: list[AccountLine] = []
@@ -442,7 +516,14 @@ def _capex(lines: Iterable[AccountLine]) -> tuple[float | None, CapexSource | No
 
 
 def _interest_paid(lines: Iterable[AccountLine]) -> float | None:
-    """현금흐름표 이자 지급액(절댓값). 표준 태그 줄은 활동별로 합하고, 없으면 이름으로 한 줄."""
+    """현금흐름표 이자 지급액(절댓값). 표준 태그 줄은 활동별로 합하고, 없으면 이름으로 한 줄.
+
+    Args:
+        lines: 계정 줄. 신종자본·혼성자본 줄은 뺀다.
+
+    Returns:
+        이자 지급액. 못 찾으면 None.
+    """
     candidates = [
         ln for ln in lines
         if ln.sj_div in CF and ln.thstrm_amount is not None
@@ -467,6 +548,13 @@ def _interest_expense(
 
     현금 지급이 0 이면 금융원가로 내려간다. 지급 0 은 무차입의 증거가 아니다 — 전환사채
     상각이자처럼 비용은 났는데 현금은 안 나간 이자가 흔하다.
+
+    Args:
+        lines: 계정 줄.
+        standalone: `FIELD_SPECS` 로 찾은 손익계산서 이자비용(없으면 None).
+
+    Returns:
+        (이자비용, 출처). 어느 것도 못 찾으면 (None, None).
     """
     if standalone is not None:
         return standalone, InterestSource.INCOME_STATEMENT
@@ -478,19 +566,41 @@ def _interest_expense(
 
 
 def _customer_fund_liabilities(lines: list[AccountLine]) -> float | None:
+    """고객 돈 부채(예수부채·보험계약부채·투자계약부채)의 절댓값 합.
+
+    Args:
+        lines: 계정 줄.
+
+    Returns:
+        찾은 줄의 합. 하나도 없으면 None.
+    """
     found = [v for v in (_find(lines, spec) for spec in CUSTOMER_FUND_SPECS) if v is not None]
     return sum(abs(v) for v in found) if found else None
 
 
 def _currency_of(lines: Iterable[AccountLine]) -> str:
     """계정 줄의 통화 최빈값. DART 에 USD·JPY·CNY 로 공시하는 기업이 24곳 있다 —
-    KRW 로 두면 두산밥캣 자산 82억달러가 '82억원'으로 찍힌다."""
+    KRW 로 두면 두산밥캣 자산 82억달러가 '82억원'으로 찍힌다.
+
+    Args:
+        lines: 계정 줄.
+
+    Returns:
+        금액이 있는 줄의 통화 최빈값. 없으면 "KRW".
+    """
     counts = Counter(ln.currency for ln in lines if ln.thstrm_amount is not None and ln.currency)
     return counts.most_common(1)[0][0] if counts else "KRW"
 
 
 def _prior_column(raw: RawStatements) -> RawStatements | None:
-    """같은 보고서의 전기 열(frmtrm)을 당기 자리에 놓은 작년 보고서. 전기 열이 비었으면 None."""
+    """같은 보고서의 전기 열(frmtrm)을 당기 자리에 놓은 작년 보고서. 전기 열이 비었으면 None.
+
+    Args:
+        raw: 원본 계정 줄 묶음.
+
+    Returns:
+        사업연도를 하나 줄이고 전기 금액을 당기 자리에 놓은 사본. 전기 열이 모두 비었으면 None.
+    """
     if all(ln.frmtrm_amount is None for ln in raw.lines):
         return None
     lines = [ln.model_copy(update={"thstrm_amount": ln.frmtrm_amount}) for ln in raw.lines]
@@ -498,7 +608,14 @@ def _prior_column(raw: RawStatements) -> RawStatements | None:
 
 
 def normalize_statements(raw: RawStatements) -> Financials:
-    """원본 계정 줄 → 지표 계산용 Financials. 전기 열이 있으면 `comparative` 로 함께 낸다."""
+    """원본 계정 줄 → 지표 계산용 Financials. 전기 열이 있으면 `comparative` 로 함께 낸다.
+
+    Args:
+        raw: 원본 계정 줄 묶음.
+
+    Returns:
+        정규화한 재무제표. 못 찾은 계정은 0 이 아니라 None.
+    """
     prior = _prior_column(raw)
     return _normalize(raw).model_copy(
         update={"comparative": _normalize(prior) if prior is not None else None}
@@ -506,6 +623,14 @@ def normalize_statements(raw: RawStatements) -> Financials:
 
 
 def _normalize(raw: RawStatements) -> Financials:
+    """한 보고서의 당기 열만 정규화한다(`comparative` 없음).
+
+    Args:
+        raw: 원본 계정 줄 묶음.
+
+    Returns:
+        당기 열로 만든 재무제표.
+    """
     values = {spec.name: _find(raw.lines, spec) for spec in FIELD_SPECS}
     values["revenue"] = _revenue(raw.lines)
     values["net_income"] = _net_income(raw.lines, values["net_income"])

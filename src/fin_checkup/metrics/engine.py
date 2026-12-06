@@ -34,6 +34,8 @@ class Category(str, Enum):
 
 @dataclass
 class Metric:
+    """지표 하나의 측정 결과 — 값·신호·계산식·경계값과 판정 메모."""
+
     key: str
     label: str
     category: Category
@@ -52,6 +54,8 @@ class Metric:
 
 @dataclass
 class CheckupResult:
+    """한 회계기간의 재무 건강검진 결과 — 지표 목록과 통화·업종."""
+
     corp_code: str
     bsns_year: int
     metrics: list[Metric] = field(default_factory=list)
@@ -59,17 +63,43 @@ class CheckupResult:
     sector: Sector = Sector.GENERAL
 
     def by_key(self, key: str) -> Metric | None:
+        """key 로 지표를 찾는다.
+
+        Args:
+            key: 지표 key.
+
+        Returns:
+            그 지표, 없으면 None.
+        """
         return next((m for m in self.metrics if m.key == key), None)
 
     def by_category(self, category: Category) -> list[Metric]:
+        """한 분류의 지표들(엔진 순서).
+
+        Args:
+            category: 지표 분류.
+
+        Returns:
+            그 분류의 지표 목록.
+        """
         return [m for m in self.metrics if m.category is category]
 
     @property
     def counts(self) -> Counter[Signal]:
+        """신호별 지표 개수.
+
+        Returns:
+            신호 → 개수.
+        """
         return Counter(m.signal for m in self.metrics)
 
     @property
     def worst(self) -> Signal:
+        """가장 나쁜 신호(`SEVERITY` 기준).
+
+        Returns:
+            가장 나쁜 신호, 지표가 없으면 UNKNOWN.
+        """
         return max(
             (m.signal for m in self.metrics),
             key=lambda s: SEVERITY[s],
@@ -81,19 +111,44 @@ class CheckupResult:
 
 
 def _ratio(numerator: float | None, denominator: float | None) -> float | None:
-    """분모가 0이거나 값이 없으면 None. 0으로 나누지 않는다."""
+    """분모가 0이거나 값이 없으면 None. 0으로 나누지 않는다.
+
+    Args:
+        numerator: 분자.
+        denominator: 분모.
+
+    Returns:
+        numerator ÷ denominator, 계산할 수 없으면 None.
+    """
     if numerator is None or denominator is None or denominator == 0:
         return None
     return numerator / denominator
 
 
 def _pct(numerator: float | None, denominator: float | None) -> float | None:
+    """백분율 비율. `_ratio` × 100.
+
+    Args:
+        numerator: 분자.
+        denominator: 분모.
+
+    Returns:
+        백분율, 계산할 수 없으면 None.
+    """
     value = _ratio(numerator, denominator)
     return None if value is None else value * 100
 
 
 def _growth_pct(current: float | None, prior: float | None) -> float | None:
-    """전년 대비 증가율. 기준 연도가 0 이하면 퍼센트가 의미를 잃으므로 None."""
+    """전년 대비 증가율. 기준 연도가 0 이하면 퍼센트가 의미를 잃으므로 None.
+
+    Args:
+        current: 올해 값.
+        prior: 전년 값.
+
+    Returns:
+        증가율(%), 계산할 수 없으면 None.
+    """
     if current is None or prior is None or prior <= 0:
         return None
     return (current - prior) / prior * 100
@@ -195,6 +250,8 @@ NOT_APPLICABLE_BY_SECTOR: dict[Sector, dict[str, str]] = {
 
 @dataclass(frozen=True)
 class MetricDef:
+    """지표 하나의 정의 — 이름·분류·단위·계산식·계산 함수·경계값·덮어쓰기 규칙."""
+
     key: str
     label: str
     category: Category
@@ -211,24 +268,60 @@ class MetricDef:
     is_proxy: Callable[[Financials], bool] | None = None
 
     def band_for(self, sector: Sector) -> Band | None:
+        """그 업종에 쓰는 경계값.
+
+        Args:
+            sector: 업종 구분.
+
+        Returns:
+            업종별 경계값이 있으면 그것, 없으면 `band`(None 일 수 있다).
+        """
         if self.sector_bands and sector in self.sector_bands:
             return self.sector_bands[sector]
         return self.band
 
 
 def _roe(cur: Financials, _prior: Financials | None) -> tuple[float | None, str]:
+    """ROE(순이익 ÷ 자기자본 × 100). 자기자본이 0 이하면 계산하지 않는다.
+
+    Args:
+        cur: 올해 재무.
+        _prior: 전년 재무(쓰지 않는다).
+
+    Returns:
+        (값, 비고).
+    """
     if cur.total_equity is not None and cur.total_equity <= 0:
         return None, ""
     return _pct(cur.net_income, cur.total_equity), ""
 
 
 def _roe_override(cur: Financials, _p: Financials | None, _v: float | None) -> tuple[Signal, str] | None:
+    """자본잠식이면 ROE 를 ⚫ 로 둔다.
+
+    Args:
+        cur: 올해 재무.
+        _p: 전년 재무(쓰지 않는다).
+        _v: 계산된 값(쓰지 않는다).
+
+    Returns:
+        덮어쓸 (신호, 비고), 없으면 None.
+    """
     if cur.total_equity is not None and cur.total_equity <= 0:
         return Signal.UNKNOWN, "자본잠식 상태여서 ROE는 의미를 갖지 않는다."
     return None
 
 
 def _debt_ratio(cur: Financials, _prior: Financials | None) -> tuple[float | None, str]:
+    """부채비율(부채 ÷ 자기자본 × 100). 자기자본이 0 이하면 계산하지 않는다.
+
+    Args:
+        cur: 올해 재무.
+        _prior: 전년 재무(쓰지 않는다).
+
+    Returns:
+        (값, 비고).
+    """
     # 자기자본이 0 이하면 비율이 음수가 된다. 그 값을 남기면 대조군에서 '최상위'로 정렬된다.
     if cur.total_equity is not None and cur.total_equity <= 0:
         return None, ""
@@ -238,6 +331,16 @@ def _debt_ratio(cur: Financials, _prior: Financials | None) -> tuple[float | Non
 def _debt_ratio_override(
     cur: Financials, _p: Financials | None, _v: float | None
 ) -> tuple[Signal, str] | None:
+    """자본잠식이면 부채비율을 🔴 로 둔다.
+
+    Args:
+        cur: 올해 재무.
+        _p: 전년 재무(쓰지 않는다).
+        _v: 계산된 값(쓰지 않는다).
+
+    Returns:
+        덮어쓸 (신호, 비고), 없으면 None.
+    """
     if cur.total_equity is not None and cur.total_equity <= 0:
         return Signal.RED, "자기자본이 0 이하 — 자본잠식 상태."
     return None
@@ -266,12 +369,28 @@ _PROXY_NOTES = {
 
 
 def _interest_is_proxy(cur: Financials) -> bool:
-    """대체값(금융원가·순이자비용)으로 낸 배율인가. 금융원가 0 은 '이자도 0' 이라 대체가 아니다."""
+    """대체값(금융원가·순이자비용)으로 낸 배율인가. 금융원가 0 은 '이자도 0' 이라 대체가 아니다.
+
+    Args:
+        cur: 올해 재무.
+
+    Returns:
+        대체값으로 낸 배율이면 True.
+    """
     source = cur.interest_expense_source
     return source is not None and source.is_proxy and bool(cur.interest_expense)
 
 
 def _interest_coverage(cur: Financials, _prior: Financials | None) -> tuple[float | None, str]:
+    """이자보상배율(영업이익 ÷ 이자비용). 이자비용이 0 이면 계산하지 않는다.
+
+    Args:
+        cur: 올해 재무.
+        _prior: 전년 재무(쓰지 않는다).
+
+    Returns:
+        (값, 비고) — 이자 지급액 기준이면 비고에 그 사실.
+    """
     if cur.interest_expense == 0:
         return None, ""
     value = _ratio(cur.operating_income, cur.interest_expense)
@@ -283,6 +402,16 @@ def _interest_coverage(cur: Financials, _prior: Financials | None) -> tuple[floa
 def _interest_coverage_override(
     cur: Financials, _p: Financials | None, value: float | None
 ) -> tuple[Signal, str] | None:
+    """이자비용 0(무차입)·대체값·1 미만을 판정한다.
+
+    Args:
+        cur: 올해 재무.
+        _p: 전년 재무(쓰지 않는다).
+        value: 계산된 배율.
+
+    Returns:
+        덮어쓸 (신호, 비고), 없으면 None.
+    """
     if cur.interest_expense == 0:
         if cur.interest_expense_source is InterestSource.FINANCE_COSTS:
             return Signal.GREEN, "금융원가가 0으로 공시됨 — 이자비용도 없다(사실상 무차입)."
@@ -302,6 +431,16 @@ def _interest_coverage_override(
 
 
 def _ocf_override(cur: Financials, _p: Financials | None, value: float | None) -> tuple[Signal, str] | None:
+    """흑자인데 영업현금흐름이 음수면 🔴.
+
+    Args:
+        cur: 올해 재무.
+        _p: 전년 재무(쓰지 않는다).
+        value: 영업활동현금흐름.
+
+    Returns:
+        덮어쓸 (신호, 비고), 없으면 None.
+    """
     if value is None:
         return None
     if value < 0 and cur.net_income is not None and cur.net_income > 0:
@@ -314,6 +453,13 @@ def _ocf_ratio(cur: Financials, _prior: Financials | None) -> tuple[float | None
 
     순이익이 음수일 때 이 비율은 뜻이 뒤집힌다. 순손실 -100에 영업현금 +50이면
     비율은 -0.5지만, 적자인데 현금이 들어온 건 나쁜 신호가 아니라 좋은 신호다.
+
+    Args:
+        cur: 올해 재무.
+        _prior: 전년 재무(쓰지 않는다).
+
+    Returns:
+        (영업현금흐름 ÷ 순이익, 비고).
     """
     if cur.net_income is not None and cur.net_income <= 0:
         return None, ""
@@ -323,6 +469,16 @@ def _ocf_ratio(cur: Financials, _prior: Financials | None) -> tuple[float | None
 def _ocf_ratio_override(
     cur: Financials, _p: Financials | None, _v: float | None
 ) -> tuple[Signal, str] | None:
+    """적자면 영업현금흐름/순이익을 ⊘ 로 둔다.
+
+    Args:
+        cur: 올해 재무.
+        _p: 전년 재무(쓰지 않는다).
+        _v: 계산된 값(쓰지 않는다).
+
+    Returns:
+        덮어쓸 (신호, 비고), 없으면 None.
+    """
     if cur.net_income is not None and cur.net_income <= 0:
         return Signal.NOT_APPLICABLE, (
             "적자 구간에서는 이 비율이 뜻을 잃는다. 영업활동현금흐름 자체를 볼 것."
@@ -338,6 +494,13 @@ def _turnaround(
     증가율 퍼센트는 뜻을 잃지만(적자 -100 → -50이 '50% 개선'이 아니다), **적자에서
     흑자로 돌아섰는지**는 그 자체로 중요한 정보다. 실측에서 상장사의 40%가 여기
     해당해 ⚫로 묻히고 있었다.
+
+    Args:
+        current: 올해 값.
+        prior: 전년 값.
+
+    Returns:
+        덮어쓸 (신호, 비고), 해당하지 않으면 None.
     """
     if prior is None or current is None:
         return None
@@ -357,11 +520,28 @@ def _turnaround(
 
 
 def _growth_override(field: str) -> Override:
-    """성장성 지표의 전년 적자 처리."""
+    """성장성 지표의 전년 적자 처리.
+
+    Args:
+        field: 증가율을 낼 Financials 필드 이름.
+
+    Returns:
+        그 필드에 `_turnaround` 를 적용하는 덮어쓰기 함수.
+    """
 
     def override(
         cur: Financials, prior: Financials | None, _value: float | None
     ) -> tuple[Signal, str] | None:
+        """전년이 있으면 그 필드의 흑자·적자 전환을 판정한다.
+
+        Args:
+            cur: 올해 재무.
+            prior: 전년 재무.
+            _value: 계산된 증가율(쓰지 않는다).
+
+        Returns:
+            덮어쓸 (신호, 비고), 없으면 None.
+        """
         if prior is None:
             return None
         return _turnaround(getattr(cur, field), getattr(prior, field))
@@ -388,6 +568,15 @@ TINY_REVENUE_NOTE = (
 
 
 def _with(note: str, extra: str) -> str:
+    """비고에 문장을 덧붙인다(비고가 비면 덧붙일 문장만).
+
+    Args:
+        note: 원래 비고.
+        extra: 덧붙일 문장.
+
+    Returns:
+        이은 비고.
+    """
     return f"{note} {extra}" if note else extra
 
 
@@ -397,7 +586,24 @@ ZERO_REVENUE_NOTE = "매출액이 0이라 비율을 낼 수 없다."
 
 
 def _margin(field: str) -> Compute:
+    """이익률 계산 함수를 만든다(이익 ÷ 매출액 × 100).
+
+    Args:
+        field: 분자로 쓸 이익 필드 이름.
+
+    Returns:
+        매출 0·아주 작은 매출을 비고로 남기는 계산 함수.
+    """
     def compute(cur: Financials, _p: Financials | None) -> tuple[float | None, str]:
+        """올해 재무로 이익률을 계산한다.
+
+        Args:
+            cur: 올해 재무.
+            _p: 전년 재무(쓰지 않는다).
+
+        Returns:
+            (값, 비고).
+        """
         if cur.revenue == 0:
             return None, ZERO_REVENUE_NOTE
         value = _pct(getattr(cur, field), cur.revenue)
@@ -408,19 +614,47 @@ def _margin(field: str) -> Compute:
 
 
 def _turnover_note(_cur: Financials, _p: Financials | None, value: float | None) -> tuple[Signal, str] | None:
+    """회전율은 값이 있으면 ⚪ 측정값으로 둔다.
+
+    Args:
+        _cur: 올해 재무(쓰지 않는다).
+        _p: 전년 재무(쓰지 않는다).
+        value: 계산된 회전율.
+
+    Returns:
+        (⚪, 비고), 값이 없으면 None.
+    """
     if value is None:
         return None
     return Signal.NEUTRAL, "업종별 편차가 커서 절대 기준을 두지 않는다. 업종 평균·과거 추이로 비교할 것."
 
 
-def _zero_denominator_is_not_applicable(field: str, what: str, tiny_note: str = ""):
+def _zero_denominator_is_not_applicable(field: str, what: str, tiny_note: str = "") -> Override:
     """분모가 0 으로 공시된 회전율은 ⚫(계정 없음)가 아니라 ⊘(해당 없음)다.
 
     재고 없는 서비스업은 재고자산을 0 으로 공시한다. 계정은 있었는데 "찾지 못했다"고
     적으면 거짓말이고, 사용자는 정규화 결함을 의심하게 된다.
+
+    Args:
+        field: 분모 Financials 필드 이름.
+        what: 비고에 쓸 계정 이름.
+        tiny_note: 회전율이 365회를 넘을 때 덧붙일 비고.
+
+    Returns:
+        회전율 덮어쓰기 함수.
     """
 
     def override(cur: Financials, _p: Financials | None, value: float | None) -> tuple[Signal, str] | None:
+        """분모 0 은 ⊘, 그 밖의 값은 ⚪(필요하면 비고 덧붙임).
+
+        Args:
+            cur: 올해 재무.
+            _p: 전년 재무.
+            value: 계산된 회전율.
+
+        Returns:
+            덮어쓸 (신호, 비고), 없으면 None.
+        """
         # 분자(매출액)가 없으면 그건 계정 누락(⚫)이다. 분모 0 을 탓하면 정규화 결함이 가려진다.
         if value is None and cur.revenue is not None and getattr(cur, field) == 0:
             return Signal.NOT_APPLICABLE, f"{what}이(가) 0 으로 공시돼 회전율을 계산하지 않는다."
@@ -444,6 +678,16 @@ RECEIVABLE_AGGREGATE_NOTE = (
 def _receivable_turnover_override(
     cur: Financials, p: Financials | None, value: float | None
 ) -> tuple[Signal, str] | None:
+    """매출채권회전율 덮어쓰기 — 분모 0·작은 분모 규칙에 합계 계정 비고를 더한다.
+
+    Args:
+        cur: 올해 재무.
+        p: 전년 재무.
+        value: 계산된 회전율.
+
+    Returns:
+        덮어쓸 (신호, 비고), 없으면 None.
+    """
     forced = _zero_denominator_is_not_applicable(
         "trade_receivables", "매출채권", TINY_RECEIVABLE_NOTE
     )(cur, p, value)
@@ -471,6 +715,15 @@ _CAPEX_NOTES = {
 
 
 def _fcf(cur: Financials, _p: Financials | None) -> tuple[float | None, str]:
+    """잉여현금흐름(영업현금흐름 − 설비투자)과 설비투자 출처 비고.
+
+    Args:
+        cur: 올해 재무.
+        _p: 전년 재무(쓰지 않는다).
+
+    Returns:
+        (값, 비고).
+    """
     value = cur.free_cash_flow
     note = _CAPEX_NOTES.get(cur.capex_source, "") if value is not None and cur.capex_source else ""
     return value, note
@@ -626,6 +879,13 @@ def comparison_base(current: Financials, prior: Financials | None) -> Financials
     2024 상장사 2,404곳(두 해 모두 있음) 중 83곳이 두 해의 연결/개별이 갈렸고, 같은 기준이어도
     전기 매출이 10% 넘게 다시 적힌 곳이 57곳, 영업이익은 114곳이었다 — (주)효성은 분할로 전기
     매출이 3.44조 → 1.85조로 재분류돼 매출액 증가율이 −33.9% 🔴 로 나가고 있었다(전기 열 기준 +23.0%).
+
+    Args:
+        current: 올해 재무.
+        prior: 작년 보고서의 재무.
+
+    Returns:
+        올해 보고서의 전기 열, 없으면 prior.
     """
     return current.comparative if current.comparative is not None else prior
 
@@ -640,6 +900,14 @@ def checkup(
     prior를 주면 성장성 지표까지 채워진다 — 단 올해 보고서에 전기 열이 있으면 그쪽이 먼저다
     (`comparison_base`). sector를 주면 그 업종에 적용할 수 없는 지표를 판정하지 않는다 —
     은행에 유동비율을 들이대지 않기 위한 것이다.
+
+    Args:
+        current: 올해 재무.
+        prior: 작년 재무(성장성 지표용).
+        sector: 업종 구분.
+
+    Returns:
+        지표 목록을 담은 진단 결과.
     """
     prior = comparison_base(current, prior)
     not_applicable = NOT_APPLICABLE_BY_SECTOR.get(sector, {})

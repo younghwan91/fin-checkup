@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from fin_checkup.explain import banned
 from fin_checkup.explain._korean import topic
@@ -40,6 +41,9 @@ from fin_checkup.site.images.fonts import FontSet
 from fin_checkup.site.images.layout import Box, Canvas, text_width, wrap_text
 from fin_checkup.theme import BORDER, INK, INK_MUTED, SIGNAL_COLORS, SURFACE, SURFACE_SUNK
 
+if TYPE_CHECKING:
+    from fin_checkup.site.context import CompanyEntry
+
 #: `/market/` 공유 카드 · 지표 페이지 공유 카드의 출력 경로.
 MARKET_OG_PATH = "og/market.png"
 OG_WIDTH, OG_HEIGHT = 1200, 630
@@ -49,6 +53,14 @@ SHORT_DISCLAIMER = "측정값이며 투자권유가 아닙니다"
 
 
 def metric_og_path(key: str) -> str:
+    """지표 페이지 공유 카드의 출력 경로.
+
+    Args:
+        key: 지표 키.
+
+    Returns:
+        `og/m/<지표>.png`.
+    """
     return f"og/m/{key}.png"
 
 
@@ -57,6 +69,8 @@ def metric_og_path(key: str) -> str:
 
 @dataclass(frozen=True)
 class Share:
+    """신호 하나의 회사 수와 비율."""
+
     signal: Signal
     count: int
     percent: float
@@ -64,6 +78,8 @@ class Share:
 
 @dataclass(frozen=True)
 class MarketMetric:
+    """지표 하나의 시장 전체 분포와 함께 적을 경계값·계산식."""
+
     key: str
     label: str
     category: Category
@@ -82,6 +98,8 @@ class MarketMetric:
 
 @dataclass(frozen=True)
 class MarketDeck:
+    """시장 전체 그림(공유 카드·카드뉴스)에 그릴 값 전부."""
+
     year: int
     total: int
     #: 실제로 적용된 판정 기준 이름 (일반·금융업 …), Sector 정의 순서.
@@ -94,10 +112,19 @@ class MarketDeck:
 
     @property
     def source_line(self) -> str:
+        """카드 바닥의 출처 한 줄.
+
+        Returns:
+            출처·사업연도·회사 수.
+        """
         return f"출처: {SOURCE_NAME} · {self.year} 사업보고서 · 상장사 {self.total:,}곳"
 
     def by_category(self) -> list[tuple[Category, tuple[MarketMetric, ...]]]:
-        """엔진의 지표 묶음 순서, 묶음 안은 엔진 정의 순서."""
+        """엔진의 지표 묶음 순서, 묶음 안은 엔진 정의 순서.
+
+        Returns:
+            (묶음, 지표들) 목록. 지표가 없는 묶음은 뺀다.
+        """
         out = []
         for category in Category:
             metrics = tuple(m for m in self.metrics if m.category is category)
@@ -107,6 +134,14 @@ class MarketDeck:
 
 
 def standard_text(spec: MetricDef) -> str:
+    """일반 기준 경계값 한 줄.
+
+    Args:
+        spec: 지표 정의.
+
+    Returns:
+        경계값 문구. 일반 기준 경계값이 없으면 '없음' 과 그 까닭.
+    """
     band = spec.band_for(Sector.GENERAL)
     if band is None:
         return "없음 — 업종마다 차이가 커서 값만 측정값으로 보여 줘요"
@@ -114,7 +149,15 @@ def standard_text(spec: MetricDef) -> str:
 
 
 def sector_note(spec: MetricDef, sectors: Sequence[Sector]) -> str:
-    """일반과 다른 기준을 쓰는 업종. 이 빌드에 실제로 있는 기준만 (`/market/` 의 경계값 줄과 같은 범위)."""
+    """일반과 다른 기준을 쓰는 업종. 이 빌드에 실제로 있는 기준만 (`/market/` 의 경계값 줄과 같은 범위).
+
+    Args:
+        spec: 지표 정의.
+        sectors: 이 빌드의 회사들에 실제로 적용된 판정 기준.
+
+    Returns:
+        업종 기준 문구. 모든 업종이 같은 기준이면 빈 문자열.
+    """
     others = [s for s in sectors if s is not Sector.GENERAL]
     skipped = [s.label for s in others if spec.key in NOT_APPLICABLE_BY_SECTOR.get(s, {})]
     own = [
@@ -131,6 +174,15 @@ def sector_note(spec: MetricDef, sectors: Sequence[Sector]) -> str:
 
 
 def market_metric(dist: Distribution, sectors: Sequence[Sector]) -> MarketMetric:
+    """`site.groups` 의 분포를 그릴 값으로 — 0 곳인 신호도 채운다.
+
+    Args:
+        dist: 지표 하나의 분포.
+        sectors: 이 빌드의 회사들에 실제로 적용된 판정 기준.
+
+    Returns:
+        그릴 값.
+    """
     by_signal = {s.signal: s for s in dist.signals}
     return MarketMetric(
         key=dist.spec.key,
@@ -148,8 +200,17 @@ def market_metric(dist: Distribution, sectors: Sequence[Sector]) -> MarketMetric
     )
 
 
-def market_deck(entries, year: int, site_url: str = DEFAULT_SITE_URL) -> MarketDeck:
-    """`entries` 는 `CompanyEntry` 목록 — `/market/` 과 같은 모집단. 분포는 `site.groups` 로만 센다."""
+def market_deck(entries: list[CompanyEntry], year: int, site_url: str = DEFAULT_SITE_URL) -> MarketDeck:
+    """`entries` 는 `CompanyEntry` 목록 — `/market/` 과 같은 모집단. 분포는 `site.groups` 로만 센다.
+
+    Args:
+        entries: 이 빌드에 페이지가 생기는 회사들.
+        year: 데이터 기준 사업연도.
+        site_url: 사이트 주소 (읽는 법 장의 `/market/` 링크).
+
+    Returns:
+        그릴 값 전부.
+    """
     from fin_checkup.site.pages.sector import member_sectors
 
     sectors = member_sectors(entries)
@@ -164,10 +225,27 @@ def market_deck(entries, year: int, site_url: str = DEFAULT_SITE_URL) -> MarketD
 
 
 def share_text(share: Share) -> str:
+    """신호 이름·비율·곳 수 한 줄.
+
+    Args:
+        share: 신호 하나의 몫.
+
+    Returns:
+        예: '정상 41.2% · 1,024곳'.
+    """
     return f"{share.signal.label} {share.percent:.1f}% · {share.count:,}곳"
 
 
 def _check(canvas: Canvas, where: str) -> None:
+    """그린 글자에 금지 표현이 있으면 멈춘다.
+
+    Args:
+        canvas: 다 그린 판.
+        where: 오류 메시지에 쓸 자리 이름.
+
+    Raises:
+        BannedPhraseError: 금지 표현이 있을 때.
+    """
     found = banned.find_outside_allowed(canvas.all_text(), [])
     if found:
         raise BannedPhraseError(f"{where} 에 금지 표현 {found} — 그림을 내지 않는다.")
@@ -177,7 +255,13 @@ def _check(canvas: Canvas, where: str) -> None:
 
 
 def share_bar(canvas: Canvas, box: Box, metric: MarketMetric) -> None:
-    """신호 개수만큼 나눈 띠. 0 곳은 폭이 없고, 아주 작은 몫도 2px 은 보이게 둔다."""
+    """신호 개수만큼 나눈 띠. 0 곳은 폭이 없고, 아주 작은 몫도 2px 은 보이게 둔다.
+
+    Args:
+        canvas: 그릴 판.
+        box: 띠 자리.
+        metric: 그릴 지표.
+    """
     canvas.rect(box, fill=SURFACE, outline=BORDER, radius=6, width=2)
     if not metric.total:
         return
@@ -195,7 +279,20 @@ def share_bar(canvas: Canvas, box: Box, metric: MarketMetric) -> None:
 def share_legend(
     canvas: Canvas, x: float, y: float, metric: MarketMetric, width: float, size: int, step: int
 ) -> float:
-    """여섯 신호를 세 칸 두 줄로 — 기호·이름·비율·곳 수. 아래 y 를 낸다."""
+    """여섯 신호를 세 칸 두 줄로 — 기호·이름·비율·곳 수. 아래 y 를 낸다.
+
+    Args:
+        canvas: 그릴 판.
+        x: 왼쪽 x.
+        y: 위 y.
+        metric: 그릴 지표.
+        width: 전체 폭.
+        size: 글자 크기.
+        step: 줄 간격.
+
+    Returns:
+        두 줄 아래 y.
+    """
     col_w = width / 3
     for i, share in enumerate(metric.shares):
         row, col = divmod(i, 3)
@@ -210,7 +307,19 @@ def share_legend(
 
 
 def share_columns(canvas: Canvas, x: float, y: float, metric: MarketMetric, width: float, size: int) -> float:
-    """여섯 신호를 여섯 칸 한 줄로 — 칸마다 기호·이름, 그 아래 비율(곳 수). 아래 y 를 낸다."""
+    """여섯 신호를 여섯 칸 한 줄로 — 칸마다 기호·이름, 그 아래 비율(곳 수). 아래 y 를 낸다.
+
+    Args:
+        canvas: 그릴 판.
+        x: 왼쪽 x.
+        y: 위 y.
+        metric: 그릴 지표.
+        width: 전체 폭.
+        size: 글자 크기.
+
+    Returns:
+        비율 줄 아래 y.
+    """
     col_w = width / 6
     step = round(size * 1.35)
     for i, share in enumerate(metric.shares):
@@ -234,6 +343,22 @@ def share_columns(canvas: Canvas, x: float, y: float, metric: MarketMetric, widt
 def draw_market_og(
     deck: MarketDeck, metric: MarketMetric, fonts: FontSet, kicker: str, site_label: str = "", scale: int = 2
 ) -> Canvas:
+    """시장 분포 공유 카드(1200×630)를 판에 그린다.
+
+    Args:
+        deck: 시장 전체 값.
+        metric: 실을 지표.
+        fonts: 한국어 글꼴 한 벌.
+        kicker: 지표 이름 위 머리말.
+        site_label: 바닥글 오른쪽 사이트 주소 (스킴 없이). 자리가 없으면 싣지 않는다.
+        scale: 그리는 배율.
+
+    Returns:
+        다 그린 판.
+
+    Raises:
+        BannedPhraseError: 그린 글자에 금지 표현이 있을 때.
+    """
     canvas = Canvas(OG_WIDTH, OG_HEIGHT, fonts, background=SURFACE_SUNK, scale=scale)
     content = OG_WIDTH - OG_MARGIN * 2
 
@@ -278,21 +403,20 @@ def draw_market_og(
 
 
 def market_og_specs(deck: MarketDeck) -> list[tuple[str, MarketMetric, str]]:
-    """(출력 경로, 지표, 머리말). `/market/` 은 엔진 순서 첫 지표 — 값이 눈에 띄는 지표를 고르지 않는다."""
+    """(출력 경로, 지표, 머리말). `/market/` 은 엔진 순서 첫 지표 — 값이 눈에 띄는 지표를 고르지 않는다.
+
+    Args:
+        deck: 시장 전체 값.
+
+    Returns:
+        `/market/` 카드 하나와 지표마다 하나. 지표가 없으면 빈 목록.
+    """
     if not deck.metrics:
         return []
     first = f"시장 전체 분포 (지표 {len(deck.metrics)}개 중 첫째)"
     specs = [(MARKET_OG_PATH, deck.metrics[0], first)]
     specs += [(metric_og_path(m.key), m, "시장 전체 분포") for m in deck.metrics]
     return specs
-
-
-def market_og_pngs(deck: MarketDeck, fonts: FontSet, site_label: str = "") -> list[tuple[str, bytes]]:
-    """(출력 경로, PNG) — `market_og_specs` 순서."""
-    return [
-        (path, draw_market_og(deck, metric, fonts, kicker, site_label).png())
-        for path, metric, kicker in market_og_specs(deck)
-    ]
 
 
 # ── 카드뉴스 1080×1350 ────────────────────────────────────────
@@ -318,6 +442,8 @@ HOW_TO_READ: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class _Size:
+    """카드뉴스 지표 한 칸의 글자·띠·간격 크기 한 벌."""
+
     label: int
     bar: int
     legend: int
@@ -337,6 +463,14 @@ _SMALL_LEADING = 1.4
 
 
 def _detail_lines(metric: MarketMetric) -> list[str]:
+    """지표 아래 적을 줄 — 경계값(일반), 업종 기준(있으면), 계산식.
+
+    Args:
+        metric: 그릴 지표.
+
+    Returns:
+        줄 목록.
+    """
     lines = [f"경계값(일반): {metric.standard}"]
     if metric.sector_note:
         lines.append(f"업종 기준: {metric.sector_note}")
@@ -345,7 +479,16 @@ def _detail_lines(metric: MarketMetric) -> list[str]:
 
 
 def _metric_height(canvas: Canvas, metric: MarketMetric, size: _Size) -> float:
-    """`_draw_metric` 이 쓰는 높이와 똑같이 잰다."""
+    """`_draw_metric` 이 쓰는 높이와 똑같이 잰다.
+
+    Args:
+        canvas: 잴 때 쓰는 판 (글꼴).
+        metric: 그릴 지표.
+        size: 크기 한 벌.
+
+    Returns:
+        지표 한 칸의 높이.
+    """
     height = size.label * 1.5 + size.bar + 12 + 2 * round(size.legend * 1.35) + 8
     font = canvas.font(size.small)
     lines = sum(len(wrap_text(t, font, CONTENT)) for t in _detail_lines(metric))
@@ -353,6 +496,17 @@ def _metric_height(canvas: Canvas, metric: MarketMetric, size: _Size) -> float:
 
 
 def _draw_metric(canvas: Canvas, y: float, metric: MarketMetric, size: _Size) -> float:
+    """카드뉴스 지표 한 칸 — 이름·곳 수, 띠, 여섯 칸 비율, 경계값·계산식.
+
+    Args:
+        canvas: 그릴 판.
+        y: 위 y.
+        metric: 그릴 지표.
+        size: 크기 한 벌.
+
+    Returns:
+        칸 아래 y.
+    """
     mid = y + size.label * 0.75
     count = f"값이 있는 곳 {metric.measured:,}곳"
     count_w = text_width(count, canvas.font(size.small))
@@ -370,6 +524,14 @@ def _draw_metric(canvas: Canvas, y: float, metric: MarketMetric, size: _Size) ->
 
 
 def draw_market_cover(canvas: Canvas, deck: MarketDeck, page: int, pages: int) -> None:
+    """표지 — 제목, 사업연도·회사 수, 담은 장 목록.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 시장 전체 값.
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages, cover=True)
     y = top + 120
     canvas.text(MARGIN, y, cards.TAGLINE, 36, bold=True, fill=INK_MUTED)
@@ -407,6 +569,16 @@ def draw_market_category(
     page: int,
     pages: int,
 ) -> None:
+    """지표 묶음 한 장 — 묶음 안 지표 전부가 들어가는 첫 크기로 그린다.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 시장 전체 값.
+        category: 지표 묶음.
+        metrics: 묶음 안 지표들 (엔진 순서).
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages)
     # 제목 옆에 부제 — 지표 4개 장에 자리를 남기려고 두 줄 대신 한 줄에.
     title = canvas.text(MARGIN, top, category.value, 52, bold=True, fill=INK)
@@ -430,6 +602,14 @@ def draw_market_category(
 
 
 def draw_market_read(canvas: Canvas, deck: MarketDeck, page: int, pages: int) -> None:
+    """읽는 법 · 출처 장.
+
+    Args:
+        canvas: 그릴 판.
+        deck: 시장 전체 값.
+        page: 이 장 번호.
+        pages: 전체 장 수.
+    """
     top, bottom = _frame(canvas, deck, page, pages)
     y = _title(canvas, top, "읽는 법 · 출처", "이 카드가 말하는 것과 말하지 않는 것")
     for item in HOW_TO_READ:
@@ -460,7 +640,14 @@ Drawer = Callable[[Canvas, int, int], None]
 
 
 def market_deck_pages(deck: MarketDeck) -> list[tuple[str, Drawer]]:
-    """(파일 이름 꼬리, 그리기). 표지 → 묶음마다 한 장(엔진 순서) → 읽는 법. 7장을 넘지 않는다."""
+    """(파일 이름 꼬리, 그리기). 표지 → 묶음마다 한 장(엔진 순서) → 읽는 법. 7장을 넘지 않는다.
+
+    Args:
+        deck: 시장 전체 값.
+
+    Returns:
+        장 순서대로 (꼬리, 그리기 함수).
+    """
     pages: list[tuple[str, Drawer]] = [("cover", lambda c, p, n: draw_market_cover(c, deck, p, n))]
     for category, metrics in deck.by_category():
         pages.append(
@@ -474,7 +661,19 @@ def market_deck_pages(deck: MarketDeck) -> list[tuple[str, Drawer]]:
 
 
 def draw_market_deck(deck: MarketDeck, fonts: FontSet, scale: int = 2) -> list[tuple[str, Canvas]]:
-    """장마다 (파일 이름, 다 그린 판). 파일은 `market-<번호>-<꼬리>.png`."""
+    """장마다 (파일 이름, 다 그린 판). 파일은 `market-<번호>-<꼬리>.png`.
+
+    Args:
+        deck: 시장 전체 값.
+        fonts: 한국어 글꼴 한 벌.
+        scale: 그리는 배율.
+
+    Returns:
+        장 순서대로 (파일 이름, 판).
+
+    Raises:
+        BannedPhraseError: 어느 장이든 금지 표현이 있을 때.
+    """
     pages = market_deck_pages(deck)
     drawn = []
     for number, (tail, draw) in enumerate(pages, start=1):

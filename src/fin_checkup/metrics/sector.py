@@ -28,6 +28,8 @@ SECURITIES_THREE_DIGIT_CODE = "661"
 
 
 class Sector(str, Enum):
+    """판정 기준을 가르는 업종 구분 — 일반·금융업·은행/증권/금융지주·부동산업."""
+
     GENERAL = "general"
     #: 보험·카드·캐피탈·신탁·투자 등 (KSIC 64~66 중 아래 BANKING 을 뺀 곳)
     FINANCIAL = "financial"
@@ -38,6 +40,11 @@ class Sector(str, Enum):
 
     @property
     def label(self) -> str:
+        """업종 구분의 한국어 이름.
+
+        Returns:
+            "일반"·"금융업" 같은 이름.
+        """
         return {
             "general": "일반",
             "financial": "금융업",
@@ -47,7 +54,11 @@ class Sector(str, Enum):
 
     @property
     def is_financial(self) -> bool:
-        """금융업 규칙(부채비율 ⊘·금융 ROA 밴드·좀비 판정 제외)을 받는 업종인가."""
+        """금융업 규칙(부채비율 ⊘·금융 ROA 밴드·좀비 판정 제외)을 받는 업종인가.
+
+        Returns:
+            금융업·은행 업종이면 True.
+        """
         return self in (Sector.FINANCIAL, Sector.BANKING)
 
 
@@ -60,7 +71,14 @@ PEER_GROUP_DIGITS = 2
 
 
 def peer_group_for(industry_code: str | None) -> str:
-    """업종 비교용 그룹 키. 코드가 없거나 너무 짧으면 빈 문자열."""
+    """업종 비교용 그룹 키. 코드가 없거나 너무 짧으면 빈 문자열.
+
+    Args:
+        industry_code: DART 업종코드(KSIC).
+
+    Returns:
+        코드 앞 두 자리, 없거나 짧으면 빈 문자열.
+    """
     code = (industry_code or "").strip()
     return code[:PEER_GROUP_DIGITS] if len(code) >= PEER_GROUP_DIGITS else ""
 
@@ -76,10 +94,26 @@ _FINANCIAL_HOLDINGS = frozenset({"신한지주", "신한금융지주"})
 
 
 def _bare_name(corp_name: str | None) -> str:
+    """회사명에서 공백·(주)·주식회사를 뺀 이름.
+
+    Args:
+        corp_name: 회사명.
+
+    Returns:
+        정리한 이름(없으면 빈 문자열).
+    """
     return "".join((corp_name or "").split()).replace("(주)", "").replace("주식회사", "")
 
 
 def _is_financial_holding(corp_name: str | None) -> bool:
+    """지주회사(64992) 이름이 금융지주인가.
+
+    Args:
+        corp_name: 회사명.
+
+    Returns:
+        금융지주 이름 목록에 있거나 금융 낱말이 들어 있으면 True.
+    """
     name = _bare_name(corp_name)
     if not name:
         return False
@@ -100,6 +134,12 @@ def has_financial_statements(fin: Financials) -> bool:
     유동자산·유동부채 줄이 둘 다 없다. 나눠 적었어도 부채의 절반 이상이 고객 돈(예수부채·보험계약부채·
     투자계약부채)이면 부채비율이 빚이 아니라 맡은 돈을 재므로 금융회사다. 비금융 지주의 연결재무제표는
     유동·비유동으로 나뉘고 부채가 차입금·매입채무라 둘 다 아니다.
+
+    Args:
+        fin: 판정할 재무.
+
+    Returns:
+        금융회사 모양이면 True.
     """
     if fin.current_assets is None and fin.current_liabilities is None:
         return True
@@ -124,6 +164,14 @@ def sector_for(
 
     그 밖의 64 는 판정할 재무제표(`statements`)가 금융회사의 모양일 때만 금융업이다
     (`has_financial_statements`). 재무제표를 모르면 접두대로 금융업으로 둔다.
+
+    Args:
+        industry_code: DART 업종코드(KSIC).
+        corp_name: 회사명(지주회사·661 을 가를 때).
+        statements: 판정할 재무(KSIC 64 를 가를 때).
+
+    Returns:
+        업종 구분.
     """
     code = (industry_code or "").strip()
     if len(code) < 2:
@@ -157,7 +205,15 @@ US_REIT_SIC = "6798"
 
 
 def sector_for_sic(sic: str | None, statements: Financials | None = None) -> Sector:
-    """SEC SIC 코드로 업종을 가른다. 코드가 없으면 일반."""
+    """SEC SIC 코드로 업종을 가른다. 코드가 없으면 일반.
+
+    Args:
+        sic: SEC SIC 코드(네 자리).
+        statements: 판정할 재무(67xx 를 가를 때).
+
+    Returns:
+        업종 구분.
+    """
     code = (sic or "").strip()
     if len(code) != 4 or not code.isdigit():
         return Sector.GENERAL

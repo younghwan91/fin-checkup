@@ -18,12 +18,29 @@ from fin_checkup.site.registry import company_context
 
 @company_context("meta")
 def og_image(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """회사 공유 카드 이미지 주소.
+
+    Args:
+        entry: 페이지를 만들 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        `og_image` 키 하나 (이미지 페이지가 없는 빌드면 값이 None).
+    """
     return {"og_image": site.og_image_url(entry.stock_code)}
 
 
 @company_context("structured_data")
 def company_json_ld(entry: CompanyEntry, site: Site) -> dict[str, Any]:
-    """회사 페이지 `WebPage` 에 보탤 schema.org 속성. 절대주소가 없는 빌드에서는 쓰이지 않는다."""
+    """회사 페이지 `WebPage` 에 보탤 schema.org 속성. 절대주소가 없는 빌드에서는 쓰이지 않는다.
+
+    Args:
+        entry: 페이지를 만들 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        `jsonld` 키 하나 — 회사(`Corporation`)·수정일·카드 이미지·이동 경로.
+    """
     crumbs = [(structured.SITE_NAME, site.absolute_url())]
     group = company_peer_group(entry, site)["peer_group"]
     if group is not None:

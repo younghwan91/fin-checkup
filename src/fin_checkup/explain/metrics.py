@@ -43,11 +43,22 @@ class SpecialRule:
     note_marker: str = ""
 
     def matches(self, signal: Signal, note: str) -> bool:
+        """이 규칙이 그 신호·엔진 메모에 해당하는가.
+
+        Args:
+            signal: 지표의 신호.
+            note: 엔진 메모(Metric.note).
+
+        Returns:
+            신호가 같고, `note_marker` 가 비었거나 note 에 들어 있으면 True.
+        """
         return self.signal is signal and (not self.note_marker or self.note_marker in note)
 
 
 @dataclass(frozen=True)
 class MetricExplainer:
+    """지표 하나의 쉬운 해설 — 사람이 쓴 문장과 엔진에서 가져온 공식·단위·경계값."""
+
     key: str
     #: 회계 용어를 모르는 사람이 부를 이름.
     easy_name: str
@@ -64,28 +75,69 @@ class MetricExplainer:
 
     @property
     def definition(self) -> MetricDef:
+        """엔진의 지표 정의.
+
+        Returns:
+            같은 key 의 `MetricDef`.
+        """
         return _engine_def(self.key)
 
     @property
     def label(self) -> str:
+        """엔진의 지표 이름.
+
+        Returns:
+            `MetricDef.label`.
+        """
         return self.definition.label
 
     @property
     def formula(self) -> str:
+        """엔진의 계산식.
+
+        Returns:
+            `MetricDef.formula`.
+        """
         return self.definition.formula
 
     @property
     def unit(self) -> str:
+        """엔진의 단위.
+
+        Returns:
+            `MetricDef.unit`.
+        """
         return self.definition.unit
 
     @property
     def category(self) -> Category:
+        """엔진의 지표 분류.
+
+        Returns:
+            `MetricDef.category`.
+        """
         return self.definition.category
 
     def caveat_for(self, sector: Sector) -> SectorCaveat | None:
+        """그 업종에서 이 지표를 판정하지 않는 이유(⊘).
+
+        Args:
+            sector: 업종 구분.
+
+        Returns:
+            해당 업종의 `SectorCaveat`, 없으면 None.
+        """
         return next((c for c in self.sector_caveats if c.sector is sector), None)
 
     def threshold_text(self, sector: Sector = Sector.GENERAL) -> str:
+        """이 지표의 경계값 설명 문장(모듈 함수 `threshold_text`).
+
+        Args:
+            sector: 업종 구분.
+
+        Returns:
+            경계값 설명 문장.
+        """
         return threshold_text(self.key, sector)
 
 
@@ -93,6 +145,17 @@ class MetricExplainer:
 
 
 def _engine_def(key: str) -> MetricDef:
+    """engine.METRIC_DEFS 에서 key 의 지표 정의를 찾는다.
+
+    Args:
+        key: 지표 key.
+
+    Returns:
+        그 key 의 `MetricDef`.
+
+    Raises:
+        KeyError: 엔진에 없는 key 일 때.
+    """
     # 모듈 속성으로 매번 찾는다 — 엔진 정의를 바꾸면 해설도 바로 따라간다.
     for spec in engine.METRIC_DEFS:
         if spec.key == key:
@@ -101,13 +164,30 @@ def _engine_def(key: str) -> MetricDef:
 
 
 def _num(value: float, unit: str) -> str:
+    """경계값 숫자를 단위와 함께(금액 지표는 단위 없이).
+
+    Args:
+        value: 경계값.
+        unit: 지표 단위.
+
+    Returns:
+        "7%" 같은 문자열.
+    """
     text = f"{value:g}"
     # 금액 지표의 경계는 0 뿐이다. 통화는 회사마다 달라 단위를 붙이지 않는다.
     return text if unit == MONEY else f"{text}{unit}"
 
 
 def band_ranges(band: Band, unit: str) -> dict[Signal, str]:
-    """신호별 구간을 말로. 🟡 구간이 비면(good == warn) 그 키가 없다."""
+    """신호별 구간을 말로. 🟡 구간이 비면(good == warn) 그 키가 없다.
+
+    Args:
+        band: 경계값 묶음.
+        unit: 지표 단위.
+
+    Returns:
+        신호 → "7% 이상" 같은 구간 문장.
+    """
     good, warn = _num(band.good, unit), _num(band.warn, unit)
     if band.higher_is_better:
         ranges = {Signal.GREEN: f"{good} 이상"}
@@ -123,7 +203,18 @@ def band_ranges(band: Band, unit: str) -> dict[Signal, str]:
 
 
 def threshold_text(key: str, sector: Sector = Sector.GENERAL) -> str:
-    """경계값 설명 문장. 숫자는 전부 engine 의 Band 에서 온다."""
+    """경계값 설명 문장. 숫자는 전부 engine 의 Band 에서 온다.
+
+    Args:
+        key: 지표 key.
+        sector: 업종 구분.
+
+    Returns:
+        경계값 설명 문장(⊘ 업종·경계값 없는 지표는 그 사실).
+
+    Raises:
+        KeyError: 엔진에 없는 key 일 때.
+    """
     spec = _engine_def(key)
     reason = engine.NOT_APPLICABLE_BY_SECTOR.get(sector, {}).get(key)
     if reason is not None:
@@ -158,6 +249,14 @@ _GROWTH_BASIS = (
 
 
 def _turnaround_rules(noun: str) -> tuple[SpecialRule, ...]:
+    """흑자 전환·적자 지속·적자 전환·작년 0 규칙 네 개.
+
+    Args:
+        noun: 문장에 넣을 이익 이름(예: "영업이익").
+
+    Returns:
+        증가율 지표의 특수 규칙 튜플.
+    """
     return (
         SpecialRule(
             f"작년 {noun}이 적자였는데 올해 흑자가 되면 증가율 대신 '흑자 전환'으로 표시해요.",
@@ -185,7 +284,15 @@ def _turnaround_rules(noun: str) -> tuple[SpecialRule, ...]:
 
 
 def _financial(why: str, instead: str) -> tuple[SectorCaveat, ...]:
-    """금융업 규칙은 은행·증권·금융지주에도 그대로 적용된다(engine.BANKING_NOT_APPLICABLE ⊃ 금융업)."""
+    """금융업 규칙은 은행·증권·금융지주에도 그대로 적용된다(engine.BANKING_NOT_APPLICABLE ⊃ 금융업).
+
+    Args:
+        why: 이 업종에 맞지 않는 까닭.
+        instead: 대신 볼 것.
+
+    Returns:
+        금융업·은행 업종의 `SectorCaveat` 두 개.
+    """
     return tuple(SectorCaveat(s, why=why, instead=instead) for s in (Sector.FINANCIAL, Sector.BANKING))
 
 
@@ -567,10 +674,24 @@ METRIC_EXPLAINERS: dict[str, MetricExplainer] = {e.key: e for e in _ENTRIES}
 
 
 def get_explainer(key: str) -> MetricExplainer:
-    """지표 key 의 해설. 없는 key 면 KeyError."""
+    """지표 key 의 해설. 없는 key 면 KeyError.
+
+    Args:
+        key: 지표 key.
+
+    Returns:
+        그 key 의 해설.
+
+    Raises:
+        KeyError: 해설이 없는 key 일 때.
+    """
     return METRIC_EXPLAINERS[key]
 
 
 def explainers() -> tuple[MetricExplainer, ...]:
-    """엔진 정의 순서대로 (화면 순서와 같다)."""
+    """지표 해설 전부, 엔진 정의 순서대로 (화면 순서와 같다).
+
+    Returns:
+        해설 튜플.
+    """
     return tuple(METRIC_EXPLAINERS[spec.key] for spec in engine.METRIC_DEFS)

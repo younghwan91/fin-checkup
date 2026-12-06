@@ -41,15 +41,29 @@ class CompanyEntry:
 
     @property
     def stock_code(self) -> str:
+        """종목코드.
+
+        Returns:
+            `corp.stock_code`.
+        """
         return self.corp.stock_code
 
     @property
     def name(self) -> str:
+        """회사명.
+
+        Returns:
+            `corp.corp_name`.
+        """
         return self.corp.corp_name
 
     @property
     def path(self) -> str:
-        """회사 페이지의 사이트 내 경로(디렉터리). 링크는 `url(entry.path)`."""
+        """회사 페이지의 사이트 내 경로(디렉터리). 링크는 `url(entry.path)`.
+
+        Returns:
+            `c/<종목코드>/`.
+        """
         return f"c/{self.stock_code}/"
 
 
@@ -59,7 +73,14 @@ OG_IMAGE_PAGE = "og-image"
 
 
 def page_url(output_path: str) -> str:
-    """출력 경로 → 사이트 내 주소. `c/005930/index.html` → `c/005930/`, `index.html` → ``."""
+    """출력 경로 → 사이트 내 주소. `c/005930/index.html` → `c/005930/`, `index.html` → ``.
+
+    Args:
+        output_path: 출력 폴더 기준 상대경로.
+
+    Returns:
+        사이트 내 주소. `index.html` 은 디렉터리 주소로, 나머지는 그대로.
+    """
     if output_path == "index.html":
         return ""
     if output_path.endswith("/index.html"):
@@ -68,13 +89,30 @@ def page_url(output_path: str) -> str:
 
 
 def root_for(output_path: str) -> str:
-    """출력 경로에서 사이트 루트로 가는 상대경로. `c/005930/index.html` → `../../`."""
+    """출력 경로에서 사이트 루트로 가는 상대경로. `c/005930/index.html` → `../../`.
+
+    Args:
+        output_path: 출력 폴더 기준 상대경로.
+
+    Returns:
+        깊이만큼의 `../`. 루트의 파일이면 `./`.
+    """
     depth = output_path.count("/")
     return "./" if depth == 0 else "../" * depth
 
 
 def safe_output_path(path: str) -> str:
-    """출력 폴더 밖으로 나가는 경로를 거부한다. 종목코드는 DB 에서 오는 값이다."""
+    """출력 폴더 밖으로 나가는 경로를 거부한다. 종목코드는 DB 에서 오는 값이다.
+
+    Args:
+        path: 출력 폴더 기준 POSIX 상대경로.
+
+    Returns:
+        정규화한 경로.
+
+    Raises:
+        ValueError: 빈 경로·절대경로·역슬래시·`..`·정규화하면 달라지는 경로일 때.
+    """
     normalized = normpath(path)
     if (
         not path
@@ -89,6 +127,8 @@ def safe_output_path(path: str) -> str:
 
 @dataclass
 class Site:
+    """빌드 한 번의 공유 상태 — 기준 사업연도·빌드 날짜·회사 목록·템플릿 환경과 링크·렌더 도우미."""
+
     year: int
     built_on: date
     env: Environment
@@ -114,20 +154,37 @@ class Site:
     quarters: dict[str, LatestQuarter] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        """`base_url` 끝에 '/' 가 없으면 붙인다."""
         if not self.base_url.endswith("/"):
             self.base_url += "/"
 
     @cached_property
     def season(self) -> SeasonView:
-        """데이터 기준일·다가오는 정기 공시 기한 (`templates/_season.html`)."""
+        """데이터 기준일·다가오는 정기 공시 기한 (`templates/_season.html`).
+
+        Returns:
+            공시 시즌 안내 값.
+        """
         return season_view(self.year, self.built_on)
 
     @cached_property
     def company_paths(self) -> frozenset[str]:
-        """이번 빌드에 페이지가 생기는 회사 경로(`c/005930/`). 링크를 걸어도 되는지 볼 때."""
+        """이번 빌드에 페이지가 생기는 회사 경로(`c/005930/`). 링크를 걸어도 되는지 볼 때.
+
+        Returns:
+            회사 페이지 경로 집합.
+        """
         return frozenset(e.path for e in self.companies)
 
     def absolute_url(self, path: str = "") -> str:
+        """사이트 내 경로를 `base_url` 기준 주소로.
+
+        Args:
+            path: 사이트 내 경로. 앞의 `/` 는 무시한다.
+
+        Returns:
+            `base_url` + 경로. `base_url` 이 절대주소가 아니면 절대주소가 아니다.
+        """
         return self.base_url + path.lstrip("/")
 
     @property
@@ -135,27 +192,56 @@ class Site:
         """사이트 루트의 경로 부분 — `https://x.github.io/fin-checkup/` → `/fin-checkup/`.
 
         상대 링크가 안 통하는 페이지(어느 깊이의 주소로든 서빙되는 `404.html`)만 쓴다.
+
+        Returns:
+            '/' 로 끝나는 경로 부분.
         """
         path = urlsplit(self.base_url).path or "/"
         return path if path.endswith("/") else path + "/"
 
     @property
     def has_absolute_base(self) -> bool:
+        """`base_url` 이 http(s) 절대주소인가.
+
+        Returns:
+            절대주소면 True.
+        """
         return self.base_url.startswith(("https://", "http://"))
 
     def canonical_url(self, output_path: str) -> str | None:
-        """그 페이지의 절대주소. base_url 이 절대주소가 아니면 None (태그를 내지 않는다)."""
+        """그 페이지의 절대주소. base_url 이 절대주소가 아니면 None (태그를 내지 않는다).
+
+        Args:
+            output_path: 출력 폴더 기준 상대경로.
+
+        Returns:
+            절대주소. 절대 base 가 없거나 `404.html` 이면 None.
+        """
         # 404.html 은 없는 주소 어디서든 서빙된다 — 그 페이지의 '정식 주소' 는 없다.
         if not self.has_absolute_base or output_path == "404.html":
             return None
         return self.absolute_url(page_url(output_path))
 
     def og_image_url(self, stock_code: str) -> str | None:
-        """회사 공유 카드 이미지의 절대주소. 이미지가 안 생기는 빌드면 None."""
+        """회사 공유 카드 이미지의 절대주소. 이미지가 안 생기는 빌드면 None.
+
+        Args:
+            stock_code: 종목코드.
+
+        Returns:
+            `og/<종목코드>.png` 의 절대주소, 또는 None.
+        """
         return self.image_url(f"og/{stock_code}.png")
 
     def image_url(self, path: str) -> str | None:
-        """`OG_IMAGE_PAGE` 가 만드는 공유 카드(`og/…png`)의 절대주소. 이미지가 안 생기는 빌드면 None."""
+        """`OG_IMAGE_PAGE` 가 만드는 공유 카드(`og/…png`)의 절대주소. 이미지가 안 생기는 빌드면 None.
+
+        Args:
+            path: 사이트 내 이미지 경로.
+
+        Returns:
+            절대주소. 공유 카드를 만들지 않거나 절대 base 가 없으면 None.
+        """
         if not (self.og_images and self.has_absolute_base):
             return None
         return self.absolute_url(path)
@@ -163,7 +249,20 @@ class Site:
     def json_ld(
         self, output_path: str, title: str, description: str, extra: dict[str, Any] | None = None
     ) -> str:
-        """그 페이지의 JSON-LD `<script>` (`site/structured.py`). 절대주소가 없으면(404 포함) 빈 문자열."""
+        """그 페이지의 JSON-LD `<script>` (`site/structured.py`). 절대주소가 없으면(404 포함) 빈 문자열.
+
+        Args:
+            output_path: 출력 폴더 기준 상대경로.
+            title: 페이지 제목.
+            description: 페이지 설명.
+            extra: `WebPage` 에 덧붙일 속성.
+
+        Returns:
+            `<script type="application/ld+json">` 마크업, 또는 빈 문자열.
+
+        Raises:
+            ValueError: `extra` 가 기본 속성을 덮어쓰려 할 때 (`structured.web_page`).
+        """
         url = self.canonical_url(output_path)
         if url is None:
             return ""
@@ -176,6 +275,18 @@ class Site:
         """템플릿 하나를 출력 경로에 렌더한다. root·site 는 자동으로 들어간다.
 
         `root=` 를 넘기면 상대경로 대신 그 값을 링크 기준으로 쓴다 (`404.html` 의 `site.root_path`).
+
+        Args:
+            template: 템플릿 이름 (`templates/` 기준).
+            output_path: 출력 폴더 기준 상대경로.
+            **context: 템플릿에 넘길 값.
+
+        Returns:
+            렌더한 HTML 을 담은 출력 파일.
+
+        Raises:
+            ValueError: 출력 경로가 출력 폴더 밖으로 나갈 때 (`safe_output_path`).
+            jinja2.UndefinedError: 템플릿이 넘기지 않은 값을 쓸 때 (StrictUndefined).
         """
         path = safe_output_path(output_path)
         root = context.pop("root", None) or root_for(path)

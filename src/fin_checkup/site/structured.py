@@ -26,6 +26,14 @@ _ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 
 
 def dumps(data: dict[str, Any]) -> str:
+    """JSON-LD 를 `<script>` 블록 안에 넣어도 안전한 JSON 문자열로.
+
+    Args:
+        data: 구조화 데이터.
+
+    Returns:
+        `<`·`>`·`&` 를 유니코드 이스케이프한 압축 JSON.
+    """
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     for raw, escaped in _ESCAPES.items():
         text = text.replace(raw, escaped)
@@ -35,6 +43,21 @@ def dumps(data: dict[str, Any]) -> str:
 def web_page(
     url: str, site_url: str, title: str, description: str, extra: dict[str, Any] | None = None
 ) -> dict[str, Any]:
+    """색인 페이지 하나의 schema.org `WebPage`.
+
+    Args:
+        url: 이 페이지의 절대주소.
+        site_url: 사이트 첫 화면의 절대주소.
+        title: 페이지 제목.
+        description: 페이지 설명.
+        extra: 덧붙일 속성. 값이 None 인 키는 넣지 않는다.
+
+    Returns:
+        JSON-LD 로 낼 dict.
+
+    Raises:
+        ValueError: `extra` 가 기본 속성을 덮어쓰려 할 때.
+    """
     data: dict[str, Any] = {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -54,11 +77,26 @@ def web_page(
 
 
 def script_tag(data: dict[str, Any]) -> Markup:
+    """구조화 데이터를 `<script type="application/ld+json">` 블록으로.
+
+    Args:
+        data: 구조화 데이터.
+
+    Returns:
+        `<head>` 에 넣을 마크업.
+    """
     return Markup(f'<script type="application/ld+json">{dumps(data)}</script>')
 
 
 def breadcrumb(items: list[tuple[str, str]]) -> dict[str, Any]:
-    """(이름, 절대주소) 차례대로 — 사이트 첫 화면부터 이 페이지까지."""
+    """(이름, 절대주소) 차례대로 — 사이트 첫 화면부터 이 페이지까지.
+
+    Args:
+        items: (이름, 절대주소) 목록.
+
+    Returns:
+        schema.org `BreadcrumbList`.
+    """
     return {
         "@type": "BreadcrumbList",
         "itemListElement": [
@@ -86,7 +124,21 @@ def dataset(
     sample_code: str | None,
     variables: list[str],
 ) -> dict[str, Any]:
-    """정적 JSON(`api/index.json`·`api/c/<코드>.json`)을 schema.org `Dataset` 으로. 값은 빌드에 있는 것만."""
+    """정적 JSON(`api/index.json`·`api/c/<코드>.json`)을 schema.org `Dataset` 으로. 값은 빌드에 있는 것만.
+
+    Args:
+        page_url: 데이터세트를 안내하는 페이지의 절대주소.
+        site_url: 사이트 첫 화면의 절대주소.
+        repo_url: 코드 저장소 주소 (`creator`).
+        years: 빌드에 들어 있는 사업연도들.
+        built_on: 빌드 날짜 (ISO 문자열, `dateModified`).
+        company_count: 회사 수.
+        sample_code: 예시로 적을 종목코드. 없으면 회사별 파일 안내를 뺀다.
+        variables: 지표 이름들 (`variableMeasured`).
+
+    Returns:
+        schema.org `Dataset` dict.
+    """
     span = f"{min(years)}/{max(years)}" if len(set(years)) > 1 else (str(years[0]) if years else None)
     downloads = [
         {

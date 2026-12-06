@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain.agents import AGENT_GUIDANCE
@@ -30,23 +30,49 @@ from fin_checkup.site.charts import trend_series
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.registry import Output, page
 
+if TYPE_CHECKING:
+    from fin_checkup.service import Checkup
+
 SCHEMA_VERSION = 1
 
 DART_API = "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json"
 
 
 def _number(value: float | None) -> float | None:
-    """JSON 에 NaN·Infinity 는 없다. 유한하지 않은 값은 '없음' 으로 낸다 — 0 으로 채우지 않는다."""
+    """JSON 에 NaN·Infinity 는 없다. 유한하지 않은 값은 '없음' 으로 낸다 — 0 으로 채우지 않는다.
+
+    Args:
+        value: 원래 값.
+
+    Returns:
+        소수 여섯째 자리로 반올림한 값, 없거나 유한하지 않으면 None.
+    """
     if value is None or not math.isfinite(value):
         return None
     return round(value, 6)
 
 
 def _signal(signal: Signal) -> dict[str, str]:
+    """신호를 JSON 객체로.
+
+    Args:
+        signal: 판정된 신호.
+
+    Returns:
+        `key`·`emoji`·`label`.
+    """
     return {"key": signal.value, "emoji": signal.emoji, "label": signal.label}
 
 
 def _peer(stat: PeerStat | None) -> dict[str, Any] | None:
+    """대조군 통계를 JSON 객체로.
+
+    Args:
+        stat: 대조군 통계 (없을 수 있다).
+
+    Returns:
+        범위·표본 수·중앙값·백분위·요약 문장, 통계가 없으면 None.
+    """
     if stat is None:
         return None
     return {
@@ -61,6 +87,14 @@ def _peer(stat: PeerStat | None) -> dict[str, Any] | None:
 
 
 def _delta(delta: SelfDelta | None) -> dict[str, Any] | None:
+    """작년 대비 변화를 JSON 객체로.
+
+    Args:
+        delta: 작년 대비 변화 (없을 수 있다).
+
+    Returns:
+        작년·올해 값·나아졌는지(그대로면 None)·요약 문장, 변화 정보가 없으면 None.
+    """
     if delta is None:
         return None
     return {
@@ -74,6 +108,17 @@ def _delta(delta: SelfDelta | None) -> dict[str, Any] | None:
 def _metric(
     metric: Metric, peer: PeerStat | None, delta: SelfDelta | None, currency: str
 ) -> dict[str, Any]:
+    """지표 하나를 JSON 객체로 — 값·신호·계산식·경계값·대조군·작년 대비.
+
+    Args:
+        metric: 엔진이 판정한 지표.
+        peer: 그 지표의 대조군 통계 (없을 수 있다).
+        delta: 그 지표의 작년 대비 변화 (없을 수 있다).
+        currency: 금액 표시 통화.
+
+    Returns:
+        `docs/api-static.md` 의 `metrics[]` 항목 하나.
+    """
     band = metric.band
     return {
         "key": metric.key,
@@ -95,8 +140,15 @@ def _metric(
     }
 
 
-def restated_values(data) -> dict[str, dict[str, float]]:
-    """추이 키(revenue·operating_margin …) → {"연도": 다음 해 보고서 기준 값}. 재작성 칸이 없으면 뺀다."""
+def restated_values(data: Checkup) -> dict[str, dict[str, float]]:
+    """추이 키(revenue·operating_margin …) → {"연도": 다음 해 보고서 기준 값}. 재작성 칸이 없으면 뺀다.
+
+    Args:
+        data: 회사 진단 결과 (추이를 만들 이력 포함).
+
+    Returns:
+        재작성된 칸이 있는 추이만, 추이 키 → {연도 문자열: 값}.
+    """
     out: dict[str, dict[str, float]] = {}
     for series in trend_series(data):
         found = {str(p.year): _number(p.restated) for p in series.points if p.restated is not None}
@@ -106,6 +158,15 @@ def restated_values(data) -> dict[str, dict[str, float]]:
 
 
 def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """회사 하나의 `/api/c/<종목코드>.json` 문서.
+
+    Args:
+        entry: 회사.
+        site: 빌드 중인 사이트. MCP 로컬·실시간 모드는 `built_on` 만 있는 간이 객체를 넘긴다.
+
+    Returns:
+        스키마 `SCHEMA_VERSION` 의 회사 문서 (면책 문구·출처 포함, 인증키 없음).
+    """
     data = entry.checkup
     latest = data.history[-1]
     result = data.result
@@ -172,6 +233,14 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
 
 
 def index_json(site: Site) -> dict[str, Any]:
+    """회사 목록 `/api/index.json` 문서.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Returns:
+        회사마다 코드·이름·시장·JSON 경로·페이지 경로, 종목코드 순.
+    """
     return {
         "schema_version": SCHEMA_VERSION,
         "disclaimer": DISCLAIMER,
@@ -193,11 +262,30 @@ def index_json(site: Site) -> dict[str, Any]:
 
 
 def _dump(doc: dict[str, Any]) -> str:
+    """JSON 문서를 공백 없는 한 줄 문자열로.
+
+    Args:
+        doc: 직렬화할 문서.
+
+    Returns:
+        줄바꿈으로 끝나는 JSON 텍스트.
+
+    Raises:
+        ValueError: NaN·Infinity 가 섞여 있을 때 (`allow_nan=False`).
+    """
     return json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n"
 
 
 @page("api")
 def api_files(site: Site) -> Iterator[Output]:
+    """정적 JSON 파일 — 회사마다 하나와 회사 목록.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `api/c/<종목코드>.json` 들과 `api/index.json`.
+    """
     for entry in site.companies:
         yield Output(f"api/c/{entry.stock_code}.json", _dump(company_json(entry, site)))
     yield Output("api/index.json", _dump(index_json(site)))

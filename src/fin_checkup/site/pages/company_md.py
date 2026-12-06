@@ -23,7 +23,7 @@ from fin_checkup.metrics.engine import MONEY, Metric
 from fin_checkup.metrics.peers import PeerScope
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import Signal
-from fin_checkup.quarter import LatestQuarter, debt_ratio_not_applicable, newer_than_annual
+from fin_checkup.quarter import LatestQuarter, QuarterLine, debt_ratio_not_applicable, newer_than_annual
 from fin_checkup.site.context import CompanyEntry, Site, root_for
 from fin_checkup.site.disclosures import COMPANY_LIMIT
 from fin_checkup.site.pages.api import DART_API
@@ -35,23 +35,63 @@ _SCOPE_TAG = {PeerScope.INDUSTRY: "업종", PeerScope.MARKET: "전체"}
 
 
 def md_path(stock_code: str) -> str:
+    """회사 마크다운 파일 경로.
+
+    Args:
+        stock_code: 종목코드.
+
+    Returns:
+        `c/<종목코드>/index.md`.
+    """
     return f"c/{stock_code}/index.md"
 
 
 def md_alias_path(stock_code: str) -> str:
+    """회사 마크다운 별칭 경로.
+
+    Args:
+        stock_code: 종목코드.
+
+    Returns:
+        `c/<종목코드>.md`.
+    """
     return f"c/{stock_code}.md"
 
 
 def _cell(text: str) -> str:
+    """마크다운 표 칸 하나 — 공백을 한 칸으로 줄이고 `|` 를 이스케이프한다.
+
+    Args:
+        text: 칸에 넣을 글.
+
+    Returns:
+        표 칸 문자열, 비면 `MISSING`.
+    """
     return " ".join(str(text).split()).replace("|", "\\|") or MISSING
 
 
 def _num(value: float, unit: str) -> str:
+    """경계값 숫자를 짧게.
+
+    Args:
+        value: 경계값.
+        unit: 지표 단위 (`MONEY` 면 단위를 붙이지 않는다).
+
+    Returns:
+        `10%` 같은 짧은 표기.
+    """
     return f"{value:g}" if unit == MONEY else f"{value:g}{unit}"
 
 
 def band_short(metric: Metric) -> str:
-    """그 지표에 쓰인 경계값을 기호로 — `🟢 ≥10% · 🟡 ≥0% · 🔴 <0%`. 숫자는 엔진 Band 그대로."""
+    """그 지표에 쓰인 경계값을 기호로 — `🟢 ≥10% · 🟡 ≥0% · 🔴 <0%`. 숫자는 엔진 Band 그대로.
+
+    Args:
+        metric: 엔진이 판정한 지표.
+
+    Returns:
+        경계값 한 줄. ⊘ 지표나 절대 기준이 없는 지표는 그 사실을 적은 문장.
+    """
     if metric.signal is Signal.NOT_APPLICABLE:
         return "⊘ 이 업종엔 판정 안 함"
     band = metric.band
@@ -66,6 +106,16 @@ def band_short(metric: Metric) -> str:
 
 
 def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
+    """회사 하나의 마크다운 본문.
+
+    Args:
+        entry: 회사.
+        site: 빌드 중인 사이트.
+        out_path: 이 파일의 출력 경로 — 절대 base 가 없을 때 상대 링크의 기준.
+
+    Returns:
+        한눈에 보기·지표 표·위험 신호·최근 분기·최근 위험 공시·출처·면책을 담은 마크다운.
+    """
     data = entry.checkup
     latest = data.history[-1]
     result = data.result
@@ -73,6 +123,14 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
     company = data.company
 
     def link(path: str) -> str:
+        """사이트 안 경로를 이 파일에서 쓸 링크로.
+
+        Args:
+            path: 출력 폴더 기준 경로.
+
+        Returns:
+            절대 base 가 있으면 절대주소, 없으면 이 파일 기준 상대경로.
+        """
         return site.absolute_url(path) if site.has_absolute_base else root_for(out_path) + path
 
     market = company.market.value if company and company.market else ""
@@ -197,17 +255,51 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
 
 
 def quarter_markdown(q: LatestQuarter, annual_year: int, debt_ratio_na: str | None = None) -> list[str]:
-    """최근 분기 주요계정 — 판정 없이 값만. 없는 값은 ⚫."""
+    """최근 분기 주요계정 — 판정 없이 값만. 없는 값은 ⚫.
+
+    Args:
+        q: 사업보고서보다 뒤에 나온 분기 주요계정.
+        annual_year: 신호등을 매긴 사업보고서의 사업연도.
+        debt_ratio_na: 부채비율이 ⊘ 인 업종이면 그 사유, 아니면 None.
+
+    Returns:
+        `## 최근 분기` 절의 줄들.
+    """
 
     def cell(value: float | None, text: str) -> str:
+        """값이 없으면 ⚫ 표시, 있으면 표시 문자열.
+
+        Args:
+            value: 원래 값.
+            text: 값의 표시 문자열.
+
+        Returns:
+            표 칸에 넣을 글.
+        """
         return "⚫ 데이터 없음" if value is None else text
 
     def ratio(value: float | None) -> str:
+        """부채비율 칸.
+
+        Args:
+            value: 부채비율(%) 또는 None.
+
+        Returns:
+            소수 첫째 자리 % 표기, 값이 없으면 ⚫ 표시.
+        """
         return "⚫ 계산 안 함" if value is None else f"{value:,.1f}%"
 
     end = q.period_end.strftime("%Y.%m.%d")
 
-    def row(ln) -> str:
+    def row(ln: QuarterLine) -> str:
+        """주요계정 한 줄을 표 줄로.
+
+        Args:
+            ln: 계정 한 줄 (이번 값·비교 값·변화).
+
+        Returns:
+            마크다운 표 줄 하나.
+        """
         now, before = cell(ln.current, ln.current_text), cell(ln.prior, ln.prior_text)
         return f"| {ln.label} | {now} | {before} | {ln.change} |"
 
@@ -239,6 +331,14 @@ def quarter_markdown(q: LatestQuarter, annual_year: int, debt_ratio_na: str | No
 
 @page("company-md")
 def company_markdown_files(site: Site) -> Iterator[Output]:
+    """회사마다 마크다운 파일과 그 별칭을 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        회사마다 `c/<종목코드>/index.md` 와 `c/<종목코드>.md`.
+    """
     for entry in site.companies:
         for path in (md_path(entry.stock_code), md_alias_path(entry.stock_code)):
             yield Output(path, company_markdown(entry, site, path))

@@ -17,4 +17,12 @@ PATH = "404.html"
 
 @page("404")
 def not_found_page(site: Site) -> Iterator[Output]:
+    """`/404.html` 을 만든다.
+
+    Args:
+        site: 빌드 중인 사이트 (`site.root_path` 를 링크 기준으로 쓴다).
+
+    Yields:
+        `404.html` 하나.
+    """
     yield site.render("404.html", PATH, root=site.root_path)

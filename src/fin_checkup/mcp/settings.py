@@ -51,7 +51,17 @@ class McpSettings(BaseModel):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> McpSettings:
-        """`env`(기본: 지금의 `os.environ`)에서 읽는다."""
+        """`env`(기본: 지금의 `os.environ`)에서 읽는다.
+
+        Args:
+            env: 읽을 환경변수 사전. None 이면 `os.environ`.
+
+        Returns:
+            빈 값은 기본값으로 채운 설정.
+
+        Raises:
+            ValueError: `FIN_CHECKUP_MCP_TTL` 이 숫자로 읽히지 않을 때.
+        """
         env = os.environ if env is None else env
         return cls(
             source=(env.get("FIN_CHECKUP_MCP_SOURCE") or "").strip().lower(),
@@ -64,15 +74,28 @@ class McpSettings(BaseModel):
 
     @property
     def disk_cache_off(self) -> bool:
+        """디스크 캐시를 껐는가.
+
+        Returns:
+            `cache_dir` 가 `CACHE_OFF_VALUES` 중 하나(대소문자·앞뒤 공백 무시)면 True.
+        """
         return self.cache_dir.strip().lower() in CACHE_OFF_VALUES
 
     def cache_root(self) -> Path:
-        """디스크 캐시 폴더. 꺼져 있어도 경로는 준다 — 개인 DART 캐시(`dart.duckdb`)는 늘 그 아래에 둔다."""
+        """디스크 캐시 폴더. 꺼져 있어도 경로는 준다 — 개인 DART 캐시(`dart.duckdb`)는 늘 그 아래에 둔다.
+
+        Returns:
+            `cache_dir` 가 있고 꺼져 있지 않으면 그 경로, 아니면 `$XDG_CACHE_HOME`(없으면 ~/.cache)/fin-checkup-mcp.
+        """
         if self.cache_dir and not self.disk_cache_off:
             return Path(self.cache_dir).expanduser()
         return Path(self.xdg_cache_home or Path.home() / ".cache") / "fin-checkup-mcp"
 
     @property
     def site_cache_dir(self) -> Path | None:
-        """사이트 JSON 의 디스크 캐시 위치. 꺼져 있으면 None(메모리만)."""
+        """사이트 JSON 의 디스크 캐시 위치. 꺼져 있으면 None(메모리만).
+
+        Returns:
+            `cache_root()` 또는 None.
+        """
         return None if self.disk_cache_off else self.cache_root()

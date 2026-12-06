@@ -43,12 +43,32 @@ RELATED: dict[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class NextRead:
+    """페이지 아래에 붙일 '다음에 읽어볼 것' 링크 하나.
+
+    Attributes:
+        path: 사이트 내 디렉터리 경로.
+        title: 링크 제목.
+        summary: 한 줄 설명.
+    """
+
     path: str
     title: str
     summary: str
 
 
 def _describe(path: str) -> NextRead:
+    """경로 하나를 제목·설명이 붙은 링크로 만든다 (지표 해설 또는 배우기 페이지).
+
+    Args:
+        path: 사이트 내 디렉터리 경로. `m/<key>/` 이면 지표 해설, 아니면 배우기 페이지.
+
+    Returns:
+        제목·설명을 채운 링크.
+
+    Raises:
+        KeyError: 지표 해설 경로인데 `METRIC_EXPLAINERS` 에 없는 키일 때.
+        StopIteration: 배우기 페이지 경로인데 `GUIDES` 에 없을 때.
+    """
     if path.startswith("m/") and path != "m/":
         e = METRIC_EXPLAINERS[path[2:-1]]
         return NextRead(path, e.label, e.easy_name)
@@ -60,5 +80,12 @@ def _describe(path: str) -> NextRead:
 
 
 def next_reads(path: str) -> tuple[NextRead, ...]:
-    """이 페이지(사이트 내 디렉터리 경로) 아래에 붙일 링크. 관계표에 없으면 빈 튜플."""
+    """이 페이지(사이트 내 디렉터리 경로) 아래에 붙일 링크. 관계표에 없으면 빈 튜플.
+
+    Args:
+        path: 사이트 내 디렉터리 경로.
+
+    Returns:
+        관계표 순서대로 만든 링크들.
+    """
     return tuple(_describe(p) for p in RELATED.get(path, ()))

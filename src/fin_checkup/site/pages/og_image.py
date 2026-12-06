@@ -17,7 +17,14 @@ from fin_checkup.site.registry import Output, page
 
 
 def site_label(site: Site) -> str:
-    """바닥글에 찍을 주소 — 스킴과 끝 '/' 를 뗀다. 절대주소가 없으면 빈 문자열."""
+    """바닥글에 찍을 주소 — 스킴과 끝 '/' 를 뗀다. 절대주소가 없으면 빈 문자열.
+
+    Args:
+        site: 이번 빌드.
+
+    Returns:
+        예: 'younghwan91.github.io/fin-checkup'.
+    """
     if not site.has_absolute_base:
         return ""
     return site.base_url.split("://", 1)[1].rstrip("/")
@@ -25,6 +32,14 @@ def site_label(site: Site) -> str:
 
 @page(OG_IMAGE_PAGE)
 def og_images(site: Site) -> Iterator[Output]:
+    """회사마다 공유 카드 PNG, 이어서 시장·지표 공유 카드 PNG. 글꼴이 없으면 아무것도 내지 않는다.
+
+    Args:
+        site: 이번 빌드.
+
+    Yields:
+        PNG 출력.
+    """
     if site.fonts is None:  # build 가 이 페이지를 빼야 했다. 직접 불렸을 때도 두부 PNG 를 내지 않는다.
         return
     label = site_label(site)
@@ -35,7 +50,15 @@ def og_images(site: Site) -> Iterator[Output]:
 
 
 def _pngs(site: Site, cards: list[OgCard]) -> list[bytes]:
-    """카드 PNG. 증분 캐시가 있으면 카드 내용·글꼴·코드 판이 같은 그림은 다시 그리지 않는다."""
+    """카드 PNG. 증분 캐시가 있으면 카드 내용·글꼴·코드 판이 같은 그림은 다시 그리지 않는다.
+
+    Args:
+        site: 이번 빌드 (글꼴·증분 캐시·프로세스 수).
+        cards: 그릴 값들.
+
+    Returns:
+        cards 순서대로 PNG 바이트.
+    """
     cache = site.build_cache
     if cache is None:
         return list(render_many(cards, site.fonts, site.image_workers))
@@ -57,7 +80,15 @@ _MARKET_MEMO_MAX = 64
 
 
 def _market_outputs(site: Site, label: str) -> Iterator[Output]:
-    """`/market/`·지표 페이지 공유 카드. 증분 캐시가 있으면 거기서, 없으면 프로세스 안 메모에서 다시 쓴다."""
+    """`/market/`·지표 페이지 공유 카드. 증분 캐시가 있으면 거기서, 없으면 프로세스 안 메모에서 다시 쓴다.
+
+    Args:
+        site: 이번 빌드.
+        label: 바닥글에 찍을 주소 (`site_label`).
+
+    Yields:
+        PNG 출력 (`market_og_specs` 순서).
+    """
     deck = market_deck(site.companies, site.year)
     fonts = incremental.fonts_id(site.fonts)
     head = (deck.year, deck.total, deck.sector_labels)

@@ -25,6 +25,8 @@ HOW_TO_READ_ON_DART: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class DisclosureExplainer:
+    """위험 공시 유형 하나의 해설 — 뜻·주주에게의 의미·원문에서 볼 곳·제목 예."""
+
     kind: RiskKind
     #: 이게 뭔가.
     what: str
@@ -37,15 +39,29 @@ class DisclosureExplainer:
 
     @property
     def label(self) -> str:
+        """유형의 한국어 이름.
+
+        Returns:
+            `RiskKind.label`.
+        """
         return self.kind.label
 
     @property
     def severity(self) -> Severity:
+        """이 유형의 알림 강도.
+
+        Returns:
+            `RiskKind.severity`.
+        """
         return self.kind.severity
 
     @property
     def matched_phrases(self) -> tuple[str, ...]:
-        """제목에 이 표현(정규식)이 있으면 이 유형으로 분류한다 — classify.PATTERNS 그대로."""
+        """제목에 이 표현(정규식)이 있으면 이 유형으로 분류한다 — classify.PATTERNS 그대로.
+
+        Returns:
+            이 유형에 걸리는 정규식 문자열들.
+        """
         return tuple(pattern for kind, pattern in _classify.PATTERNS if kind is self.kind)
 
 
@@ -166,10 +182,24 @@ DISCLOSURE_EXPLAINERS: dict[RiskKind, DisclosureExplainer] = {e.kind: e for e in
 
 
 def get_disclosure_explainer(kind: RiskKind | str) -> DisclosureExplainer:
-    """RiskKind(또는 그 값 'capital_raise' 등)의 해설."""
+    """RiskKind(또는 그 값 'capital_raise' 등)의 해설.
+
+    Args:
+        kind: 위험 공시 유형 또는 그 문자열 값.
+
+    Returns:
+        그 유형의 해설.
+
+    Raises:
+        ValueError: kind 가 RiskKind 값이 아닐 때.
+    """
     return DISCLOSURE_EXPLAINERS[RiskKind(kind)]
 
 
 def disclosure_explainers() -> tuple[DisclosureExplainer, ...]:
-    """classify.RiskKind 정의 순서대로."""
+    """위험 공시 유형 해설 전부, classify.RiskKind 정의 순서대로.
+
+    Returns:
+        해설 튜플.
+    """
     return tuple(DISCLOSURE_EXPLAINERS[k] for k in RiskKind)

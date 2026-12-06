@@ -15,6 +15,7 @@ import logging
 import os
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 from fin_checkup.alerts.classify import classify
 from fin_checkup.alerts.worker import WATCH_TYPES
@@ -34,7 +35,14 @@ LISTED_CORP_CLS = frozenset({"Y", "K", "N"})
 
 
 def worst_case_calls(max_pages: int = DEFAULT_MAX_PAGES) -> int:
-    """한 번 실행이 쓸 수 있는 최대 호출 수. 예산 확인은 이 값으로 한다."""
+    """한 번 실행이 쓸 수 있는 최대 호출 수. 예산 확인은 이 값으로 한다.
+
+    Args:
+        max_pages: 공시유형 하나당 따라갈 최대 페이지.
+
+    Returns:
+        감시 공시유형 수 × max_pages.
+    """
     return len(WATCH_TYPES) * max_pages
 
 
@@ -43,8 +51,22 @@ async def fetch_recent_risks(
     days: int = 7,
     today: date | None = None,
     max_pages: int = DEFAULT_MAX_PAGES,
-) -> dict:
-    """최근 `days` 일(KST, 오늘 포함)의 상장사 위험 공시. `RateLimitExceeded` 는 그대로 올린다."""
+) -> dict[str, Any]:
+    """최근 `days` 일(KST, 오늘 포함)의 상장사 위험 공시. `RateLimitExceeded` 는 그대로 올린다.
+
+    Args:
+        client: DART 클라이언트.
+        days: 조회할 일수(1~`MAX_DAYS`).
+        today: 기준 날짜. None 이면 KST 오늘.
+        max_pages: 공시유형 하나당 따라갈 최대 페이지.
+
+    Returns:
+        형식 버전·기간·페이지 상한에 걸린 유형·공시 목록을 담은 dict.
+
+    Raises:
+        ValueError: days 가 1~`MAX_DAYS` 밖일 때.
+        RateLimitExceeded: DART 호출 한도에 걸렸을 때(클라이언트에서 그대로 올라온다).
+    """
     if not 1 <= days <= MAX_DAYS:
         raise ValueError(f"days 는 1~{MAX_DAYS} 사이여야 한다 (받은 값 {days})")
     end = today or kst_today()
@@ -96,8 +118,13 @@ async def fetch_recent_risks(
     }
 
 
-def write_json(payload: dict, path: Path | str) -> None:
-    """임시 파일에 쓰고 바꿔 끼운다 — 도중에 죽어도 지난 파일이 반쯤 덮이지 않는다."""
+def write_json(payload: dict[str, Any], path: Path | str) -> None:
+    """임시 파일에 쓰고 바꿔 끼운다 — 도중에 죽어도 지난 파일이 반쯤 덮이지 않는다.
+
+    Args:
+        payload: 쓸 JSON 값(`fetch_recent_risks` 의 결과).
+        path: 쓸 파일 경로.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -105,8 +132,18 @@ def write_json(payload: dict, path: Path | str) -> None:
     os.replace(tmp, path)
 
 
-def read_json(path: Path | str) -> dict:
-    """`write_json` 이 쓴 파일을 읽는다. 형식 버전이 다르면 ValueError — 필드 뜻이 달라졌을 수 있다."""
+def read_json(path: Path | str) -> dict[str, Any]:
+    """`write_json` 이 쓴 파일을 읽는다. 형식 버전이 다르면 ValueError — 필드 뜻이 달라졌을 수 있다.
+
+    Args:
+        path: 읽을 파일 경로.
+
+    Returns:
+        공시 JSON dict.
+
+    Raises:
+        ValueError: 형식 버전이 다르거나 items 가 목록이 아닐 때.
+    """
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(payload, dict) or payload.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"{path}: 공시 JSON 형식 버전이 {FORMAT_VERSION} 이 아니다")

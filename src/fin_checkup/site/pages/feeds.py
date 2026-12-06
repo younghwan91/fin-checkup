@@ -43,24 +43,65 @@ SOURCE = "출처: 금융감독원 전자공시시스템(DART)."
 
 
 def company_feed_path(stock_code: str) -> str:
+    """회사 Atom 피드 경로.
+
+    Args:
+        stock_code: 종목코드.
+
+    Returns:
+        `feeds/c/<종목코드>.xml`.
+    """
     return f"feeds/c/{stock_code}.xml"
 
 
 def feed_id(name: str) -> str:
-    """내용의 정체에서 만든 안정된 id. 주소·빌드 날짜와 무관하다."""
+    """내용의 정체에서 만든 안정된 id. 주소·빌드 날짜와 무관하다.
+
+    Args:
+        name: 내용의 정체 (`c/005930/fy/2024`, `dart/<접수번호>` …).
+
+    Returns:
+        `urn:uuid:` + uuid5.
+    """
     return f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'fin-checkup:' + name)}"
 
 
 def _clean(text: str) -> str:
+    """XML 1.0 에 들어갈 수 없는 제어 문자를 지운다.
+
+    Args:
+        text: 원래 글.
+
+    Returns:
+        제어 문자를 뺀 글.
+    """
     return _XML_INVALID.sub("", text)
 
 
 def _stamp(day: date) -> str:
+    """날짜를 Atom 시각(KST 자정)으로.
+
+    Args:
+        day: 날짜.
+
+    Returns:
+        `YYYY-MM-DDT00:00:00+09:00`.
+    """
     return f"{day.isoformat()}T00:00:00+09:00"
 
 
 @dataclass(frozen=True)
 class FeedEntry:
+    """Atom 항목 하나.
+
+    Attributes:
+        name: 내용의 정체 — id 를 만드는 재료.
+        title: 항목 제목.
+        updated: 항목 날짜 (데이터에서 온 것, 빌드 날짜 아님).
+        content: 본문 (출처·면책은 `atom_feed` 가 붙인다).
+        link: 항목 링크, 없으면 None.
+    """
+
     name: str
     title: str
     updated: date
@@ -69,11 +110,25 @@ class FeedEntry:
 
     @property
     def id(self) -> str:
+        """항목의 안정된 id.
+
+        Returns:
+            `feed_id(name)`.
+        """
         return feed_id(self.name)
 
 
 def _href(site: Site, feed_path: str, target: str) -> str:
-    """피드 안의 링크. 절대 base 가 없으면 피드 파일 기준 상대경로 — `/c/…` 는 하위 경로 사이트에서 틀린다."""
+    """피드 안의 링크. 절대 base 가 없으면 피드 파일 기준 상대경로 — `/c/…` 는 하위 경로 사이트에서 틀린다.
+
+    Args:
+        site: 빌드 중인 사이트.
+        feed_path: 이 피드 파일의 출력 경로.
+        target: 가리킬 사이트 안 경로.
+
+    Returns:
+        절대주소 또는 피드 파일 기준 상대경로.
+    """
     if site.has_absolute_base:
         return site.absolute_url(target)
     return root_for(feed_path) + target
@@ -83,7 +138,14 @@ def _href(site: Site, feed_path: str, target: str) -> str:
 
 
 def year_results(entry: CompanyEntry) -> list[tuple[Financials, CheckupResult]]:
-    """캐시에 있는 사업연도마다 판정 결과. 최신 해는 페이지와 같은 결과, 그 앞은 같은 업종으로 다시 계산."""
+    """캐시에 있는 사업연도마다 판정 결과. 최신 해는 페이지와 같은 결과, 그 앞은 같은 업종으로 다시 계산.
+
+    Args:
+        entry: 회사.
+
+    Returns:
+        (재무제표, 판정 결과) 쌍, 이력 순서 그대로.
+    """
     data = entry.checkup
     by_year = {f.bsns_year: f for f in data.history}
     sector = data.result.sector
@@ -97,10 +159,27 @@ def year_results(entry: CompanyEntry) -> list[tuple[Financials, CheckupResult]]:
 
 
 def _chips_text(result: CheckupResult) -> str:
+    """신호별 개수를 한 줄로.
+
+    Args:
+        result: 한 해의 판정 결과.
+
+    Returns:
+        `정상 5 · 주의 3 …` 같은 글.
+    """
     return " · ".join(f"{s.label} {n}" for s, n in summary_chips(result))
 
 
 def company_entries(entry: CompanyEntry, site: Site) -> list[FeedEntry]:
+    """회사 피드 항목 — 사업연도별 신호 개수, 직전 해와 달라진 신호, 위험 공시.
+
+    Args:
+        entry: 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        정렬 전 항목들 (정렬은 `atom_feed`).
+    """
     code, name = entry.stock_code, entry.name
     feed_path = company_feed_path(code)
     page_link = _href(site, feed_path, entry.path)
@@ -154,10 +233,28 @@ def company_entries(entry: CompanyEntry, site: Site) -> list[FeedEntry]:
 
 
 def _company_disclosures(site: Site, code: str) -> list[DisclosureItem]:
+    """그 회사의 위험 공시.
+
+    Args:
+        site: 빌드 중인 사이트.
+        code: 종목코드.
+
+    Returns:
+        공시 목록, 공시 파일이 없으면 빈 목록.
+    """
     return site.disclosures.for_company(code) if site.disclosures else []
 
 
 def _disclosure_entry(d: DisclosureItem, with_company: bool = False) -> FeedEntry:
+    """위험 공시 하나를 피드 항목으로 — 날짜는 접수일, 링크는 DART 원문.
+
+    Args:
+        d: 위험 공시.
+        with_company: 제목에 회사 이름을 넣을지 (시장 전체 피드).
+
+    Returns:
+        피드 항목.
+    """
     # 항목 검증(접수번호·접수일·유형)과 DART 원문 주소는 site/disclosures.py 가 이미 했다.
     day, url, category, title, corp = d.rcept_dt, d.url, d.label, d.report_nm, d.corp_name
     heading = f"[{category}] {corp} — {title}" if with_company else f"[{category}] {title}"
@@ -179,6 +276,17 @@ def _disclosure_entry(d: DisclosureItem, with_company: bool = False) -> FeedEntr
 
 
 def _sub(parent: ET.Element, tag: str, text: str | None = None, **attrs: str) -> ET.Element:
+    """Atom 이름공간의 자식 요소를 붙인다.
+
+    Args:
+        parent: 부모 요소.
+        tag: 이름공간 없는 태그 이름.
+        text: 요소 글 (제어 문자는 지운다), 없으면 None.
+        **attrs: 요소 속성.
+
+    Returns:
+        새 자식 요소.
+    """
     node = ET.SubElement(parent, f"{{{ATOM}}}{tag}", attrs)
     if text is not None:
         node.text = _clean(text)
@@ -195,6 +303,20 @@ def atom_feed(
     entries: list[FeedEntry],
     fallback_updated: date,
 ) -> str:
+    """Atom 피드 문서를 만든다. 항목은 날짜가 새로운 것부터.
+
+    Args:
+        name: 피드의 정체 — id 를 만드는 재료.
+        title: 피드 제목.
+        subtitle: 피드 부제.
+        self_href: 이 피드 주소.
+        alternate: 사람이 볼 페이지 주소, 없으면 None.
+        entries: 항목들.
+        fallback_updated: 항목이 없을 때 피드 `updated` 에 쓸 날짜.
+
+    Returns:
+        XML 선언으로 시작하는 Atom 문서.
+    """
     ordered = sorted(entries, key=lambda e: (e.updated, e.name), reverse=True)
     feed = ET.Element(f"{{{ATOM}}}feed")
     _sub(feed, "id", feed_id(name))
@@ -220,6 +342,15 @@ def atom_feed(
 
 
 def company_feed(entry: CompanyEntry, site: Site) -> str:
+    """회사 하나의 Atom 피드.
+
+    Args:
+        entry: 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        Atom 문서.
+    """
     path = company_feed_path(entry.stock_code)
     return atom_feed(
         name=path.removesuffix(".xml"),
@@ -235,6 +366,14 @@ def company_feed(entry: CompanyEntry, site: Site) -> str:
 
 
 def market_feed(site: Site) -> str:
+    """시장 전체 위험 공시(심각) Atom 피드.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Returns:
+        Atom 문서. 공시 파일이 없으면 항목 없이 빌드 날짜만.
+    """
     # 알림 채널·첫 화면과 같은 기준(is_market_wide)과 같은 사건 묶기 — DisclosureFeed.market_wide.
     feed = site.disclosures
     entries = [_disclosure_entry(d, with_company=True) for d in feed.market_wide()] if feed else []
@@ -257,6 +396,14 @@ def market_feed(site: Site) -> str:
 
 @page("feeds")
 def feed_files(site: Site) -> Iterator[Output]:
+    """회사별 피드와 시장 전체 피드를 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `feeds/c/<종목코드>.xml` 들과 `feeds/disclosures.xml`.
+    """
     for entry in site.companies:
         yield Output(company_feed_path(entry.stock_code), company_feed(entry, site))
     yield Output(MARKET_FEED, market_feed(site))

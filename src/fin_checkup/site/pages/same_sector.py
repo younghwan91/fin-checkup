@@ -26,6 +26,14 @@ def neighbours(members: Sequence[T], index: int, limit: int = LIMIT) -> list[T]:
     """이름순 목록에서 index 자리 앞뒤로 limit 곳(자기 자신 제외), 이름순 그대로.
 
     가운데에 두고, 목록 끝에 닿으면 반대쪽으로 더 가져와 limit 를 채운다.
+
+    Args:
+        members: 이름순 목록.
+        index: 기준(자기 자신) 자리.
+        limit: 가져올 최대 수.
+
+    Returns:
+        자기 자신을 뺀 이웃, 이름순.
     """
     others = len(members) - 1
     if others <= limit:
@@ -38,18 +46,33 @@ def neighbours(members: Sequence[T], index: int, limit: int = LIMIT) -> list[T]:
 
 @dataclass(frozen=True)
 class SameSector:
+    """회사 페이지 '같은 업종 회사' 섹션 값 — 업종 링크와 이름순 이웃."""
+
     group: GroupLink
     #: 이름순.
     peers: list[CompanyEntry]
 
     @property
     def others(self) -> int:
-        """자기 자신을 뺀 같은 업종 회사 수."""
+        """자기 자신을 뺀 같은 업종 회사 수.
+
+        Returns:
+            묶음 회사 수 − 1.
+        """
         return self.group.count - 1
 
 
 @company_context("same_sector")
 def same_sector(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """'같은 업종 회사' 섹션 값.
+
+    Args:
+        entry: 페이지를 만들 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        `same_sector` 키 하나 — 업종 묶음이 없거나 같은 업종 회사가 없으면 값이 None.
+    """
     code = peer_group_of(entry)
     members = peer_groups(site).get(code, []) if code else []
     index = next((i for i, m in enumerate(members) if m is entry), None)

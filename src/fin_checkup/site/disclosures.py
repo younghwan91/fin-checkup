@@ -43,11 +43,24 @@ class DisclosureFormatError(ValueError):
 
 
 def _ymd(value: str) -> date:
+    """`YYYYMMDD` 문자열을 날짜로.
+
+    Args:
+        value: `YYYYMMDD` 문자열.
+
+    Returns:
+        날짜.
+
+    Raises:
+        ValueError: 숫자가 아니거나 없는 날짜일 때.
+    """
     return date(int(value[:4]), int(value[4:6]), int(value[6:8]))
 
 
 @dataclass(frozen=True)
 class DisclosureItem:
+    """검증을 통과한 위험 공시 하나 — 접수일·회사·제목·분류 유형."""
+
     rcept_no: str
     rcept_dt: date
     corp_code: str
@@ -60,25 +73,52 @@ class DisclosureItem:
 
     @property
     def label(self) -> str:
+        """분류 유형의 화면 이름.
+
+        Returns:
+            `kind.label`.
+        """
         return self.kind.label
 
     @property
     def url(self) -> str:
+        """DART 원문 링크 — 파일의 `url` 대신 접수번호로 다시 만든다.
+
+        Returns:
+            `models.Disclosure.url` 과 같은 주소.
+        """
         return Disclosure(
             rcept_no=self.rcept_no, corp_code=self.corp_code, corp_name=self.corp_name, report_nm=""
         ).url
 
     @property
     def explainer_path(self) -> str:
-        """유형 해설 (`/learn/disclosures/` 의 앵커는 RiskKind 값)."""
+        """유형 해설 (`/learn/disclosures/` 의 앵커는 RiskKind 값).
+
+        Returns:
+            사이트 내 해설 경로.
+        """
         return f"learn/disclosures/#{self.kind.value}"
 
     @property
     def company_path(self) -> str:
+        """이 공시를 낸 회사 페이지의 사이트 내 경로.
+
+        Returns:
+            `c/<종목코드>/`.
+        """
         return f"c/{self.stock_code}/"
 
 
 def _item(raw: Any) -> DisclosureItem | None:
+    """원본 항목 하나를 검증해 공시로. 형식 밖이면 None (그 항목만 뺀다).
+
+    Args:
+        raw: 공시 JSON 의 `items` 원소.
+
+    Returns:
+        검증한 공시. 접수번호·접수일·종목코드·유형·회사명·제목 중 하나라도 형식 밖이면 None.
+    """
     if not isinstance(raw, dict):
         return None
     rcept_no = str(raw.get("rcept_no", ""))
@@ -108,6 +148,8 @@ def _item(raw: Any) -> DisclosureItem | None:
 
 @dataclass(frozen=True)
 class DisclosureFeed:
+    """검증한 최근 위험 공시 묶음 — 조회 기간·항목·다시 싣는 공개 문서."""
+
     begin: date
     end: date
     generated_at: str
@@ -122,13 +164,30 @@ class DisclosureFeed:
 
     @property
     def truncated(self) -> bool:
+        """페이지 상한에 걸려 빠진 공시가 있을 수 있는가.
+
+        Returns:
+            `truncated_types` 가 비어 있지 않으면 True.
+        """
         return bool(self.truncated_types)
 
     def for_company(self, stock_code: str) -> list[DisclosureItem]:
+        """한 회사의 공시, 최근 것부터.
+
+        Args:
+            stock_code: 종목코드.
+
+        Returns:
+            그 회사의 공시 목록.
+        """
         return [i for i in self.items if i.stock_code == stock_code]
 
     def market_wide(self) -> list[DisclosureItem]:
-        """시장 전체로 올리는 유형만, 같은 사건은 접수번호가 빠른 것 하나로 — 알림 채널과 같은 기준."""
+        """시장 전체로 올리는 유형만, 같은 사건은 접수번호가 빠른 것 하나로 — 알림 채널과 같은 기준.
+
+        Returns:
+            사건마다 하나씩, 최근 것부터 (접수일, 접수번호 내림차순).
+        """
         leaders: dict[tuple[str, str, str], DisclosureItem] = {}
         for item in sorted(self.items, key=lambda i: i.rcept_no):
             if is_market_wide(item.kind):
@@ -138,7 +197,17 @@ class DisclosureFeed:
 
 
 def load_disclosures(path: Path | str) -> DisclosureFeed:
-    """파일을 읽어 검증한다. 읽을 수 없거나 형식 버전이 다르면 `DisclosureFormatError`."""
+    """파일을 읽어 검증한다. 읽을 수 없거나 형식 버전이 다르면 `DisclosureFormatError`.
+
+    Args:
+        path: `cli disclosures fetch` 가 쓴 JSON 파일.
+
+    Returns:
+        검증한 피드.
+
+    Raises:
+        DisclosureFormatError: 파일을 읽지 못했거나 형식 버전·조회 기간이 틀릴 때.
+    """
     try:
         doc = read_json(path)  # 형식 버전·items 확인은 쓰는 쪽(fin_checkup.disclosures)과 같은 함수로
     except (OSError, ValueError) as exc:
@@ -146,15 +215,35 @@ def load_disclosures(path: Path | str) -> DisclosureFeed:
     return feed_from_payload(doc)
 
 
-def as_feed(value: DisclosureFeed | dict | None) -> DisclosureFeed | None:
-    """`build_site(disclosures=…)` 가 받는 것 — 이미 읽은 피드, `read_json` 결과 dict, 또는 None."""
+def as_feed(value: DisclosureFeed | dict[str, Any] | None) -> DisclosureFeed | None:
+    """`build_site(disclosures=…)` 가 받는 것 — 이미 읽은 피드, `read_json` 결과 dict, 또는 None.
+
+    Args:
+        value: 읽은 피드, `read_json` 결과 dict, 또는 None.
+
+    Returns:
+        피드. None 을 받으면 None.
+
+    Raises:
+        DisclosureFormatError: dict 의 형식 버전·조회 기간이 틀릴 때.
+    """
     if value is None or isinstance(value, DisclosureFeed):
         return value
     return feed_from_payload(value)
 
 
-def feed_from_payload(doc: dict) -> DisclosureFeed:
-    """`disclosures fetch` 가 쓴 문서 → 검증한 피드. 형식 버전·조회 기간이 틀리면 `DisclosureFormatError`."""
+def feed_from_payload(doc: dict[str, Any]) -> DisclosureFeed:
+    """`disclosures fetch` 가 쓴 문서 → 검증한 피드. 형식 버전·조회 기간이 틀리면 `DisclosureFormatError`.
+
+    Args:
+        doc: 공시 JSON 문서.
+
+    Returns:
+        검증한 피드. 형식 밖 항목은 빼고 그 수를 `dropped` 에 센다.
+
+    Raises:
+        DisclosureFormatError: dict 가 아니거나 형식 버전이 다르거나 조회 기간이 없을 때.
+    """
     if not isinstance(doc, dict) or doc.get("format_version") != FORMAT_VERSION:
         got = doc.get("format_version") if isinstance(doc, dict) else type(doc).__name__
         raise DisclosureFormatError(f"공시 JSON 형식 버전 {got} — 이 빌더는 {FORMAT_VERSION} 만 읽는다")

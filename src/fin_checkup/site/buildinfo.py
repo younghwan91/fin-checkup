@@ -47,11 +47,26 @@ class SnapshotInfo:
     bsns_years: tuple[int, ...]
 
     def as_json(self) -> dict[str, Any]:
+        """build.json 의 `snapshot` 필드 값.
+
+        Returns:
+            `built_on`·`built_at`·`bsns_years`(리스트) dict.
+        """
         return {"built_on": self.built_on, "built_at": self.built_at, "bsns_years": list(self.bsns_years)}
 
 
 def read_snapshot_info(src_dir: Path | str) -> SnapshotInfo:
-    """스냅샷을 푼 폴더(manifest.json 이 있는 곳)에서. 없거나 깨졌으면 `SnapshotError`."""
+    """스냅샷을 푼 폴더(manifest.json 이 있는 곳)에서. 없거나 깨졌으면 `SnapshotError`.
+
+    Args:
+        src_dir: manifest.json 이 있는 폴더.
+
+    Returns:
+        manifest 중 사이트가 보이는 값.
+
+    Raises:
+        SnapshotError: manifest 가 없거나 깨졌을 때 (`read_manifest`).
+    """
     manifest = read_manifest(src_dir)
     return SnapshotInfo(
         built_on=str(manifest.get("built_on", "")),
@@ -61,7 +76,11 @@ def read_snapshot_info(src_dir: Path | str) -> SnapshotInfo:
 
 
 def git_sha() -> str | None:
-    """빌드한 코드의 커밋 앞 12자리. Actions 는 GITHUB_SHA, 로컬은 git. 모르면 None."""
+    """빌드한 코드의 커밋 앞 12자리. Actions 는 GITHUB_SHA, 로컬은 git. 모르면 None.
+
+    Returns:
+        소문자 16진수 커밋 앞 `SHA_LENGTH` 자리. git 이 없거나 형식이 다르면 None.
+    """
     sha = os.environ.get("GITHUB_SHA", "").strip().lower()
     if not sha:
         try:
@@ -80,12 +99,27 @@ def git_sha() -> str | None:
 
 
 def data_years(companies: Iterable[CompanyEntry]) -> list[int]:
-    """페이지가 생기는 회사들의 계산에 쓰인 사업연도 전부."""
+    """페이지가 생기는 회사들의 계산에 쓰인 사업연도 전부.
+
+    Args:
+        companies: 회사들.
+
+    Returns:
+        겹치지 않는 사업연도, 오름차순.
+    """
     return sorted({f.bsns_year for e in companies for f in e.checkup.history})
 
 
 def freshness_warning(newest: int | None, today: date) -> str:
-    """가장 최근 사업연도가 기대값보다 오래됐으면 경고 문장, 아니면 빈 문자열."""
+    """가장 최근 사업연도가 기대값보다 오래됐으면 경고 문장, 아니면 빈 문자열.
+
+    Args:
+        newest: 데이터의 가장 최근 사업연도. 없으면 None.
+        today: 기준 날짜.
+
+    Returns:
+        경고 문장. 신선하면 빈 문자열.
+    """
     expected = default_fiscal_year(today)
     if newest is not None and newest >= expected:
         return ""
@@ -97,6 +131,17 @@ def freshness_warning(newest: int | None, today: date) -> str:
 
 
 def build_json(site: Site, built_at: datetime, sha: str | None, counts: dict[str, int]) -> dict[str, Any]:
+    """`/build.json` 의 내용을 만든다.
+
+    Args:
+        site: 빌드 공유 상태.
+        built_at: 빌드 시각.
+        sha: 커밋 앞 12자리. 모르면 None.
+        counts: 파일 종류별 개수.
+
+    Returns:
+        build.json 으로 쓸 dict.
+    """
     years = data_years(site.companies)
     feed = site.disclosures
     return {
@@ -118,11 +163,27 @@ def build_json(site: Site, built_at: datetime, sha: str | None, counts: dict[str
 
 
 def dump(doc: dict[str, Any]) -> str:
+    """build.json 문서를 파일 내용으로.
+
+    Args:
+        doc: build.json 내용.
+
+    Returns:
+        들여쓴 JSON 문자열 (끝에 줄바꿈).
+    """
     return json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
 
 
 def check_freshness(out: Path, today: date | None = None) -> str:
-    """빌드 폴더의 build.json 으로 신선도 경고 (`site check`). build.json 이 없으면 빈 문자열."""
+    """빌드 폴더의 build.json 으로 신선도 경고 (`site check`). build.json 이 없으면 빈 문자열.
+
+    Args:
+        out: 빌드 출력 폴더.
+        today: 기준 날짜. None 이면 `kst_today()`.
+
+    Returns:
+        경고 문장. 신선하거나 build.json 이 없으면 빈 문자열, 읽지 못하면 그 사실을 적은 문장.
+    """
     path = out / BUILD_JSON
     if not path.is_file():
         return ""

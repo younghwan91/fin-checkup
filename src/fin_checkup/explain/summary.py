@@ -18,10 +18,26 @@ NOT_A_JUDGMENT = "각 신호는 지표 하나가 경계값의 어느 구간에 �
 
 
 def statement_label(fs_div: FsDiv) -> str:
+    """재무제표 구분의 한국어 이름.
+
+    Args:
+        fs_div: 연결(CFS)·개별(OFS) 구분.
+
+    Returns:
+        "연결재무제표" 또는 "개별재무제표".
+    """
     return "연결재무제표" if fs_div is FsDiv.CFS else "개별재무제표"
 
 
 def facts_summary(data: Checkup) -> str:
+    """회사 하나의 측정 결과를 사실만 담은 한국어 문단으로.
+
+    Args:
+        data: 회사 진단 결과(이력·지표·위험 신호).
+
+    Returns:
+        보고서·신호 개수·구간별 지표·위험 신호·끝 문장을 이은 문단.
+    """
     latest = data.history[-1]
     result = data.result
     market = data.company.market.value if data.company and data.company.market else ""
@@ -33,6 +49,15 @@ def facts_summary(data: Checkup) -> str:
     ]
 
     def named(signal: Signal, with_value: bool) -> list[str]:
+        """그 신호인 지표 이름(값을 붙이거나 말거나) 목록, 엔진 순서.
+
+        Args:
+            signal: 고를 신호.
+            with_value: 이름 뒤에 측정값을 붙일지.
+
+        Returns:
+            지표 이름(또는 "이름 값") 목록.
+        """
         out = []
         for m in result.metrics:
             if m.signal is signal:

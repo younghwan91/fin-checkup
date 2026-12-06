@@ -17,6 +17,8 @@ from fin_checkup.metrics.sector import FINANCIAL_PREFIXES, PEER_GROUP_DIGITS, RE
 
 @dataclass(frozen=True)
 class GlossaryTerm:
+    """용어집 항목 하나 — 이름·한 줄 정의·별칭·관련 지표/위험 신호/공시 링크."""
+
     #: URL 앵커용 영문 식별자 (소문자·하이픈).
     slug: str
     term: str
@@ -37,6 +39,14 @@ _T = GlossaryTerm
 
 
 def _code_range(prefixes: frozenset[str]) -> str:
+    """업종코드 접두 집합을 "처음~끝" 범위 문자열로(하나면 그 코드).
+
+    Args:
+        prefixes: KSIC 업종코드 접두 집합.
+
+    Returns:
+        "64~66" 같은 범위 또는 코드 하나.
+    """
     codes = sorted(prefixes)
     return codes[0] if len(codes) == 1 else f"{codes[0]}~{codes[-1]}"
 
@@ -614,12 +624,29 @@ GLOSSARY_BY_SLUG: dict[str, GlossaryTerm] = {t.slug: t for t in GLOSSARY}
 
 
 def get_term(slug: str) -> GlossaryTerm:
-    """slug 로 찾는다. 없으면 KeyError."""
+    """slug 로 찾는다. 없으면 KeyError.
+
+    Args:
+        slug: 용어의 영문 식별자.
+
+    Returns:
+        그 slug 의 용어.
+
+    Raises:
+        KeyError: 없는 slug 일 때.
+    """
     return GLOSSARY_BY_SLUG[slug]
 
 
 def term_names(t: GlossaryTerm) -> frozenset[str]:
-    """그 용어를 부르는 이름들 — 이름·별칭, 그리고 "DART (전자공시시스템)" 의 괄호 앞뒤 따로. 공백은 뺀다."""
+    """그 용어를 부르는 이름들 — 이름·별칭, 그리고 "DART (전자공시시스템)" 의 괄호 앞뒤 따로. 공백은 뺀다.
+
+    Args:
+        t: 용어.
+
+    Returns:
+        공백을 뺀 이름 집합.
+    """
     names = {t.term, *t.aliases}
     head = re.fullmatch(r"(.+?)\s*\((.+)\)", t.term)
     if head:
@@ -628,7 +655,14 @@ def term_names(t: GlossaryTerm) -> frozenset[str]:
 
 
 def find_term(word: str) -> GlossaryTerm | None:
-    """용어 이름이나 다른 이름(별칭)으로 찾는다. 공백은 무시한다."""
+    """용어 이름이나 다른 이름(별칭)으로 찾는다. 공백은 무시한다.
+
+    Args:
+        word: 찾을 이름.
+
+    Returns:
+        맞는 용어, 없으면 None.
+    """
     key = "".join(word.split())
     for t in GLOSSARY:
         if key in term_names(t):
@@ -637,5 +671,12 @@ def find_term(word: str) -> GlossaryTerm | None:
 
 
 def terms_for_metric(metric_key: str) -> tuple[GlossaryTerm, ...]:
-    """지표 해설 페이지에 붙일 관련 용어 (용어집 순서)."""
+    """지표 해설 페이지에 붙일 관련 용어 (용어집 순서).
+
+    Args:
+        metric_key: 지표 key.
+
+    Returns:
+        그 지표와 이어진 용어 튜플.
+    """
     return tuple(t for t in GLOSSARY if metric_key in t.metrics)

@@ -28,6 +28,11 @@ class PeerScope(str, Enum):
 
     @property
     def label(self) -> str:
+        """대조군 범위의 한국어 이름.
+
+        Returns:
+            "동종업계" 또는 "전체 상장사".
+        """
         return {"industry": "동종업계", "market": "전체 상장사"}[self.value]
 
 
@@ -53,6 +58,11 @@ class PeerStat:
 
     @property
     def median_text(self) -> str:
+        """중앙값을 화면에 쓰는 모양으로(금액 지표는 통화 단위).
+
+        Returns:
+            중앙값 문자열.
+        """
         from fin_checkup.format import format_money
 
         if self.unit == MONEY:
@@ -64,6 +74,9 @@ class PeerStat:
         """업종 내 위치.
 
         '상위 0%'는 1등이라는 뜻인데 꼴찌처럼 읽힌다. 양 끝은 말로 쓴다.
+
+        Returns:
+            "상위 N%"·"최상위"·"최하위", 백분위가 없으면 None.
         """
         if self.percentile is None:
             return None
@@ -78,7 +91,11 @@ class PeerStat:
 
     @property
     def summary(self) -> str:
-        """무엇과, 몇 곳과 견줬고, 어디쯤인지를 한 줄로."""
+        """무엇과, 몇 곳과 견줬고, 어디쯤인지를 한 줄로.
+
+        Returns:
+            대조군 요약 문장.
+        """
         rank = self.rank_text
         head = f"{self.scope.label} {self.sample_size}개사"
         if rank:
@@ -106,19 +123,35 @@ class SelfDelta:
 
     @property
     def unchanged(self) -> bool:
-        """화면에 같은 숫자로 보이면 같다 — "10.00% → 10.00% (0.00%p 낮아짐)" 을 쓰지 않는다."""
+        """화면에 같은 숫자로 보이면 같다 — "10.00% → 10.00% (0.00%p 낮아짐)" 을 쓰지 않는다.
+
+        Returns:
+            화면에 보이는 숫자가 같으면 True.
+        """
         if self.unit == MONEY:
             return self.current == self.previous
         return f"{self.previous:.2f}" == f"{self.current:.2f}"
 
     @property
     def improved(self) -> bool | None:
-        """엔진 기준으로 좋아진 쪽인가. 같거나 경계값이 없는 지표면 None."""
+        """엔진 기준으로 좋아진 쪽인가. 같거나 경계값이 없는 지표면 None.
+
+        Returns:
+            좋아졌으면 True, 나빠졌으면 False, 말할 수 없으면 None.
+        """
         if self.unchanged or self.higher_is_better is None:
             return None
         return self.current > self.previous if self.higher_is_better else self.current < self.previous
 
     def _text(self, value: float) -> str:
+        """값을 화면에 쓰는 모양으로(금액 지표는 통화 단위).
+
+        Args:
+            value: 지표 값.
+
+        Returns:
+            값 문자열.
+        """
         from fin_checkup.format import format_money
 
         if self.unit == MONEY:
@@ -127,15 +160,29 @@ class SelfDelta:
 
     @property
     def before_text(self) -> str:
+        """작년 값 문자열.
+
+        Returns:
+            `previous` 를 화면 모양으로.
+        """
         return self._text(self.previous)
 
     @property
     def after_text(self) -> str:
+        """올해 값 문자열.
+
+        Returns:
+            `current` 를 화면 모양으로.
+        """
         return self._text(self.current)
 
     @property
     def values_text(self) -> str:
-        """"작년 27.93% → 올해 29.94%"."""
+        """"작년 27.93% → 올해 29.94%".
+
+        Returns:
+            작년·올해 값을 이은 문자열.
+        """
         return f"작년 {self.before_text} → 올해 {self.after_text}"
 
     @property
@@ -144,6 +191,9 @@ class SelfDelta:
 
         퍼센트 지표의 차이는 %p(118% → 142% 는 '24% 늘었다' 가 아니다). 배는 단위를 떼어 적는다 —
         "1.50배 높아짐" 은 '1.5배가 됐다' 로 읽힌다.
+
+        Returns:
+            움직인 크기와 방향 문자열.
         """
         up = self.current > self.previous
         if self.unit == MONEY:
@@ -155,7 +205,11 @@ class SelfDelta:
 
     @property
     def direction_text(self) -> str:
-        """그 움직임이 엔진 경계값의 방향으로 어느 쪽인가. 경계값이 없으면 빈 문자열."""
+        """그 움직임이 엔진 경계값의 방향으로 어느 쪽인가. 경계값이 없으면 빈 문자열.
+
+        Returns:
+            "높을수록 좋게 보는 지표라 좋아진 쪽" 같은 문자열, 경계값이 없으면 빈 문자열.
+        """
         if self.improved is None:
             return ""
         side = "높을수록" if self.higher_is_better else "낮을수록"
@@ -168,6 +222,9 @@ class SelfDelta:
         값의 움직임(높아짐)과 평가(나빠진 쪽)를 따로 적는다. 예전 "작년 118.70% ↑ 악화" 는 화살표와
         낱말이 서로 반대로 읽혔다(2026-11-21 사용성 조사). JSON `delta.summary`·Streamlit·MCP 가
         이 문장을 쓴다.
+
+        Returns:
+            전년 대비 한 줄 문장.
         """
         if self.unchanged:
             return f"작년과 같음 ({self.before_text})"
@@ -178,7 +235,16 @@ class SelfDelta:
 def self_delta(
     metric: Metric, previous_value: float | None, currency: str = "KRW"
 ) -> SelfDelta | None:
-    """지표 하나의 전년 대비. 어느 한쪽이라도 없으면 None."""
+    """지표 하나의 전년 대비. 어느 한쪽이라도 없으면 None.
+
+    Args:
+        metric: 올해 지표.
+        previous_value: 작년 값.
+        currency: 금액 지표에 쓸 통화.
+
+    Returns:
+        전년 대비 결과, 값이 모자라면 None.
+    """
     if metric.value is None or previous_value is None:
         return None
     return SelfDelta(
@@ -201,6 +267,16 @@ def peer_stats(
     """같은 업종 기업들의 같은 지표 값 목록으로 분포를 낸다.
 
     peer_values에는 대상 기업 자신의 값이 포함돼 있어도 되고 없어도 된다.
+
+    Args:
+        metric: 대상 기업의 지표.
+        peer_values: 대조군 기업들의 같은 지표 값.
+        min_peers: 분포를 낼 최소 표본 수.
+        currency: 금액 지표에 쓸 통화.
+        scope: 대조군 범위(동종업계·전체 상장사).
+
+    Returns:
+        대조군 분포, 표본이 모자라면 None.
     """
     values = [v for v in peer_values if v is not None]
     if len(values) < min_peers:

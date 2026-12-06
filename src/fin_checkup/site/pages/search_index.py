@@ -17,6 +17,14 @@ PATH = "search-index.json"
 
 
 def index_entry(entry: CompanyEntry) -> dict[str, str]:
+    """검색 인덱스 항목 하나 — 이름·코드·시장·업종·초성.
+
+    Args:
+        entry: 회사.
+
+    Returns:
+        찾기용 필드만 담은 dict (시장을 모르면 빈 문자열).
+    """
     company = entry.checkup.company
     return {
         "name": entry.name,
@@ -29,6 +37,14 @@ def index_entry(entry: CompanyEntry) -> dict[str, str]:
 
 @page("search-index")
 def search_index(site: Site) -> Iterator[Output]:
+    """`/search-index.json` 을 만든다.
+
+    Args:
+        site: 빌드 중인 사이트.
+
+    Yields:
+        `search-index.json` 하나 — 회사는 (이름, 코드) 순.
+    """
     companies = sorted((index_entry(e) for e in site.companies), key=lambda c: (c["name"], c["code"]))
     payload = {"year": site.year, "built_on": site.built_on.isoformat(), "companies": companies}
     yield Output(PATH, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
