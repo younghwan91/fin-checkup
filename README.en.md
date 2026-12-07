@@ -12,13 +12,13 @@ Enter a company name to see 17 profitability, stability, and growth ratios as �
 
 [![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/) [![younghwan91/fin-checkup MCP server](https://glama.ai/mcp/servers/younghwan91/fin-checkup/badges/score.svg)](https://glama.ai/mcp/servers/younghwan91/fin-checkup)
 
-[Open the site](https://younghwan91.github.io/fin-checkup/) · [Samsung Electronics](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB Financial](https://younghwan91.github.io/fin-checkup/c/105560/) · [How to read](https://younghwan91.github.io/fin-checkup/learn/) · [Guide (Korean)](docs/guide.md)
+[Open the site](https://younghwan91.github.io/fin-checkup/) · [Samsung Electronics](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB Financial](https://younghwan91.github.io/fin-checkup/c/105560/) · [How to read](https://younghwan91.github.io/fin-checkup/learn/) · [Guide](docs/guide.en.md)
 
 </div>
 
-[![Site demo — search initial consonants ㅅㅅㅈㅈ to find Samsung Electronics, scan the glance signal bar, inspect the operating-margin box-and-whisker distribution and 5-year signal heatmap, and open the metric explainer](docs/images/demo.gif)](https://younghwan91.github.io/fin-checkup/c/005930/)
+<p align="center"><img src="docs/images/demo.gif" width="840" alt="Site demo — searching initial consonants ㅅㅅㅈㅈ to find Samsung Electronics, scanning the glance signal bar, inspecting the operating-margin box-and-whisker distribution and 5-year signal heatmap, and opening the metric explainer"></p>
 
-<p align="center"><sub>Measurements computed from filed figures. Not investment advice, and no stock recommendations. The site is in Korean only—numbers, colors, and formulas read fine as-is.</sub></p>
+<p align="center"><sub>Measurements computed from filed figures. Not investment advice, and no stock recommendations. The site is in Korean only — numbers, colors, and formulas read fine as-is.</sub></p>
 
 ## Quick start
 
@@ -37,23 +37,22 @@ claude plugin install fin-checkup@fin-checkup
 ```
 
 - **Browse in your browser**: Search by company name or Korean initial consonants (`ㅅㅅㅈㅈ`) on the [site](https://younghwan91.github.io/fin-checkup/).
-- **Ask your AI**: Paste the prompt below into ChatGPT or Claude for a table of ratios and thresholds.
-- **Run from the terminal**: Developers can run the CLI locally (see [developer guide](docs/guide.md#개발자라면) for CLI, static JSON, and badges).
+- **Ask your AI**: Paste [the prompt below](#ask-your-ai-agent) into ChatGPT or Claude for a table of ratios and thresholds.
+- **Run from the terminal**: Developers can run the CLI locally (see the [developer guide](docs/guide.en.md#for-developers) for CLI, static JSON, and badges).
 
 ```bash
 uv sync --all-extras
 uv run python -m fin_checkup.cli checkup 005930
 ```
 
-Outputs 17 traffic-light ratios for a Korean listed company, each with its formula and thresholds. Sector medians are on the site's company page.
-No DART API key is needed: without one, the CLI reads the public site's daily build (latest fiscal year) and prints the source and build date. Add a key with `cli setup` to fetch other years from DART.
+Outputs 17 traffic-light ratios for a Korean listed company, each with its formula and thresholds (sector medians are on the site's company page). No DART API key is needed: without one, the CLI reads the public site's daily build for the latest fiscal year and prints its source and build date; add a key with `cli setup` to fetch other years from DART.
 
 ## What you get
 
 | Signal | Meaning |
 |---|---|
 | 🟢 Normal · 🟡 Caution · 🔴 Risk | Compared against thresholds. Every ratio displays its exact thresholds |
-| ⚪ Measured | Wide sector variation, so no threshold is applied—shows the value and sector median only |
+| ⚪ Measured | Wide sector variation, so no threshold is applied — shows the value and sector median only |
 | ⊘ N/A | Ratio does not fit the sector (e.g., debt ratio for banks); shows what to check instead |
 | ⚫ No data | Account not found in the filing. Never filled with `0` |
 
@@ -103,13 +102,13 @@ Read https://younghwan91.github.io/fin-checkup/llms.txt and follow it to diagnos
 
 ## Works well with
 
-Other Korean-market tools by the same author. fin-checkup covers financial statements; these cover orders, market flows and raw data.
+Other Korean-market tools by the same author. fin-checkup covers financial statements; these cover orders, market flows, and raw data.
 
 | Repo | What it does |
 |---|---|
 | [kiwoom-client](https://github.com/younghwan91/kiwoom-client) | Kiwoom REST API for Python and AI agents — 182 endpoints, real-time WebSocket, MCP server |
 | [sector-flow](https://github.com/younghwan91/sector-flow) | One map of which sectors each investor type bought and sold today |
-| [krx-fundamentals-client](https://github.com/younghwan91/krx-fundamentals-client) | Python library returning Korean company fundamentals from DART, KRX and Naver as Pydantic models |
+| [krx-fundamentals-client](https://github.com/younghwan91/krx-fundamentals-client) | Python library returning Korean company fundamentals from DART, KRX, and Naver as Pydantic models |
 
 ## Caveats
 
@@ -122,11 +121,11 @@ Other Korean-market tools by the same author. fin-checkup covers financial state
 
 | Doc | What's inside |
 |---|---|
-| [Guide (Korean)](docs/guide.md) | FAQ, CLI usage, static JSON, badges, API keys |
-| [Agent setup](docs/agents.md) · [Skills](docs/agents-skill.md) | Claude, Cursor, VS Code, Codex, Gemini CLI setup and diagnose skills |
+| [Guide](docs/guide.en.md) | FAQ, CLI usage, static JSON, badges, configuration, repository layout |
+| [Agent setup](docs/agents.md) · [Skills](docs/agents-skill.md) | Claude, Cursor, VS Code, Codex, Gemini CLI setup and diagnose skills (Korean) |
 | [Static API](docs/api-static.en.md) · [Embed](docs/embed.en.md) · [Card news](docs/card-news.md) | JSON schema, badge embedding rules, card-news generation |
-| [Operations](docs/OPERATIONS.md) · [Regulatory](docs/REGULATORY.md) | Call budgets, sector rules, wording red lines |
-| [Terms](docs/TERMS.md) · [Privacy](docs/PRIVACY.md) | Draft terms of service and privacy policy |
+| [Operations](docs/OPERATIONS.md) · [Regulatory](docs/REGULATORY.md) | Call budgets, sector rules, wording red lines (Korean) |
+| [Terms](docs/TERMS.md) · [Privacy](docs/PRIVACY.md) | Draft terms of service and privacy policy (Korean) |
 
 ## Contributing & Support
 

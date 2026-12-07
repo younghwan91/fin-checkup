@@ -96,3 +96,23 @@ def test_one_click_install_badges_match_the_plugin_command(readme):
     assert vs == expected
     flag, spec, script = expected["args"]
     assert f'uvx {flag} "{spec}" {script}' in text
+
+
+@pytest.mark.parametrize("readme", READMES, ids=lambda p: p.name)
+def test_readme_stays_concise_links_guide_and_unwraps_demo(readme):
+    text = readme.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert len(lines) <= 150
+    assert sum(1 for line in lines if line.startswith("## ")) <= 10
+    guide = "docs/guide.en.md" if readme.name == "README.en.md" else "docs/guide.md"
+    assert f"({guide})" in text
+    assert "demo.gif)" not in text
+    demo_tag = re.search(r'<img\b[^>]*src="docs/images/demo\.gif"[^>]*>', text)
+    assert demo_tag is not None
+    assert 'width="' in demo_tag.group(0) and 'alt="' in demo_tag.group(0)
+
+
+def test_guide_docs_have_no_banned_phrases():
+    for name in ("guide.md", "guide.en.md"):
+        text = (ROOT / "docs" / name).read_text(encoding="utf-8")
+        assert find_outside_allowed(text) == []
