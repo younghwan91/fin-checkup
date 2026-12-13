@@ -250,9 +250,20 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 }
 .fc-nav a:hover { background: var(--surface-sunk); text-decoration: none; }
 .fc-header .fc-search { flex: 1 1 14rem; }
+/* 레포 링크와 테마 버튼은 한 묶음으로 줄바꿈된다 — 따로 두면 테마 버튼만 다음 줄로 떨어진다. */
+.fc-header-tools { display: flex; align-items: center; gap: .45rem; margin-left: auto; }
+/* 레포 링크 — 테마 버튼과 같은 크기의 아이콘. 글자 버튼은 데스크톱 머리글을 두 줄로 만들어서
+   "★ 눌러 주세요" 문구는 꼬리글(.fc-star-note)에 둔다. */
+.fc-star {
+  display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; padding: 0;
+  color: var(--ink); text-decoration: none;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+.fc-star:hover { background: var(--surface-sunk); border-color: var(--ink-muted); transform: translateY(-1px); text-decoration: none; }
 .fc-theme-toggle {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 2.1rem; height: 2.1rem; padding: 0; margin-left: auto;
+  width: 2.1rem; height: 2.1rem; padding: 0;
   background: var(--surface); color: var(--ink); cursor: pointer;
   border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
   transition: background .15s ease, border-color .15s ease, transform .1s ease;

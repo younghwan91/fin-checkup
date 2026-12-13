@@ -257,3 +257,17 @@ def test_pages_workflow_runs_the_seo_guard():
 
     workflow = (Path(__file__).parents[1] / ".github/workflows/pages.yml").read_text(encoding="utf-8")
     assert "fin_checkup.cli site check site-out" in workflow
+
+
+REPO_URL = "https://github.com/younghwan91/fin-checkup"
+
+
+async def test_every_page_links_the_repo_for_stars(out):
+    """사이트 방문자가 레포(★)로 가는 길은 머리글 버튼과 꼬리글 한 줄뿐이다.
+
+    어느 페이지에서도 빠지면 안 된다.
+    """
+    for path in html_pages(out):
+        text = read(out, path)
+        assert f'class="fc-star" href="{REPO_URL}"' in text, path
+        assert 'class="fc-star-note"' in text, path
