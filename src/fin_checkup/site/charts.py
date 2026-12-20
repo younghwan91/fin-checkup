@@ -24,12 +24,13 @@ from html import escape
 from markupsafe import Markup
 
 from fin_checkup.disclaimer import DISCLAIMER
-from fin_checkup.format import chart_scale, format_metric, format_money
+from fin_checkup.format import chart_scale, format_metric, format_money, format_value
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, CheckupResult, Metric, checkup
 from fin_checkup.metrics.peers import PeerStat, peer_position
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
 from fin_checkup.models import Financials
+from fin_checkup.presentation import NO_DATA_TEXT, value_text
 from fin_checkup.service import Checkup
 from fin_checkup.theme import SIGNAL_COLORS
 
@@ -163,6 +164,8 @@ class TrendSeries:
     unit: str
     currency: str
     points: tuple[TrendPoint, ...]
+    #: 비율 지표의 경계값(엔진이 올해 판정에 쓴 것). 금액 계정·⚪ 측정값 지표는 None — 점선을 긋지 않는다.
+    band: Band | None = None
 
     @property
     def present(self) -> list[TrendPoint]:
@@ -341,7 +344,9 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
                     year, metric.value, format_metric(metric, currency), restated=restated,
                     restated_text=format_metric(later, currency) if restated is not None else "",
                 ))
-        series.append(TrendSeries(key, current.label, current.unit, currency, tuple(points)))
+        series.append(
+            TrendSeries(key, current.label, current.unit, currency, tuple(points), band=current.band)
+        )
     return series
 
 
@@ -465,8 +470,59 @@ def _desc(series: TrendSeries) -> str:
     return " · ".join(f"{p.year}년 {p.text}" for p in series.points)
 
 
+def trend_band_edges(series: TrendSeries) -> tuple[list[float], list[float]]:
+    """추이 그림에 점선으로 그을 경계값과, 값에서 너무 멀어 긋지 않는 경계값.
+
+    값 범위에서 폭의 `_NEAR` 배 안쪽 경계값만 긋는다 — 0.1~0.3배 막대 옆에 300% 선을 넣으면
+    막대가 한 줄로 짜부라진다(분포 띠와 같은 규칙).
+
+    Args:
+        series: 추이 하나.
+
+    Returns:
+        (그을 경계값, 긋지 않는 경계값), 각각 오름차순. 경계값이 없거나 값이 없으면 둘 다 빈 목록.
+    """
+    values = [p.value for p in series.present if p.value is not None]
+    if series.band is None or series.unit == MONEY or not values:
+        return [], []
+    edges = _band_edges(series.band)
+    lo, hi = min(values), max(values)
+    drawn = [e for e in edges if _near(e, lo, hi)]
+    return drawn, [e for e in edges if e not in drawn]
+
+
+def band_note(series: TrendSeries) -> str:
+    """추이 패널 캡션에 붙일 경계값 설명 — 그림의 점선이 무엇인지, 긋지 않은 경계값은 무엇인지.
+
+    Args:
+        series: 추이 하나.
+
+    Returns:
+        "점선: 경계값 0%·7%" 같은 글자, 경계값이 없으면 빈 문자열.
+    """
+    drawn, far = trend_band_edges(series)
+
+    def text(edges: list[float]) -> str:
+        """경계값들을 '·' 로 잇는다.
+
+        Args:
+            edges: 경계값들.
+
+        Returns:
+            이은 글자.
+        """
+        return "·".join(_value_text(e, series.unit, series.currency) for e in edges)
+
+    parts = []
+    if drawn:
+        parts.append(f"점선: 경계값 {text(drawn)}")
+    if far:
+        parts.append(f"그림 범위 밖 경계값 {text(far)}")
+    return " · ".join(parts)
+
+
 def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
-    """연도별 막대 한 칸 그림(작은 배수 한 장). 값이 없는 해는 ⚫/⊘ 칸.
+    """연도별 막대 한 칸 그림(작은 배수 한 장). 값이 없는 해는 ⚫/⊘ 칸. 비율 지표는 경계값을 점선으로.
 
     Args:
         series: 추이 하나.
@@ -478,7 +534,8 @@ def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
     cid = _esc(chart_id)
     values = [p.value for p in series.present if p.value is not None]
     divisor, scale_label = chart_scale(values, series.currency) if series.unit == MONEY else (1.0, "")
-    ticks = nice_ticks(min(values, default=0.0), max(values, default=0.0))
+    edges, _far = trend_band_edges(series)
+    ticks = nice_ticks(min([*values, *edges], default=0.0), max([*values, *edges], default=0.0))
     lo, hi = ticks[0], ticks[-1]
 
     plot_top, plot_bottom = _TOP, TREND_H - _BOTTOM
@@ -517,6 +574,13 @@ def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
             f'<text class="fc-ch-tick" x="{_LEFT - 6}" y="{ty + 4:.1f}" text-anchor="end">'
             f"{_esc(_tick_text(tick, series.unit, divisor, scale_label))}</text>"
         )
+    # 경계값 점선 — 막대 뒤에. 신호가 왜 바뀌었는지 그림에서 보이게(이 선을 넘나들면 색이 바뀐다).
+    for edge in edges:
+        ey = y(edge)
+        parts.append(
+            f'<line class="fc-ch-band-line" x1="{_LEFT}" x2="{TREND_W - _RIGHT}" y1="{ey:.1f}" y2="{ey:.1f}">'
+            f"<title>경계값 {_esc(_value_text(edge, series.unit, series.currency))}</title></line>"
+        )
 
     for i, point in enumerate(series.points):
         cx = _LEFT + slot * (i + 0.5)
@@ -554,9 +618,15 @@ def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
                 )
             if is_latest:
                 label_y = y_end - 5 if point.value >= 0 else y_end + 12
+                # 비율은 카드·요약표와 같은 모양(4.44%) — 금액은 축 단위로 줄인 수(캡션이 단위를 말한다).
+                latest_text = (
+                    _tick_text(point.value, series.unit, divisor, scale_label)
+                    if series.unit == MONEY
+                    else format_value(point.value, series.unit)
+                )
                 parts.append(
                     f'<text class="fc-ch-value" x="{cx:.1f}" y="{label_y:.1f}" text-anchor="middle">'
-                    f"{_esc(_tick_text(point.value, series.unit, divisor, scale_label))}</text>"
+                    f"{_esc(latest_text)}</text>"
                 )
         parts.append(
             f'<text class="fc-ch-x" x="{cx:.1f}" y="{TREND_H - 6}" text-anchor="middle">'
@@ -574,6 +644,8 @@ class TrendPanel:
     series: TrendSeries
     svg: Markup
     scale_note: str
+    #: 그림의 경계값 점선 설명 (`band_note`). 경계값이 없으면 빈 문자열.
+    band_note: str = ""
 
 
 def trend_panels(data: Checkup, years: int = 5) -> list[TrendPanel]:
@@ -588,7 +660,8 @@ def trend_panels(data: Checkup, years: int = 5) -> list[TrendPanel]:
     """
     code = data.corp.stock_code or data.corp.corp_code
     return [
-        TrendPanel(s, trend_svg(s, f"trend-{code}-{s.key}"), scale_note(s)) for s in trend_series(data, years)
+        TrendPanel(s, trend_svg(s, f"trend-{code}-{s.key}"), scale_note(s), band_note(s))
+        for s in trend_series(data, years)
     ]
 
 
@@ -639,7 +712,9 @@ def _label_width(text: str, size: float = 11) -> float:
 
 
 def _value_text(value: float, unit: str, currency: str) -> str:
-    """띠 이름표에 쓰는 값 글자 — 금액은 축약, 비율은 소수 한 자리까지.
+    """경계값 이름표 글자 — 금액은 축약, 비율은 소수 한 자리까지 (경계값은 7%·0.5배 같은 짧은 수다).
+
+    회사 값·분위수는 본문과 같은 모양(`format.format_value`)으로 쓴다 — 여기는 경계값만.
 
     Args:
         value: 값.
@@ -968,12 +1043,12 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
 
     title = f"{stat.scope.label} {stat.sample_size}개사 분포"
     spread = (
-        f"가운데 50% {_value_text(q1, unit, currency)} ~ {_value_text(q3, unit, currency)}"
-        f" · 중앙값 {_value_text(median, unit, currency)}"
+        f"가운데 50% {format_value(q1, unit, currency)} ~ {format_value(q3, unit, currency)}"
+        f" · 중앙값 {format_value(median, unit, currency)}"
     )
-    mine = f"이 회사 {_value_text(value, unit, currency)}"
+    mine = f"이 회사 {format_value(value, unit, currency)}"
     cid = _esc(chart_id)
-    outer = f"{_value_text(p10, unit, currency)} ~ {_value_text(p90, unit, currency)}"
+    outer = f"{format_value(p10, unit, currency)} ~ {format_value(p90, unit, currency)}"
     desc = f"{title}. 10~90% 구간 {outer}, {spread}. {mine}."
 
     parts = _strip_open(cid, f"{metric.label} — {title}", desc)
@@ -992,7 +1067,7 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
         parts.append(f'<path class="fc-ch-marker" d="M{mx + 1:.1f},{_DIST_Y}l-9,-6v12z"/>')
     else:
         parts.append(f'<circle class="fc-ch-marker" cx="{mx:.1f}" cy="{_DIST_Y}" r="5"/>')
-    val_label = _value_text(value, unit, currency)
+    val_label = format_value(value, unit, currency)
     anchor = "start" if mx < 55 else "end" if mx > STRIP_W - 55 else "middle"
     parts.append(
         f'<text class="fc-ch-mine-label" x="{mx:.1f}" y="{_DIST_Y - 12}" text-anchor="{anchor}">'
@@ -1170,99 +1245,6 @@ def badge_svg(counts: dict[Signal, int], year: int, company: str = "") -> str:
     )
 
 
-def delta_bar_svg(before: float, after: float, before_text: str, after_text: str) -> Markup:
-    """작년(위·회색) vs 올해(아래·파랑) 두 줄 가로 막대 — 연도·수치 라벨 포함.
-
-    Args:
-        before: 작년 값.
-        after: 올해 값.
-        before_text: 작년 값 글자.
-        after_text: 올해 값 글자.
-
-    Returns:
-        SVG 마크업. 두 값이 모두 0 이면 빈 마크업.
-    """
-    bar_x, bar_w, h = 32.0, 134.0, 34.0
-    total_w = 240.0
-    lo = min(before, after, 0.0)
-    hi = max(before, after, 0.0)
-    span = hi - lo
-    if span <= 0:
-        return Markup("")
-    zero_x = bar_x + ((-lo / span) * bar_w if lo < 0 else 0.0)
-
-    def bar(val: float, y: float, cls: str) -> str:
-        """0 에서 val 까지 막대 하나 (0 이 아닌 값은 2.5px 이상).
-
-        Args:
-            val: 값.
-            y: 막대 위 y.
-            cls: CSS class.
-
-        Returns:
-            SVG rect.
-        """
-        x_end = zero_x + (val / span) * bar_w
-        x0 = min(zero_x, x_end)
-        bw = abs(x_end - zero_x)
-        if val != 0 and bw < 2.5:
-            bw = 2.5
-            x0 = zero_x if val > 0 else zero_x - bw
-        return f'<rect class="{cls}" x="{x0:.1f}" y="{y:.1f}" width="{bw:.1f}" height="8" rx="2"/>'
-
-    zero_line = (
-        f'<line class="fc-ch-zero" x1="{zero_x:.1f}" y1="1" x2="{zero_x:.1f}" y2="{h - 1:.0f}"/>'
-        if lo < 0
-        else ""
-    )
-    val_x = bar_x + bar_w + 6.0
-    title = f"작년 {before_text}, 올해 {after_text}"
-    return Markup(
-        f'<svg class="fc-ch fc-ch-delta" viewBox="0 0 {total_w:.0f} {h:.0f}" aria-hidden="true">'
-        f"<title>{_esc(title)}</title>"
-        f"{zero_line}"
-        f'<text class="fc-ch-x" x="0" y="11">작년</text>'
-        f'{bar(before, 4.0, "fc-ch-delta-prev")}'
-        f'<text class="fc-ch-x" x="{val_x:.0f}" y="11">{_esc(before_text)}</text>'
-        f'<text class="fc-ch-value" x="0" y="27">올해</text>'
-        f'{bar(after, 20.0, "fc-ch-bar")}'
-        f'<text class="fc-ch-value" x="{val_x:.0f}" y="27">{_esc(after_text)}</text>'
-        f"</svg>"
-    )
-
-
-def signal_meter_svg(chips: Sequence[tuple[str, str, int]]) -> Markup:
-    """신호 비율 가로 막대 — 한눈에 보기 상단에서 정상·주의·위험·기타 비중을 한 줄로 시각화.
-
-    Args:
-        chips: (신호 키, 신호 이름, 개수) 목록. 0 개는 그리지 않는다.
-
-    Returns:
-        SVG 마크업. 개수 합이 0 이면 빈 마크업.
-    """
-    total = sum(count for _, _, count in chips)
-    if total <= 0:
-        return Markup("")
-    w, h = 400.0, 10.0
-    gap = 2.0
-    active = [(k, lbl, c) for k, lbl, c in chips if c > 0]
-    usable = w - gap * max(len(active) - 1, 0)
-    x = 0.0
-    rects: list[str] = []
-    for i, (key, label, count) in enumerate(active):
-        seg_w = (count / total) * usable if i < len(active) - 1 else max(w - x, 1.0)
-        rects.append(
-            f'<rect class="fc-ch-meter-seg seg-{_esc(key)}" x="{x:.1f}" y="0" '
-            f'width="{max(seg_w, 1.0):.1f}" height="{h:.0f}" rx="3">'
-            f"<title>{_esc(label)} {count}개</title></rect>"
-        )
-        x += seg_w + gap
-    return Markup(
-        f'<svg class="fc-ch fc-ch-meter" viewBox="0 0 {w:.0f} {h:.0f}" '
-        f'preserveAspectRatio="none" aria-hidden="true">{"".join(rects)}</svg>'
-    )
-
-
 def dist_strip_svg(
     *,
     label: str,
@@ -1311,8 +1293,8 @@ def dist_strip_svg(
     cid = _esc(chart_id)
     title = f"{label} 분포 ({count:,}곳)"
     spread = (
-        f"가운데 50% {_value_text(q1, unit, 'KRW')} ~ {_value_text(q3, unit, 'KRW')}"
-        f" · 중앙값 {_value_text(median, unit, 'KRW')}"
+        f"가운데 50% {format_value(q1, unit)} ~ {format_value(q3, unit)}"
+        f" · 중앙값 {format_value(median, unit)}"
     )
     parts = _strip_open(cid, title, spread)
     if band is not None:
@@ -1321,9 +1303,9 @@ def dist_strip_svg(
     parts.append(f'<g class="fc-ch-dist"><title>{_esc(spread)}</title>')
     parts += _box_and_whisker(x, p10, q1, median, q3, p90)
     med_x = x(median)
-    med_txt = median_text or _value_text(median, unit, "KRW")
-    q1_txt = q1_text or _value_text(q1, unit, "KRW")
-    q3_txt = q3_text or _value_text(q3, unit, "KRW")
+    med_txt = median_text or format_value(median, unit)
+    q1_txt = q1_text or format_value(q1, unit)
+    q3_txt = q3_text or format_value(q3, unit)
     med_anchor = "start" if med_x < 42 else "end" if med_x > STRIP_W - 42 else "middle"
     parts.append(
         f'<text class="fc-ch-value" x="{med_x:.1f}" y="{_DIST_Y - 12}" text-anchor="{med_anchor}">'
@@ -1372,7 +1354,7 @@ class SignalHeatmap:
 
 
 def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
-    """5개년 × 17개 지표 신호 히트맵 데이터 — 선명한 HTML/CSS 매트릭스 표용.
+    """5개년 × 17개 지표 신호 — 회사 페이지 요약표의 연도별 신호 칸(`view.MetricRow.history`)이 쓴다.
 
     Args:
         data: 회사 진단 결과.
@@ -1400,7 +1382,7 @@ def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
             res = yearly.get(yr)
             if yr not in by_year:
                 sig = Signal.UNKNOWN
-                val_txt = "—"
+                val_txt = "미수집"
                 tip = f"{yr}년 {spec.label}: {sig.label} (미수집)"
             elif res is None:
                 sig = Signal.UNKNOWN
@@ -1410,15 +1392,47 @@ def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
                 m = res.by_key(spec.key)
                 if m is None:
                     sig = Signal.UNKNOWN
-                    val_txt = "—"
+                    val_txt = NO_DATA_TEXT
                     tip = f"{yr}년 {spec.label}: {sig.label}"
                 else:
                     sig = m.signal
-                    val_txt = format_metric(m, currency)
+                    val_txt = value_text(m, currency)
                     tip = f"{yr}년 {spec.label}: {sig.label} ({val_txt})"
             cells.append(HeatmapCell(yr, sig.value, sig.label, val_txt, tip))
         rows.append(HeatmapRow(spec.key, spec.label, tuple(cells)))
     return SignalHeatmap(span, tuple(rows))
+
+
+#: 섹터 히트맵 칸을 비율로 칠하는 최소 표본(판정된 회사 수). 그보다 작으면 빗금 + "위험 수/판정 수".
+SMALL_SAMPLE = 10
+#: 줄 높이(px). 줄 이름이 링크라 휴대폰 탭 영역(24px 이상)이 되게 — 그림은 축소하지 않고 옆으로 민다.
+SECTOR_HM_ROW_H = 26.0
+OVERVIEW_ROW_H = 24.0
+
+
+@dataclass(frozen=True)
+class SectorHeatCell:
+    """섹터 히트맵 한 칸 — 한 섹터 한 지표에서 판정된 회사 수와 그 가운데 위험(🔴) 회사 수."""
+
+    label: str
+    key: str
+    #: 위험(🔴) 회사 수.
+    red: int
+    #: 판정된(🟢🟡🔴) 회사 수 — 비율의 분모. ⊘·⚫·⚪ 는 넣지 않는다.
+    judged: int
+    #: 판정된 회사가 없고 ⊘ 회사가 있는가 (금융업의 부채비율처럼).
+    not_applicable: bool = False
+
+
+@dataclass(frozen=True)
+class SectorHeatRow:
+    """섹터 히트맵 한 줄."""
+
+    code: str
+    name: str
+    #: 섹터 회사 수 (이름 옆 괄호).
+    total: int
+    cells: tuple[SectorHeatCell, ...]
 
 
 def signal_overview_svg(
@@ -1436,7 +1450,7 @@ def signal_overview_svg(
     """
     if not rows:
         return Markup("")
-    label_w, bar_w, right_w, row_h = 168.0, 240.0, 124.0, 21.0
+    label_w, bar_w, right_w, row_h = 168.0, 240.0, 124.0, OVERVIEW_ROW_H
     total_w = label_w + bar_w + right_w
     total_h = len(rows) * row_h + 6.0
     cid = _esc(chart_id)
@@ -1446,9 +1460,11 @@ def signal_overview_svg(
         f'<title id="{cid}-t">17개 지표 신호 구성 비율</title>',
     ]
     for ri, (key, label, shares) in enumerate(rows):
-        ry = 3.0 + ri * row_h
+        ry = 3.0 + ri * row_h + (row_h - 21.0) / 2
         parts.append(
             f'<a class="fc-hm-link" href="#d-{_esc(key)}">'
+            f'<rect class="fc-hm-hit" x="0" y="{3.0 + ri * row_h:.1f}" '
+            f'width="{label_w - 4:.0f}" height="{row_h:.0f}"/>'
             f'<text class="fc-hm-label" x="0" y="{ry + 13:.1f}">{_esc(label)}</text></a>'
         )
         total = sum(cnt for _, _, cnt in shares)
@@ -1476,59 +1492,83 @@ def signal_overview_svg(
     return Markup("".join(parts))
 
 
-def sector_heatmap_svg(
-    rows: Sequence[tuple[str, str, int, Sequence[tuple[str, str, float, bool, int]]]],
-) -> Markup:
-    """섹터 × 17개 지표 위험 비중 히트맵 — KSIC 코드순 고정, 색+수치 병행.
+def sector_heatmap_svg(rows: Sequence[SectorHeatRow]) -> Markup:
+    """섹터 × 지표 위험 비중 히트맵 — KSIC 코드순 고정, 색+수치 병행.
+
+    색은 신호색이 아니라 한 가지 색의 농도 5단계(`--hm-0`~`--hm-4`, 밝기 단조) — 35% 칸이
+    '🟡 주의' 로 읽히지 않게. 비율의 분모는 판정된 회사(🟢🟡🔴)뿐이다 — ⊘·⚫ 회사를 넣으면 비율이 낮아
+    보인다. 판정된 회사가 `SMALL_SAMPLE` 곳 미만인 칸은 비율로 칠하지 않고 빗금 위에 "위험 수/판정 수" 를
+    적는다(5곳 중 5곳이 "100%" 로 큰 섹터와 같은 무게로 보이지 않게).
 
     Args:
-        rows: (섹터 코드, 섹터 이름, 회사 수, [(지표 이름, 지표 키, 위험 %, 전부 ⊘ 인가, 위험 회사 수), …])
-            목록. 모든 줄의 지표 순서가 같아야 한다 (첫 줄로 열 머리를 만든다).
+        rows: 섹터마다 한 줄. 모든 줄의 지표 순서가 같아야 한다 (첫 줄로 열 머리를 만든다).
 
     Returns:
         SVG 마크업. 줄이 없으면 빈 마크업.
     """
     if not rows:
         return Markup("")
-    metrics = rows[0][3]
-    label_w, col_w, gap, row_h, head_h = 180.0, 34.0, 2.0, 22.0, 96.0
+    metrics = rows[0].cells
+    label_w, col_w, gap, row_h, head_h = 180.0, 34.0, 2.0, SECTOR_HM_ROW_H, 96.0
     total_w = label_w + len(metrics) * (col_w + gap) + 28.0
     total_h = head_h + len(rows) * row_h + 6.0
     parts = [
         f'<svg class="fc-ch fc-ch-sector-hm" viewBox="0 0 {total_w:.0f} {total_h:.0f}" '
         f'role="img" aria-label="섹터별 지표 위험 구간 비중 히트맵" xmlns="http://www.w3.org/2000/svg">',
-        "<title>섹터별 17개 지표 위험(🔴) 비중 히트맵</title>",
+        "<title>섹터별 지표 위험(🔴) 비중 히트맵</title>",
+        # 표본이 작은 칸의 빗금. 선 색은 CSS(.fc-hm-hatch-line) — 테마를 따른다.
+        '<defs><pattern id="fc-hm-hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
+        'patternTransform="rotate(45)">'
+        '<line class="fc-hm-hatch-line" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>',
     ]
-    for ci, (m_label, _key, _pct, _na, _cnt) in enumerate(metrics):
+    for ci, cell in enumerate(metrics):
         cx = label_w + ci * (col_w + gap) + col_w / 2
-        short = m_label.split(" (")[0]
+        short = cell.label.split(" (")[0]
         parts.append(
             f'<text class="fc-hm-col" x="{cx:.1f}" y="{head_h - 6:.1f}" '
             f'transform="rotate(-45 {cx:.1f} {head_h - 6:.1f})" text-anchor="start">{_esc(short)}</text>'
         )
-    for ri, (code, name, total, cells) in enumerate(rows):
+    for ri, row in enumerate(rows):
         ry = head_h + ri * row_h
-        short_name = name[:14] + ("…" if len(name) > 14 else "")
+        ty = ry + row_h / 2 + 4
+        short_name = row.name[:14] + ("…" if len(row.name) > 14 else "")
         parts.append(
-            f'<a class="fc-hm-link" href="{_esc(code)}/">'
-            f'<text class="fc-hm-label" x="0" y="{ry + 14:.1f}">'
-            f"{_esc(code)} {_esc(short_name)} ({total})</text></a>"
+            f'<a class="fc-hm-link" href="{_esc(row.code)}/">'
+            f'<rect class="fc-hm-hit" x="0" y="{ry:.1f}" width="{label_w - 4:.0f}" height="{row_h:.0f}"/>'
+            f'<text class="fc-hm-label" x="0" y="{ty:.1f}">'
+            f"{_esc(row.code)} {_esc(short_name)} ({row.total})</text></a>"
         )
-        for ci, (m_label, _key, red_pct, all_na, red_cnt) in enumerate(cells):
+        for ci, cell in enumerate(row.cells):
             cx = label_w + ci * (col_w + gap)
-            if all_na:
-                cls, txt = "fc-hm-na", "⊘"
-                tip = f"{name} · {m_label}: 해당 없음(⊘)"
+            hatch = ""
+            if cell.judged == 0:
+                if cell.not_applicable:
+                    cls, txt = "fc-hm-na", "⊘"
+                    tip = f"{row.name} · {cell.label}: 해당 없음(⊘)"
+                else:
+                    cls, txt = "fc-hm-none", "없음"
+                    tip = f"{row.name} · {cell.label}: 판정된 회사 없음(데이터 없음)"
+            elif cell.judged < SMALL_SAMPLE:
+                cls, txt = "fc-hm-small", f"{cell.red}/{cell.judged}"
+                tip = (
+                    f"{row.name} · {cell.label}: 판정된 {cell.judged}곳 중 위험 {cell.red}곳 "
+                    f"— {SMALL_SAMPLE}곳 미만이라 비율로 칠하지 않음"
+                )
+                hatch = (
+                    f'<rect class="fc-hm-hatch" x="{cx:.1f}" y="{ry + 2:.1f}" width="{col_w:.0f}" '
+                    f'height="{row_h - 4:.0f}" rx="3" fill="url(#fc-hm-hatch)"/>'
+                )
             else:
-                pct_i = round(red_pct)
+                pct = cell.red / cell.judged * 100
+                pct_i = round(pct)
                 bucket = 0 if pct_i == 0 else 1 if pct_i < 20 else 2 if pct_i < 35 else 3 if pct_i < 50 else 4
                 cls, txt = f"fc-hm-rate-{bucket}", f"{pct_i}%"
-                tip = f"{name} · {m_label}: 위험 {red_pct:.1f}% ({red_cnt}/{total}곳)"
+                tip = f"{row.name} · {cell.label}: 위험 {pct:.1f}% (판정된 {cell.judged}곳 중 {cell.red}곳)"
             parts.append(
                 f'<g class="fc-hm-cell {cls}"><title>{_esc(tip)}</title>'
                 f'<rect class="fc-hm-rect" x="{cx:.1f}" y="{ry + 2:.1f}" '
-                f'width="{col_w:.0f}" height="{row_h - 4:.0f}" rx="3"/>'
-                f'<text class="fc-hm-glyph" x="{cx + col_w / 2:.1f}" y="{ry + 14:.1f}" '
+                f'width="{col_w:.0f}" height="{row_h - 4:.0f}" rx="3"/>{hatch}'
+                f'<text class="fc-hm-glyph" x="{cx + col_w / 2:.1f}" y="{ty:.1f}" '
                 f'text-anchor="middle">{txt}</text></g>'
             )
     parts.append("</svg>")

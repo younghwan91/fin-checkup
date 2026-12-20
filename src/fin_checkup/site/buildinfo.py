@@ -2,7 +2,8 @@
 
 `build.json` 은 빌드가 다른 파일을 다 쓴 뒤 마지막에 쓴다(파일 수를 세야 해서) — `build.py`.
 싣는 것: 빌드 시각(KST) · 기준 사업연도와 데이터에 있는 사업연도들 · 기대 사업연도
-(`fiscal.default_fiscal_year`)와 그보다 오래됐는지 · 스냅샷 manifest 의 날짜 · git 커밋(앞 12자리) · 개수.
+(`fiscal.default_fiscal_year`)와 그보다 오래됐는지 · 스냅샷 manifest 의 날짜 · 마지막 확인 날짜 ·
+단계별 결과(`stages`) · git 커밋(앞 12자리) · 개수.
 
 git 커밋은 앞 12자리만 싣는다 — 40자리 16진수는 가드(`guard.py` secret 규칙)가 DART 인증키로 본다.
 
@@ -25,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from fin_checkup.clock import kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.snapshot import read_manifest
 
 if TYPE_CHECKING:
@@ -157,9 +159,34 @@ def build_json(site: Site, built_at: datetime, sha: str | None, counts: dict[str
         "disclosures": None
         if feed is None
         else {"begin": feed.begin.isoformat(), "end": feed.end.isoformat(), "count": len(feed.items)},
+        "checked_on": site.checked_on.isoformat() if site.checked_on else None,
+        "stages": stages(site),
         "git_sha": sha,
+        # 계산 코드의 출처 — 이 빌드를 만든 저장소(`git_sha` 가 가리키는 곳).
+        "source_code": REPO_URL,
         "counts": counts,
     }
+
+
+def stages(site: Site) -> dict[str, str]:
+    """build.json 의 `stages` — 빌드가 건너뛰거나 실패한 단계를 숨기지 않는다.
+
+    `disclosures`: ok(공시를 실었다) · failed(가져오기·읽기 실패) · skipped(요청하지 않음 — 키 없음 등).
+    `images`: ok(공유 카드 PNG 를 만들었다) · skipped(`--no-images` 또는 글꼴 없음).
+
+    Args:
+        site: 빌드 공유 상태.
+
+    Returns:
+        단계 이름 → 결과.
+    """
+    if site.disclosures is not None:
+        disclosures = "ok"
+    elif site.disclosures_failed:
+        disclosures = "failed"
+    else:
+        disclosures = "skipped"
+    return {"disclosures": disclosures, "images": "ok" if site.og_images else "skipped"}
 
 
 def dump(doc: dict[str, Any]) -> str:

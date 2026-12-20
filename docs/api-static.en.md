@@ -18,13 +18,14 @@ Terms used below: **DART** is Korea's electronic disclosure system run by the Fi
 |---|---|
 | `schema_version` | Schema version. Goes up only when a field is removed or its meaning changes (adding fields keeps it) |
 | `disclaimer` · `built_on` · `fiscal_year` | Disclaimer text · build date (KST) · fiscal year of the data |
+| `source_code` | Repository of the code that computes the formulas and thresholds (MIT). Same value in `build.json` (added 2026-12) |
 | `companies[]` | `stock_code` · `name` · `market` · `json` (path of the company file) · `page` (path of the company page), sorted by stock code |
 
 ## `api/c/<종목코드>.json`
 
 | Field | Meaning |
 |---|---|
-| `schema_version` · `disclaimer` · `built_on` · `fiscal_year` | Same as above |
+| `schema_version` · `disclaimer` · `built_on` · `fiscal_year` · `source_code` | Same as above |
 | `summary_ko` | The results as a plain-Korean paragraph of facts — which report was measured, signal counts, metrics in the 🔴·🟡 bands with their values, ⊘·⚫ metrics, red flags. No evaluation or advice (`explain/summary.py`) |
 | `agent_guidance` | How an AI agent should present these values to a person — fixed text (English), the same for every company (`explain/agents.py`) |
 | `company` | `name` · `stock_code` · `corp_code` · `market` · `industry_code` (KSIC) · `peer_group` (first two KSIC digits, the unit of industry comparison) · `sector` (`general`·`financial`·`banking`·`real_estate` — `banking` is banks, securities firms and financial holding companies, added 2026-11) · `sector_label` · `page` |
@@ -42,7 +43,7 @@ One item of `metrics[]`:
 |---|---|
 | `key` · `label` · `category` | Metric key (`debt_ratio` …) · name · group (profitability, stability …) |
 | `value` · `unit` | Value and unit (`%`·`배` (times)·`money`). The currency of `money` is `currency`. **A missing value is `null`** — never filled with 0 |
-| `value_text` | The same display string as on screen (`66.67%`·`1.2조원`, where 조 = trillion and 억 = 100 million). `—` when there is no value |
+| `value_text` | The same display string as on screen (`66.67%`·`1.2조원`, where 조 = trillion and 억 = 100 million). Never `—`: with no value it names the state — ⚫ `데이터 없음` (no data), ⊘ without a value `판정 안 함` (not judged), or the reason a signal was given without a value (`적자 지속` loss continued, `흑자 전환` turned profitable, `자본잠식` capital impairment, …) |
 | `signal` | `key` (`green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `emoji` (🟢🟡🔴⚪⊘⚫) · `label` |
 | `formula` | Formula |
 | `thresholds` | `good` · `warn` · `higher_is_better`. `null` when there is no absolute threshold (⚪) or the metric does not fit the sector (⊘) |
