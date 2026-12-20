@@ -29,6 +29,7 @@ from fin_checkup.alerts.telegram import ConsoleNotifier, Notifier, TelegramNotif
 from fin_checkup.alerts.worker import AlertWorker
 from fin_checkup.auth import generate_key, normalize_email, user_id_for
 from fin_checkup.config import settings
+from fin_checkup.console import use_utf8_output
 from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
@@ -155,6 +156,36 @@ async def cmd_collect(args: argparse.Namespace) -> int:
     return 1 if summary.stopped == STOP_ERRORS else 0
 
 
+def _candidates_header(query: str, total: int, shown: int) -> str:
+    """후보 목록 머리 — 몇 곳 중 몇 곳인지 말한다. 잘린 걸 말하지 않으면 찾던 회사가 없다고 오해한다.
+
+    Args:
+        query: 사용자가 넣은 검색어.
+        total: 맞은 회사 수.
+        shown: 보여 주는 후보 수.
+
+    Returns:
+        한 줄 안내.
+    """
+    many = f"'{query}'에 맞는 회사가 여럿입니다"
+    if total > shown:
+        many += f" — {total}곳 중 {shown}곳을 가까운 순(앞부분 일치·짧은 이름 먼저)으로 보여 줍니다"
+    return many + ". 정확한 이름이나 종목코드로 다시 불러 주세요."
+
+
+def _candidates_footer(total: int, shown: int) -> str | None:
+    """잘렸으면 '외 N곳' 한 줄.
+
+    Args:
+        total: 맞은 회사 수.
+        shown: 보여 준 후보 수.
+
+    Returns:
+        안내 한 줄, 다 보여 줬으면 None.
+    """
+    return f"  … 외 {total - shown}곳 (목록에 없으면 이름을 더 길게 넣습니다)" if total > shown else None
+
+
 def _print_candidates(query: str, found: Resolution) -> bool:
     """이름이 여러 회사에 걸렸으면 후보를 출력한다 — 첫 번째를 말없이 고르지 않는다(#184).
 
@@ -167,9 +198,12 @@ def _print_candidates(query: str, found: Resolution) -> bool:
     """
     if not found.candidates:
         return False
-    print(f"'{query}'로 여러 곳이 검색됐습니다. 종목코드나 정확한 회사명으로 지정해주세요.")
+    total, shown = max(found.total, len(found.candidates)), len(found.candidates)
+    print(_candidates_header(query, total, shown))
     for corp in found.candidates:
         print(f"  {corp.corp_name} ({corp.stock_code})")
+    if footer := _candidates_footer(total, shown):
+        print(footer)
     return True
 
 
@@ -213,11 +247,19 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
     return 0
 
 
-#: 키 없이 공개 사이트로 볼 때 덧붙이는 안내. 다른 연도·사이트에 없는 회사는 개인 키로 DART 에서 받는다.
-KEYLESS_HINT = (
-    "DART 인증키를 넣으면(`fin-checkup setup`, 무료 발급) 다른 사업연도와 사이트에 없는 회사도 "
-    "DART 에서 직접 받습니다."
-)
+def keyless_hint() -> str:
+    """키 없이 공개 사이트로 볼 때 덧붙이는 안내. 다른 연도·사이트에 없는 회사는 개인 키로 DART 에서 받는다.
+
+    Returns:
+        안내 한 줄. 설정 명령은 이 컴퓨터에서 실제로 되는 것(`onboarding.setup_command`) — `uvx` 로 실행한
+        사람의 PATH 에는 `fin-checkup` 이 없다.
+    """
+    from fin_checkup.onboarding import setup_command
+
+    return (
+        f"DART 인증키를 넣으면(무료 발급, 터미널에서 `{setup_command()}`) "
+        "다른 사업연도와 사이트에 없는 회사도 DART 에서 직접 받습니다."
+    )
 
 
 async def _checkup_from_site(args: argparse.Namespace) -> int:
@@ -248,7 +290,7 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
         doc = (await source.company(out["company"]["stock_code"])).data if out["status"] == "ok" else None
     except SourceError as exc:
         print(f"DART 인증키가 없어 공개 사이트({base_url})에서 읽으려 했지만 실패했습니다: {exc}")
-        print(KEYLESS_HINT)
+        print(keyless_hint())
         return 1
     finally:
         await source.aclose()
@@ -258,21 +300,25 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
         company = out.get("company") or {}
         name = company.get("name")
         if status == "ambiguous":
-            print(f"'{args.query}'에 맞는 회사가 여럿입니다. 정확한 이름이나 종목코드로 다시 불러 주세요.")
+            shown = len(out["candidates"])
+            total = max(int(out.get("total_matches") or 0), shown)
+            print(_candidates_header(args.query, total, shown))
             for c in out["candidates"]:
                 print(f"  {c['stock_code']}  {c['name']}")
+            if footer := _candidates_footer(total, shown):
+                print(footer)
         elif status == "year_unavailable":
             print(
                 f"공개 사이트는 {name}의 {out['available_fiscal_year']} 사업연도 하나만 싣습니다. "
                 f"{args.year}년 값은 지어내지 않습니다."
             )
-            print(KEYLESS_HINT)
+            print(keyless_hint())
         elif status == "no_data":
             print(f"{name}({company.get('stock_code')})의 진단 데이터가 공개 사이트에 없습니다.")
-            print(KEYLESS_HINT)
+            print(keyless_hint())
         else:
             print(f"'{args.query}'에 맞는 상장사를 공개 사이트에서 찾지 못했습니다.")
-            print(KEYLESS_HINT)
+            print(keyless_hint())
         return 1
 
     metrics = [core._metric_from_json(m) for m in doc.get("metrics") or []]
@@ -1024,6 +1070,7 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         종료 코드. 캐시 잠금·DART 오류는 1, Ctrl+C 는 130.
     """
+    use_utf8_output()  # Windows cp949 콘솔·파이프에서 '—'·'🟢' 에 죽지 않게 (console.py)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 
     parser = argparse.ArgumentParser(prog="fin-checkup", description="DART 재무 건강검진")

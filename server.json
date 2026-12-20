@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.younghwan91/fin-checkup",
-  "title": "fin-checkup",
-  "description": "Korean listed-company financials from DART filings: 17 ratios with signal, formula, threshold",
+  "title": "fin-checkup — Korean stock financials (DART, no API key)",
+  "description": "Korean stock financials from DART, no API key: 17 ratios with signal, formula and threshold",
   "version": "0.2.0",
   "websiteUrl": "https://younghwan91.github.io/fin-checkup/",
   "repository": {
