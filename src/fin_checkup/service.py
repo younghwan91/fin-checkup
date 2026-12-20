@@ -63,6 +63,23 @@ class Checkup:
     deltas: dict[str, SelfDelta] = field(default_factory=dict)
 
 
+#: 이름이 여러 회사에 걸릴 때 보여 줄 후보 수.
+CANDIDATE_LIMIT = 10
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """검색어 하나를 회사 하나로 정한 결과.
+
+    `corp` 가 있으면 그 회사로 진행한다. 없고 `candidates` 가 있으면 이름이 여러 곳에 걸려
+    고르지 않은 것이다 — 첫 번째를 말없이 쓰면 사용자가 원하지 않은 회사가 등록·진단된다(#184).
+    둘 다 비면 못 찾았다.
+    """
+
+    corp: CorpCode | None
+    candidates: list[CorpCode] = field(default_factory=list)
+
+
 class CallBudgetExhausted(RuntimeError):
     """이번 실행에 허락한 DART 호출 수(`CheckupService.call_limit`)를 다 썼다. 요청은 보내지 않았다."""
 
@@ -185,6 +202,26 @@ class CheckupService:
             found = self.cache.find_by_stock_code(keyword)
             return [found] if found else []
         return self.cache.search_by_name(keyword, limit)
+
+    def resolve(self, keyword: str) -> Resolution:
+        """검색어를 회사 하나로 정한다. 모호하면 정하지 않고 후보를 돌려준다.
+
+        6자리 종목코드, 이름이 정확히 같은 회사 하나, 또는 부분일치가 하나뿐일 때만 정한다.
+
+        Args:
+            keyword: 회사 이름(일부)이나 6자리 종목코드.
+
+        Returns:
+            정한 회사, 또는 후보 목록(이름 짧은 순, 최대 `CANDIDATE_LIMIT`).
+        """
+        matches = self.search(keyword, limit=CANDIDATE_LIMIT)
+        if len(matches) <= 1:
+            return Resolution(matches[0] if matches else None)
+        name = keyword.strip().casefold()
+        exact = [c for c in matches if c.corp_name.strip().casefold() == name]
+        if len(exact) == 1:
+            return Resolution(exact[0])
+        return Resolution(None, matches)
 
     # ------------------------------------------------------------------
     # 재무제표

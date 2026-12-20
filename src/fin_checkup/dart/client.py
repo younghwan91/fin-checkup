@@ -164,6 +164,33 @@ def _amount(value: str | None) -> float | None:
         return None
 
 
+#: 200 인데 본문이 JSON 객체가 아닐 때(점검 안내 HTML·잘린 응답·배열)의 내부 status. DART 코드와
+#: 겹치지 않고 `RETRYABLE_STATUSES` 에도 없다 — 점검 페이지는 몇 초 안에 안 풀려 재시도가 호출만 쓴다.
+NON_JSON_STATUS = "non-json"
+
+
+def _json_object(resp: httpx.Response, context: str) -> dict[str, Any]:
+    """응답 본문을 JSON 객체로 읽는다.
+
+    Args:
+        resp: HTTP 오류가 아닌 응답.
+        context: 오류 메시지에 붙일 호출 설명.
+
+    Returns:
+        JSON 객체.
+
+    Raises:
+        DartError: 본문이 JSON 이 아니거나 객체가 아닐 때. 본문·URL 은 넣지 않는다(인증키 노출 방지).
+    """
+    try:
+        data = resp.json()
+    except ValueError:
+        raise DartError(NON_JSON_STATUS, "JSON 이 아닌 응답", context) from None
+    if not isinstance(data, dict):
+        raise DartError(NON_JSON_STATUS, "JSON 객체가 아닌 응답", context)
+    return data
+
+
 class DartClient:
     """DART Open API 비동기 클라이언트. `async with`로 쓴다."""
 
@@ -316,10 +343,10 @@ class DartClient:
 
             Raises:
                 RateLimitExceeded: status 020.
-                DartError: 그 밖의 비정상 status.
+                DartError: 그 밖의 비정상 status, 또는 JSON 객체가 아닌 본문(`NON_JSON_STATUS`).
             """
             resp = await self._get_once(path, params)
-            data = resp.json()
+            data = _json_object(resp, context)
             status = data.get("status", "")
             if status == "000":
                 return data

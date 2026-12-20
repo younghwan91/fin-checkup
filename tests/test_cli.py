@@ -167,3 +167,29 @@ def test_us_negative_equity_is_not_called_capital_impairment(db, capsys):
     flag = next(line for line in out.splitlines() if line.strip().startswith("🔴 자기자본 0 이하"))
     assert "자본잠식" not in flag
     assert "완전자본잠식" not in out
+
+
+# ── 모호한 이름은 고르지 않는다 (#184) ───────────────────────────────
+
+
+def _seed_samsung(db) -> None:
+    with Cache(db) as cache:
+        cache.save_corp_codes([
+            CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930"),
+            CorpCode(corp_code="00126362", corp_name="삼성SDI", stock_code="006400"),
+        ])
+
+
+def test_watch_add_with_an_ambiguous_name_lists_candidates(db, capsys):
+    _seed_samsung(db)
+    assert main(["watch", "add", "삼성"]) == 1
+    out = capsys.readouterr().out
+    assert "005930" in out and "006400" in out and "등록:" not in out
+    with Cache(db) as cache:
+        assert cache.list_watch("local") == []
+
+
+def test_watch_add_with_the_exact_name_registers(db, capsys):
+    _seed_samsung(db)
+    assert main(["watch", "add", "삼성전자"]) == 0
+    assert "등록: 삼성전자" in capsys.readouterr().out
