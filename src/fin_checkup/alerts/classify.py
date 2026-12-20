@@ -13,7 +13,18 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 
-from fin_checkup.models import Disclosure
+from fin_checkup.models import Disclosure, PblntfTy
+
+#: 공시검색을 이 유형들로 나눠 호출한다. 정기공시(A)는 위험 공시가 아니라 뺀다.
+#: (알림 워커와 공시 피드가 같이 쓴다. 여기 두는 까닭: `alerts.worker` 는 DuckDB 캐시를 싣는다 —
+#: 키 없는 MCP 경로가 피드를 읽다가 duckdb 를 끌어오지 않게. `tests/test_lazy_imports.py`.)
+WATCH_TYPES: tuple[PblntfTy, ...] = (
+    PblntfTy.MAJOR,  # B 주요사항보고 — 유상증자·CB/BW·부도·회생
+    PblntfTy.ISSUANCE,  # C 발행공시
+    PblntfTy.OWNERSHIP,  # D 지분공시 — 최대주주·대량보유
+    PblntfTy.AUDIT,  # F 외부감사 — 감사보고서
+    PblntfTy.EXCHANGE,  # I 거래소공시 — 관리종목·상장폐지
+)
 
 
 class Severity(str, Enum):
