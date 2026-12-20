@@ -191,7 +191,7 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
             notes.setdefault((m.signal.emoji, " ".join(m.note.split())), []).append(m.label)
     if notes:
         lines += [
-            "", "메모 (⊘ 는 대신 볼 것, ⚫ 은 무엇이 없었는지):", "",
+            "", "메모 (⊘ 는 대신 볼 것, ⚫ 은 왜 값이 없는지):", "",
             *(f"- {'·'.join(labels)} ({emoji}): {note}" for (emoji, note), labels in notes.items()),
         ]
     lines += [
@@ -199,7 +199,7 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
         f"지표마다 뜻·경계값 근거·한계: [지표 해설]({link('m/')})"
         f" (예: [{result.metrics[0].label}]({link(metric_path(result.metrics[0].key))}))."
         " ⚫ 데이터 없음은 0 이 아니라 값을 낼 수 없다는 뜻입니다"
-        "(계정을 찾지 못했거나 매출액 0·첫 사업연도·자본잠식 등 — 지표마다 note 에 이유).",
+        "(계정 없음·매출액 0·첫 사업연도·자본잠식 등 — 이유는 위 메모).",
         "",
         "## 위험 신호",
         "",

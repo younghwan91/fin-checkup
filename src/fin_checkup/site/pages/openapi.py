@@ -208,7 +208,7 @@ def schemas() -> dict[str, Any]:
                     "type": "string",
                     "description": "경계값 한 줄 — 신호와 함께 늘 보여 준다",
                 },
-                "note": {"type": "string", "description": "⊘ 면 대신 볼 것, ⚫ 면 무엇이 없었는지"},
+                "note": {"type": "string", "description": "⊘ 면 대신 볼 것, ⚫ 면 왜 값이 없는지"},
                 "peer": _nullable(_ref("Peer")),
                 "delta": _nullable(_ref("Delta")),
             }

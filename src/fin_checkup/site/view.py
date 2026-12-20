@@ -83,7 +83,7 @@ class MetricRow:
     band_text: str
     #: 요약표용으로 줄인 경계값 (`presentation.band_short`).
     band_short: str
-    #: 엔진의 비고. ⊘ 면 "대신 볼 것", ⚫ 면 무엇이 없었는지.
+    #: 엔진의 비고. ⊘ 면 "대신 볼 것", ⚫ 면 왜 값이 없는지.
     note: str
     #: 작년의 자기 자신과 견준 한 줄(JSON `delta.summary` 와 같은 문장). 견줄 값이 없으면 빈 문자열.
     delta_text: str
