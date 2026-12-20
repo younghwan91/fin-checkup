@@ -18,6 +18,7 @@ from fin_checkup.site.charts import (
     Gap,
     TrendPoint,
     TrendSeries,
+    _tick_text,
     badge_label,
     badge_svg,
     nice_ticks,
@@ -460,3 +461,9 @@ async def test_build_writes_a_badge_per_company_and_an_embed_snippet(cache, tmp_
     assert "&lt;a href=&#34;https://example.org/fc/c/005930/&#34;&gt;" in html or (
         "&lt;a href=&quot;https://example.org/fc/c/005930/&quot;&gt;" in html
     )
+
+
+def test_foreign_currency_tick_suffix():
+    assert _tick_text(2e9, MONEY, 1e9, "십억 JPY") == "2B"
+    assert _tick_text(2e6, MONEY, 1e6, "백만 CNY") == "2M"
+    assert _tick_text(2e3, MONEY, 1e3, "천 달러") == "2K"

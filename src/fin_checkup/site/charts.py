@@ -325,7 +325,7 @@ def nice_ticks(lo: float, hi: float, count: int = 3) -> list[float]:
 
 
 _SHORT_KRW = {"조원": "조", "억원": "억", "만원": "만"}
-_SHORT_USD = {"십억 달러": "B", "백만 달러": "M", "천 달러": "K"}
+_SHORT_FOREIGN = {"십억": "B", "백만": "M", "천": "K"}
 
 
 def _tick_text(value: float, unit: str, divisor: float, scale_label: str) -> str:
@@ -343,7 +343,7 @@ def _tick_text(value: float, unit: str, divisor: float, scale_label: str) -> str
     if unit == MONEY:
         scaled = value / divisor
         digits = 0 if abs(scaled) >= 10 or scaled == int(scaled) else 1
-        short = _SHORT_KRW.get(scale_label) or _SHORT_USD.get(scale_label, "")
+        short = _SHORT_KRW.get(scale_label) or _SHORT_FOREIGN.get(scale_label.partition(" ")[0], "")
         return f"{scaled:,.{digits}f}{short}"
     digits = 0 if abs(value) >= 10 or value == int(value) else 1
     return f"{value:,.{digits}f}{unit}"

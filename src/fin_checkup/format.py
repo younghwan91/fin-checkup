@@ -68,10 +68,10 @@ def _format_usd(value: float, currency: str, compact: bool) -> str:
         "$1.2B" 같은 문자열.
     """
     symbol = "$" if currency == "USD" else f"{currency} "
-    if not compact:
-        return f"{symbol}{value:,.0f}"
     sign = "-" if value < 0 else ""
     size = abs(value)
+    if not compact:
+        return f"{sign}{symbol}{size:,.0f}"
     if size >= 1e9:
         return f"{sign}{symbol}{size / 1e9:,.1f}B"
     if round(size / 1e6, 1) >= 1_000:  # $1,000.0M 으로 반올림되면 $1.0B 로
@@ -122,8 +122,9 @@ def chart_scale(values: list[float | None], currency: str = "KRW") -> tuple[floa
         if largest >= 1e8:
             return 1e8, "억원"
         return 1e4, "만원"
+    unit = "달러" if currency == "USD" else currency
     if largest >= 1e9:
-        return 1e9, "십억 달러"
+        return 1e9, f"십억 {unit}"
     if largest >= 1e6:
-        return 1e6, "백만 달러"
-    return 1e3, "천 달러"
+        return 1e6, f"백만 {unit}"
+    return 1e3, f"천 {unit}"
