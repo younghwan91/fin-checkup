@@ -24,18 +24,8 @@ from fin_checkup.format import format_money
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, MetricDef
 from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import peer_group_for
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.context import CompanyEntry, Site
-
-#: 화면에 신호를 늘어놓는 순서 — 판정 색 먼저, 그다음 판정하지 않은 것.
-SIGNAL_ORDER = (
-    Signal.GREEN,
-    Signal.YELLOW,
-    Signal.RED,
-    Signal.NEUTRAL,
-    Signal.NOT_APPLICABLE,
-    Signal.UNKNOWN,
-)
 
 
 def peer_group_of(entry: CompanyEntry) -> str:

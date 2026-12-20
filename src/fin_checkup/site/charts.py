@@ -27,7 +27,7 @@ from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.format import chart_scale, format_metric, format_money
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, Metric, checkup
 from fin_checkup.metrics.peers import PeerStat
-from fin_checkup.metrics.signals import Band, Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
 from fin_checkup.models import Financials
 from fin_checkup.service import Checkup
@@ -572,6 +572,7 @@ _LABEL_GAP = 36  # 경계값 선 사이가 이보다 가까우면 두 선의 이
 _NEAR = 0.6
 _TICK_ROW = STRIP_H - 2
 _TICK_ROW_2 = STRIP_H + 11  # 이름표가 겹치면 쓰는 아랫줄. 그때만 viewBox 를 늘린다.
+_STRIP_VIEWBOX = f"0 0 {STRIP_W} {STRIP_H}"
 
 
 def _label_width(text: str, size: float = 11) -> float:
@@ -726,6 +727,155 @@ class PeerStrip:
     has_band: bool
 
 
+def _near(v: float, lo: float, hi: float) -> bool:
+    """v 가 [lo, hi] 에서 폭의 `_NEAR` 배 안쪽에 있는가.
+
+    Args:
+        v: 볼 값.
+        lo: 범위 왼쪽 끝.
+        hi: 범위 오른쪽 끝.
+
+    Returns:
+        가까우면 True.
+    """
+    span = hi - lo or max(abs(hi), 1.0)
+    return lo - span * _NEAR <= v <= hi + span * _NEAR
+
+
+def _strip_scale(lo: float, hi: float) -> tuple[float, float, Callable[[float], float]]:
+    """그릴 범위에 양쪽 6% 여백을 붙이고, 값 → 그림 x 함수를 만든다.
+
+    Args:
+        lo: 범위 왼쪽 끝 값.
+        hi: 범위 오른쪽 끝 값.
+
+    Returns:
+        (여백을 붙인 왼쪽 끝, 오른쪽 끝, 값 → viewBox 안 x). 범위 밖 값은 끝에 붙인다.
+    """
+    pad = (hi - lo or 1.0) * 0.06
+    lo, hi = lo - pad, hi + pad
+
+    def x(v: float) -> float:
+        """값 → 그림 x (범위 밖은 끝에 붙인다).
+
+        Args:
+            v: 값.
+
+        Returns:
+            viewBox 안 x.
+        """
+        v = min(max(v, lo), hi)
+        return _STRIP_X0 + (v - lo) / (hi - lo) * (_STRIP_X1 - _STRIP_X0)
+
+    return lo, hi, x
+
+
+def _band_edges(band: Band | None) -> list[float]:
+    """경계값 선의 값들 (오름차순, good == warn 이면 하나).
+
+    Args:
+        band: 경계값. 없으면(⚪ 측정값 지표) 빈 목록.
+
+    Returns:
+        경계값들.
+    """
+    return sorted({band.warn, band.good}) if band else []
+
+
+def _strip_open(cid: str, title: str, desc: str) -> list[str]:
+    """분포 띠 SVG 의 여는 태그와 제목·설명. 첫 조각의 viewBox 는 `_draw_bands` 가 늘릴 수 있다.
+
+    Args:
+        cid: 이스케이프한 그림 id.
+        title: 그림 제목 (이스케이프 전).
+        desc: 그림 설명 (이스케이프 전).
+
+    Returns:
+        SVG 조각 셋.
+    """
+    return [
+        f'<svg class="fc-ch fc-ch-peer" viewBox="{_STRIP_VIEWBOX}" role="img" '
+        f'aria-labelledby="{cid}-t {cid}-d" xmlns="http://www.w3.org/2000/svg">',
+        f'<title id="{cid}-t">{_esc(title)}</title>',
+        f'<desc id="{cid}-d">{_esc(desc)}</desc>',
+    ]
+
+
+def _draw_bands(
+    parts: list[str],
+    band: Band,
+    lo: float,
+    hi: float,
+    x: Callable[[float], float],
+    unit: str,
+    currency: str,
+) -> None:
+    """경계값 띠·선·이름표를 `parts` 에 붙인다. 이름표가 아랫줄로 내려가면 `parts[0]` 의 viewBox 를 늘린다.
+
+    Args:
+        parts: `_strip_open` 으로 시작한 SVG 조각들.
+        band: 경계값.
+        lo: 그린 범위의 왼쪽 끝 값.
+        hi: 그린 범위의 오른쪽 끝 값.
+        x: 값 → 그림 x.
+        unit: `MONEY` 또는 지표 단위.
+        currency: 금액 통화.
+    """
+    edges = _band_edges(band)
+    parts.append('<g class="fc-ch-bands">')
+    segments = _band_segments(band, lo, hi)
+    for i, (a, b, signal) in enumerate(segments):
+        x0 = x(a) + (1 if i else 0)
+        x1 = x(b) - (1 if i < len(segments) - 1 else 0)
+        parts.append(
+            f'<rect class="fc-ch-band sig-{signal.value}" x="{x0:.1f}" y="{_BAND_Y}" '
+            f'width="{max(x1 - x0, 0):.1f}" height="4" rx="2">'
+            f"<title>{_esc(signal.emoji)} {_esc(signal.label)} 구간</title></rect>"
+        )
+        if x1 - x0 >= BAND_LABEL_MIN_WIDTH:
+            parts.append(
+                f'<text class="fc-ch-band-label" x="{(x0 + x1) / 2:.1f}" y="{_BAND_LABEL_Y}" '
+                f'text-anchor="middle">{_esc(signal.label)}</text>'
+            )
+    labels = _edge_labels(edges, lo, hi, x, unit, currency)
+    for edge in edges:
+        if lo < edge < hi:
+            parts.append(
+                f'<line class="fc-ch-edge" x1="{x(edge):.1f}" x2="{x(edge):.1f}" '
+                f'y1="{_BAND_Y - 3}" y2="{_BAND_Y + 7}"/>'
+            )
+    for cls, text, lx, anchor, row in labels:
+        parts.append(f'<text class="{cls}" x="{lx:.1f}" y="{row}" text-anchor="{anchor}">{_esc(text)}</text>')
+    if any(row == _TICK_ROW_2 for *_, row in labels):
+        parts[0] = parts[0].replace(_STRIP_VIEWBOX, f"0 0 {STRIP_W} {_TICK_ROW_2 + 2}")
+    parts.append("</g>")
+
+
+def _box_and_whisker(
+    x: Callable[[float], float], p10: float, q1: float, median: float, q3: float, p90: float
+) -> list[str]:
+    """10~90% 수염, Q1~Q3 상자, 중앙값 선.
+
+    Args:
+        x: 값 → 그림 x.
+        p10: 10% 값.
+        q1: 25% 값.
+        median: 중앙값.
+        q3: 75% 값.
+        p90: 90% 값.
+
+    Returns:
+        SVG 조각 셋.
+    """
+    return [
+        f'<line class="fc-ch-whisker" x1="{x(p10):.1f}" x2="{x(p90):.1f}" y1="{_DIST_Y}" y2="{_DIST_Y}"/>',
+        f'<rect class="fc-ch-box" x="{x(q1):.1f}" y="{_DIST_Y - 7}" '
+        f'width="{max(x(q3) - x(q1), 1.5):.1f}" height="14" rx="3"/>',
+        f'<line class="fc-ch-median" x1="{x(median):.1f}" x2="{x(median):.1f}" '
+        f'y1="{_DIST_Y - 9}" y2="{_DIST_Y + 9}"/>',
+    ]
+
+
 def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: str) -> PeerStrip | None:
     """한 지표의 대조군 분포(10·25·50·75·90 백분위수) 위에 이 회사 값을 찍은 띠.
 
@@ -753,45 +903,18 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
     unit = metric.unit
     value = metric.value
 
-    def near(v: float, lo: float, hi: float) -> bool:
-        """v 가 [lo, hi] 에서 폭의 `_NEAR` 배 안쪽에 있는가.
-
-        Args:
-            v: 볼 값.
-            lo: 범위 왼쪽 끝.
-            hi: 범위 오른쪽 끝.
-
-        Returns:
-            가까우면 True.
-        """
-        span = hi - lo or max(abs(hi), 1.0)
-        return lo - span * _NEAR <= v <= hi + span * _NEAR
-
     # 동떨어진 값 하나가 분포를 한 점으로 짜부라뜨리지 않게, 너무 먼 값은 끝에 붙이고 화살표로 표시한다.
     lo, hi = p10, p90
-    if near(value, lo, hi):
+    if _near(value, lo, hi):
         lo, hi = min(lo, value), max(hi, value)
     # 경계값은 분포·이 회사 값 가까이 있거나 그 둘 사이에 있을 때만 범위에 넣는다 — 사이에 있는 선이
     # 이 회사가 어느 구간에 떨어졌는지를 보여 준다. 나머지는 끝에 이름표로("경계 200% →").
-    edges = sorted({band.warn, band.good}) if band else []
-    kept = [e for e in edges if near(e, lo, hi) or value < e < p10 or p90 < e < value]
+    edges = _band_edges(band)
+    kept = [e for e in edges if _near(e, lo, hi) or value < e < p10 or p90 < e < value]
     lo, hi = min([lo, *kept]), max([hi, *kept])
-    if near(value, lo, hi):
+    if _near(value, lo, hi):
         lo, hi = min(lo, value), max(hi, value)
-    pad = (hi - lo or 1.0) * 0.06
-    lo, hi = lo - pad, hi + pad
-
-    def x(v: float) -> float:
-        """값 → 그림 x (범위 밖은 끝에 붙인다).
-
-        Args:
-            v: 값.
-
-        Returns:
-            viewBox 안 x.
-        """
-        v = min(max(v, lo), hi)
-        return _STRIP_X0 + (v - lo) / (hi - lo) * (_STRIP_X1 - _STRIP_X0)
+    lo, hi, x = _strip_scale(lo, hi)
 
     title = f"{stat.scope.label} {stat.sample_size}개사 분포"
     spread = (
@@ -803,55 +926,12 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
     outer = f"{_value_text(p10, unit, currency)} ~ {_value_text(p90, unit, currency)}"
     desc = f"{title}. 10~90% 구간 {outer}, {spread}. {mine}."
 
-    parts = [
-        f'<svg class="fc-ch fc-ch-peer" viewBox="0 0 {STRIP_W} {STRIP_H}" role="img" '
-        f'aria-labelledby="{cid}-t {cid}-d" xmlns="http://www.w3.org/2000/svg">',
-        f'<title id="{cid}-t">{_esc(metric.label)} — {_esc(title)}</title>',
-        f'<desc id="{cid}-d">{_esc(desc)}</desc>',
-    ]
+    parts = _strip_open(cid, f"{metric.label} — {title}", desc)
     if band is not None:
-        parts.append('<g class="fc-ch-bands">')
-        segments = _band_segments(band, lo, hi)
-        for i, (a, b, signal) in enumerate(segments):
-            x0 = x(a) + (1 if i else 0)
-            x1 = x(b) - (1 if i < len(segments) - 1 else 0)
-            parts.append(
-                f'<rect class="fc-ch-band sig-{signal.value}" x="{x0:.1f}" y="{_BAND_Y}" '
-                f'width="{max(x1 - x0, 0):.1f}" height="4" rx="2">'
-                f"<title>{_esc(signal.emoji)} {_esc(signal.label)} 구간</title></rect>"
-            )
-            if x1 - x0 >= BAND_LABEL_MIN_WIDTH:
-                parts.append(
-                    f'<text class="fc-ch-band-label" x="{(x0 + x1) / 2:.1f}" y="{_BAND_LABEL_Y}" '
-                    f'text-anchor="middle">{_esc(signal.label)}</text>'
-                )
-        labels = _edge_labels(edges, lo, hi, x, unit, currency)
-        for edge in edges:
-            if lo < edge < hi:
-                parts.append(
-                    f'<line class="fc-ch-edge" x1="{x(edge):.1f}" x2="{x(edge):.1f}" '
-                    f'y1="{_BAND_Y - 3}" y2="{_BAND_Y + 7}"/>'
-                )
-        for cls, text, lx, anchor, row in labels:
-            parts.append(
-                f'<text class="{cls}" x="{lx:.1f}" y="{row}" text-anchor="{anchor}">{_esc(text)}</text>'
-            )
-        if any(row == _TICK_ROW_2 for *_, row in labels):
-            parts[0] = parts[0].replace(f"0 0 {STRIP_W} {STRIP_H}", f"0 0 {STRIP_W} {_TICK_ROW_2 + 2}")
-        parts.append("</g>")
+        _draw_bands(parts, band, lo, hi, x, unit, currency)
 
     parts.append(f'<g class="fc-ch-dist"><title>{_esc(title)}: {_esc(spread)}</title>')
-    parts.append(
-        f'<line class="fc-ch-whisker" x1="{x(p10):.1f}" x2="{x(p90):.1f}" y1="{_DIST_Y}" y2="{_DIST_Y}"/>'
-    )
-    parts.append(
-        f'<rect class="fc-ch-box" x="{x(q1):.1f}" y="{_DIST_Y - 7}" '
-        f'width="{max(x(q3) - x(q1), 1.5):.1f}" height="14" rx="3"/>'
-    )
-    parts.append(
-        f'<line class="fc-ch-median" x1="{x(median):.1f}" x2="{x(median):.1f}" '
-        f'y1="{_DIST_Y - 9}" y2="{_DIST_Y + 9}"/>'
-    )
+    parts += _box_and_whisker(x, p10, q1, median, q3, p90)
     parts.append("</g>")
 
     mx = x(value)
@@ -906,15 +986,8 @@ _BADGE_LEFT_BG = "#3b3b38"
 _BADGE_RIGHT_BG = "#f7f7f5"
 _BADGE_INK = "#1b1b19"
 _BADGE_BORDER = "#d4d4cf"
-#: 배지에 싣는 순서 — 정상·주의·위험은 늘, 측정값·해당 없음·데이터 없음은 있을 때만.
-BADGE_ORDER = (
-    Signal.GREEN,
-    Signal.YELLOW,
-    Signal.RED,
-    Signal.NEUTRAL,
-    Signal.NOT_APPLICABLE,
-    Signal.UNKNOWN,
-)
+#: 배지에 싣는 순서 (`SIGNAL_ORDER`). 정상·주의·위험은 늘, 나머지는 있을 때만(`_ALWAYS`).
+BADGE_ORDER = SIGNAL_ORDER
 _ALWAYS = {Signal.GREEN, Signal.YELLOW, Signal.RED}
 
 
@@ -1184,38 +1257,10 @@ def dist_strip_svg(
         return None
     assert p10 is not None and q1 is not None and median is not None and q3 is not None and p90 is not None
     lo, hi = p10, p90
-    edges = sorted({band.warn, band.good}) if band else []
+    edges = _band_edges(band)
 
-    def near(v: float, a: float, b: float) -> bool:
-        """v 가 [a, b] 에서 폭의 `_NEAR` 배 안쪽에 있는가.
-
-        Args:
-            v: 볼 값.
-            a: 범위 왼쪽 끝.
-            b: 범위 오른쪽 끝.
-
-        Returns:
-            가까우면 True.
-        """
-        span = b - a or max(abs(b), 1.0)
-        return a - span * _NEAR <= v <= b + span * _NEAR
-
-    kept = [e for e in edges if near(e, lo, hi)]
-    lo, hi = min([lo, *kept]), max([hi, *kept])
-    pad = (hi - lo or 1.0) * 0.06
-    lo, hi = lo - pad, hi + pad
-
-    def x(v: float) -> float:
-        """값 → 그림 x (범위 밖은 끝에 붙인다).
-
-        Args:
-            v: 값.
-
-        Returns:
-            viewBox 안 x.
-        """
-        v = min(max(v, lo), hi)
-        return _STRIP_X0 + (v - lo) / (hi - lo) * (_STRIP_X1 - _STRIP_X0)
+    kept = [e for e in edges if _near(e, lo, hi)]
+    lo, hi, x = _strip_scale(min([lo, *kept]), max([hi, *kept]))
 
     cid = _esc(chart_id)
     title = f"{label} 분포 ({count:,}곳)"
@@ -1223,55 +1268,12 @@ def dist_strip_svg(
         f"가운데 50% {_value_text(q1, unit, 'KRW')} ~ {_value_text(q3, unit, 'KRW')}"
         f" · 중앙값 {_value_text(median, unit, 'KRW')}"
     )
-    parts = [
-        f'<svg class="fc-ch fc-ch-peer" viewBox="0 0 {STRIP_W} {STRIP_H}" role="img" '
-        f'aria-labelledby="{cid}-t {cid}-d" xmlns="http://www.w3.org/2000/svg">',
-        f'<title id="{cid}-t">{_esc(title)}</title>',
-        f'<desc id="{cid}-d">{_esc(spread)}</desc>',
-    ]
+    parts = _strip_open(cid, title, spread)
     if band is not None:
-        parts.append('<g class="fc-ch-bands">')
-        segments = _band_segments(band, lo, hi)
-        for i, (a, b, signal) in enumerate(segments):
-            x0 = x(a) + (1 if i else 0)
-            x1 = x(b) - (1 if i < len(segments) - 1 else 0)
-            parts.append(
-                f'<rect class="fc-ch-band sig-{signal.value}" x="{x0:.1f}" y="{_BAND_Y}" '
-                f'width="{max(x1 - x0, 0):.1f}" height="4" rx="2">'
-                f"<title>{_esc(signal.emoji)} {_esc(signal.label)} 구간</title></rect>"
-            )
-            if x1 - x0 >= BAND_LABEL_MIN_WIDTH:
-                parts.append(
-                    f'<text class="fc-ch-band-label" x="{(x0 + x1) / 2:.1f}" y="{_BAND_LABEL_Y}" '
-                    f'text-anchor="middle">{_esc(signal.label)}</text>'
-                )
-        labels = _edge_labels(edges, lo, hi, x, unit, "KRW")
-        for edge in edges:
-            if lo < edge < hi:
-                parts.append(
-                    f'<line class="fc-ch-edge" x1="{x(edge):.1f}" x2="{x(edge):.1f}" '
-                    f'y1="{_BAND_Y - 3}" y2="{_BAND_Y + 7}"/>'
-                )
-        for cls, text, lx, anchor, row in labels:
-            parts.append(
-                f'<text class="{cls}" x="{lx:.1f}" y="{row}" text-anchor="{anchor}">{_esc(text)}</text>'
-            )
-        if any(row == _TICK_ROW_2 for *_, row in labels):
-            parts[0] = parts[0].replace(f"0 0 {STRIP_W} {STRIP_H}", f"0 0 {STRIP_W} {_TICK_ROW_2 + 2}")
-        parts.append("</g>")
+        _draw_bands(parts, band, lo, hi, x, unit, "KRW")
 
     parts.append(f'<g class="fc-ch-dist"><title>{_esc(spread)}</title>')
-    parts.append(
-        f'<line class="fc-ch-whisker" x1="{x(p10):.1f}" x2="{x(p90):.1f}" y1="{_DIST_Y}" y2="{_DIST_Y}"/>'
-    )
-    parts.append(
-        f'<rect class="fc-ch-box" x="{x(q1):.1f}" y="{_DIST_Y - 7}" '
-        f'width="{max(x(q3) - x(q1), 1.5):.1f}" height="14" rx="3"/>'
-    )
-    parts.append(
-        f'<line class="fc-ch-median" x1="{x(median):.1f}" x2="{x(median):.1f}" '
-        f'y1="{_DIST_Y - 9}" y2="{_DIST_Y + 9}"/>'
-    )
+    parts += _box_and_whisker(x, p10, q1, median, q3, p90)
     med_x = x(median)
     med_txt = median_text or _value_text(median, unit, "KRW")
     q1_txt = q1_text or _value_text(q1, unit, "KRW")

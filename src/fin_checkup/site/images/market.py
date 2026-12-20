@@ -24,9 +24,9 @@ from fin_checkup.explain import banned
 from fin_checkup.explain._korean import topic
 from fin_checkup.metrics.engine import NOT_APPLICABLE_BY_SECTOR, Category, MetricDef
 from fin_checkup.metrics.sector import Sector
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.presentation import band_phrase
-from fin_checkup.site.groups import SIGNAL_ORDER, Distribution, distributions
+from fin_checkup.site.groups import Distribution, distributions
 from fin_checkup.site.images import cards
 from fin_checkup.site.images.cards import (
     CONTENT,

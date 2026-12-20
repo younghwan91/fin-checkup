@@ -20,7 +20,7 @@ from fin_checkup.explain.sectors import PeerGroupInfo, peer_group_info
 from fin_checkup.metrics.engine import NOT_APPLICABLE_BY_SECTOR
 from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import Sector
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.charts import (
     dist_strip_svg,
     sector_heatmap_svg,
@@ -29,7 +29,6 @@ from fin_checkup.site.charts import (
 )
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.groups import (
-    SIGNAL_ORDER,
     Distribution,
     distributions,
     peer_group_of,

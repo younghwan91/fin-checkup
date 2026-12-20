@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from fin_checkup.metrics.peers import MIN_PEERS
+from fin_checkup.metrics.signals import SIGNAL_ORDER
 from fin_checkup.site.charts import signal_overview_svg
 from fin_checkup.site.context import Site
-from fin_checkup.site.groups import SIGNAL_ORDER
 from fin_checkup.site.images.market import MARKET_OG_PATH
 from fin_checkup.site.pages.sector import member_sectors, metric_blocks
 from fin_checkup.site.registry import Output, page
