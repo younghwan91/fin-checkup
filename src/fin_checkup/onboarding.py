@@ -180,6 +180,7 @@ async def validate_key(key: str, *, base_url: str | None = None, timeout: float 
         overrides["dart_base_url"] = base_url
     settings = Settings(_env_file=None, **overrides)
     try:
+        # 이 확인 1건은 `dart_call_log` 에 기록하지 않는다 — 캐시를 열지 않는 경로라서다(#179).
         async with DartClient(settings=settings, retry_policy=RetryPolicy(max_attempts=1)) as client:
             await client.fetch_company(VALIDATION_CORP_CODE)
     except RateLimitExceeded:

@@ -277,6 +277,36 @@ async def test_worker_sends_alert_for_watched_risky_disclosure(cache, worker_set
 
 
 @respx.mock
+async def test_worker_records_every_dart_call_in_daily_budget(cache, worker_settings):
+    """워커의 list.json 호출이 cli budget·collect 가 보는 오늘 호출 수에 그대로 잡힌다 (#179)."""
+    from fin_checkup.storage import today_key
+
+    cache.add_watch("chat1", SAMSUNG)
+    route = respx.get(f"{BASE}/list.json").mock(
+        return_value=_list_response([_item("주요사항보고서(유상증자결정)", "R1")])
+    )
+    await AlertWorker(cache, ConsoleNotifier(), settings=worker_settings).poll(today=date(2024, 1, 15))
+    assert route.call_count > 0
+    assert cache.dart_calls_today(today_key()) == route.call_count
+    assert cache.dart_calls_by_endpoint(today_key()) == {"list.json": route.call_count}
+
+
+@respx.mock
+async def test_worker_poll_survives_call_log_failure(cache, worker_settings, monkeypatch):
+    """호출 기록이 실패해도 조회·발송은 끝까지 간다."""
+    def boom(*_a, **_k):
+        raise RuntimeError("log down")
+
+    monkeypatch.setattr(cache, "record_dart_call", boom)
+    cache.add_watch("chat1", SAMSUNG)
+    respx.get(f"{BASE}/list.json").mock(
+        return_value=_list_response([_item("주요사항보고서(유상증자결정)", "R1")])
+    )
+    report = await AlertWorker(cache, ConsoleNotifier(), settings=worker_settings).poll()
+    assert report.sent == 1
+
+
+@respx.mock
 async def test_watchers_get_every_severity_by_default(cache, worker_settings):
     """등록한 종목이면 강도를 가리지 않고 보낸다. 하한은 명시할 때만 걸린다."""
     cache.add_watch("chat1", SAMSUNG)
