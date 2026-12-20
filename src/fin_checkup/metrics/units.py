@@ -12,6 +12,13 @@
 
 자동으로 1,000 으로 나누지 않는다 — 어느 숫자가 맞는지는 원문을 본 사람이 정한다. 의심 연도는 지표를 ⚫ 로
 두고 대조군·작년 대비·위험 신호·추이 값에서 뺀다.
+
+**전년 대비 점프(`unit_checks`)** 는 그보다 약한 두 번째 그물이다. (주)소프트센 2022 사업보고서는
+당기·전기 열을 모두 ×10⁶ 으로 적었다(매출액 73,373.1조원) — 위 대조는 1,000배만 보고, 전기 열이 없는
+최신 보고서도 가르지 못한다. 그래서 그해 보고서의 자산총계와 기준 계정 하나 이상이 바로 앞 해 보고서의
+10³·10⁶ 배(또는 그 역수, 실제 성장을 감안해 절반~두 배)면 "단위 확인 필요" 비고(`unit_check`)를 단다.
+⚫ 로 지우지 않는다 — 같은 보고서 안의 비율은 분자·분모가 함께 틀려 그대로고, 값은 공시 그대로 둔다.
+금액 지표와 추이에만 비고를 붙이고, 추이 그림의 축에서는 뺀다.
 """
 
 from __future__ import annotations
@@ -36,6 +43,105 @@ UNIT_SUSPECT_MARKER = "보고서 금액 단위 오류 의심"
 PRIOR_UNIT_SUSPECT_NOTE = (
     "작년 보고서 금액 단위 오류 의심 — 작년과 견줄 수 없다(올해 보고서에 전기 열이 없다)."
 )
+
+
+#: 전년 대비 점프로 볼 배수 — 천원·백만원 단위를 원으로(또는 그 반대로) 잘못 적은 경우.
+JUMP_SCALES: tuple[float, ...] = (1e3, 1e6, 1e-3, 1e-6)
+#: 두 해 사이엔 실제 성장도 섞이므로 배수의 절반~두 배를 그 배수로 본다(소프트센 2022 자산 ×1.2·10⁶).
+#: 자산총계가 반드시 그 안에 있어야 한다 — 자본·매출은 0 근처에서 실제로 수백 배 뛰기도 한다.
+JUMP_FACTOR = 2.0
+#: 점프 비고(`unit_check`)를 알아보는 표시.
+UNIT_CHECK_MARKER = "단위 확인 필요"
+#: 성장성 지표가 점프를 가로질러 작년 보고서와 견줬을 때(올해 보고서에 전기 열이 없을 때).
+PRIOR_UNIT_CHECK_NOTE = (
+    "단위 확인 필요 — 작년과 올해 보고서의 금액 단위가 서로 달라 보입니다. "
+    "증가율은 공시 값 그대로 계산했습니다."
+)
+
+
+def _scale_text(scale: float) -> str:
+    """배수를 읽는 글자로. 1e6 → '1,000,000배', 1e-3 → '1/1,000'.
+
+    Args:
+        scale: `JUMP_SCALES` 의 배수.
+
+    Returns:
+        배수 글자.
+    """
+    return f"{scale:,.0f}배" if scale >= 1 else f"1/{1 / scale:,.0f}"
+
+
+def unit_check_note(scale: float) -> str:
+    """점프 비고 한 줄.
+
+    Args:
+        scale: 바로 앞 해 보고서 대비 배수.
+
+    Returns:
+        비고 문장.
+    """
+    return (
+        f"{UNIT_CHECK_MARKER} — 금액이 바로 앞 해 보고서의 약 {_scale_text(scale)}입니다. "
+        "값은 공시 그대로이며, 원문에서 금액 단위를 확인하세요."
+    )
+
+
+def scale_jump(previous: Financials | None, current: Financials | None) -> float | None:
+    """그해 보고서(current)의 기준 계정이 앞 해 보고서(previous)의 10³·10⁶ 배(또는 역수)면 그 배수.
+
+    통화가 다르면 견주지 않는다(두산밥캣 2022 KRW → 2023 USD 는 단위 오류가 아니다).
+
+    Args:
+        previous: 바로 앞 해 사업보고서 재무.
+        current: 그해 사업보고서 재무.
+
+    Returns:
+        `JUMP_SCALES` 중 하나, 점프가 아니거나 견줄 수 없으면 None.
+    """
+    if previous is None or current is None or previous.currency != current.currency:
+        return None
+    ratios = {}
+    for name in ANCHORS:
+        mine, theirs = getattr(current, name), getattr(previous, name)
+        if mine and theirs:
+            ratios[name] = mine / theirs
+    for scale in JUMP_SCALES:
+        near = {name for name, r in ratios.items() if 1 / JUMP_FACTOR <= r / scale <= JUMP_FACTOR}
+        if "total_assets" in near and len(near) >= MIN_ANCHORS:
+            return scale
+    return None
+
+
+def unit_checks(reports: Mapping[int, Financials], skip: Mapping[int, str] | None = None) -> dict[int, str]:
+    """사업연도 → 전년 대비 10³·10⁶ 배 점프한 보고서의 비고.
+
+    점프한 해는 다음 해의 기준이 되지 않는다 — 소프트센 2023 은 2022(×10⁶)가 아니라 2021 과 견준다.
+    해가 비면(보고서가 없는 해) 기준을 버린다.
+
+    Args:
+        reports: 사업연도 → 그해 사업보고서 재무.
+        skip: 이미 1,000배 대조로 ⚫ 가 된 해(`unit_suspects`). 비고를 겹쳐 달지 않고 기준으로도 쓰지 않는다.
+
+    Returns:
+        점프한 사업연도 → 비고(`unit_check_note`).
+    """
+    skip = skip or {}
+    found: dict[int, str] = {}
+    base: Financials | None = None
+    last_year: int | None = None
+    for year in sorted(reports):
+        if last_year is None or year != last_year + 1:
+            base = None
+        last_year = year
+        fin = reports[year]
+        if year in skip:
+            continue
+        scale = scale_jump(base, fin)
+        if scale is not None:
+            found[year] = unit_check_note(scale)
+            continue
+        base = fin
+    return found
 
 
 def pair_scale(own: Financials | None, following: Financials | None) -> float | None:
@@ -93,16 +199,22 @@ def unit_suspects(reports: Mapping[int, Financials]) -> dict[int, str]:
 
 
 def mark_unit_suspects(reports: Mapping[int, Financials]) -> dict[int, Financials]:
-    """의심 연도의 Financials 에 `unit_suspect` 메모를 단 사본. 나머지는 그대로.
+    """의심 연도의 Financials 에 `unit_suspect`(⚫)·`unit_check`(비고) 메모를 단 사본. 나머지는 그대로.
 
     Args:
         reports: 사업연도 → 그해 사업보고서 재무.
 
     Returns:
-        사업연도 → 재무(의심 연도만 `unit_suspect` 를 채운 사본).
+        사업연도 → 재무(의심 연도만 메모를 채운 사본).
     """
     suspects = unit_suspects(reports)
-    return {
-        year: fin.model_copy(update={"unit_suspect": suspects[year]}) if year in suspects else fin
-        for year, fin in reports.items()
-    }
+    checks = unit_checks(reports, skip=suspects)
+    marked: dict[int, Financials] = {}
+    for year, fin in reports.items():
+        update = {}
+        if year in suspects:
+            update["unit_suspect"] = suspects[year]
+        if year in checks:
+            update["unit_check"] = checks[year]
+        marked[year] = fin.model_copy(update=update) if update else fin
+    return marked
