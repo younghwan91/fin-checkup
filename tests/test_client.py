@@ -16,6 +16,7 @@ BASE = "https://opendart.fss.or.kr/api"
 CORP_CODE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <result>
   <list><corp_code>00126380</corp_code><corp_name>삼성전자</corp_name>
+        <corp_eng_name> SAMSUNG ELECTRONICS CO,.LTD </corp_eng_name>
         <stock_code>005930</stock_code><modify_date>20240101</modify_date></list>
   <list><corp_code>00111722</corp_code><corp_name>비상장기업</corp_name>
         <stock_code> </stock_code><modify_date>20240101</modify_date></list>
@@ -49,7 +50,9 @@ async def test_fetch_corp_codes_parses_zip(client: DartClient):
     assert codes[0].corp_code == "00126380"
     assert codes[0].stock_code == "005930"
     assert codes[0].is_listed is True
+    assert codes[0].corp_eng_name == "SAMSUNG ELECTRONICS CO,.LTD", "영문명을 버리지 않는다"
     assert codes[1].is_listed is False
+    assert codes[1].corp_eng_name == "", "영문명이 없으면 빈 값 — 지어내지 않는다"
     await client.aclose()
 
 

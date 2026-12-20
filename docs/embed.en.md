@@ -37,7 +37,7 @@ If you upload a screenshot of the badge instead, put the company page URL right 
 Switch the editor from **기본모드 (Basic) → HTML** at the top right, then paste where you want it.
 
 ```html
-<a href="https://younghwan91.github.io/fin-checkup/c/005930/"><img src="https://younghwan91.github.io/fin-checkup/badge/005930.svg" alt="fin-checkup 삼성전자 2024 재무 신호등"></a>
+<a href="https://younghwan91.github.io/fin-checkup/c/005930/"><img src="https://younghwan91.github.io/fin-checkup/badge/005930.svg" alt="fin-checkup 삼성전자 2025 재무 신호등"></a>
 ```
 
 The badge and link stay when you switch back to Basic mode. For a link card, just paste the URL as on Naver.
@@ -47,7 +47,7 @@ The badge and link stay when you switch back to Basic mode. For a link card, jus
 Paste the Markdown as is.
 
 ```markdown
-[![fin-checkup 삼성전자 2024 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
+[![fin-checkup 삼성전자 2025 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
 ```
 
 ### GitHub README and other Markdown
@@ -55,10 +55,10 @@ Paste the Markdown as is.
 The same Markdown as Velog. GitHub caches external images through its own proxy, so the badge may not update right away.
 
 ```markdown
-[![fin-checkup 삼성전자 2024 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
+[![fin-checkup 삼성전자 2025 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
 ```
 
-The alt text (`fin-checkup 삼성전자 2024 재무 신호등` = "fin-checkup Samsung Electronics 2024 financial signals") is Korean because the company page generates it. You may translate the alt text; keep the link around the image.
+The alt text (`fin-checkup 삼성전자 2025 재무 신호등` = "fin-checkup Samsung Electronics 2025 financial signals") is Korean because the company page generates it. You may translate the alt text; keep the link around the image.
 
 ### Anywhere else that accepts HTML
 

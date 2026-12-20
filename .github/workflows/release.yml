@@ -77,7 +77,9 @@ jobs:
       - name: 번들 실행 확인 (stdio)
         run: uv run python scripts/release.py smoke "$BUNDLE"
 
-      - name: 릴리스 만들기·번들 올리기 (Latest)
+      # 초안 → 파일 → 공개. 불변 릴리스(Settings → Releases)를 켜면 공개된 릴리스에는 파일을 더할 수 없다 —
+      # 번들이 붙은 뒤에야 공개하고 Latest 를 가져간다. 재실행: 초안이 남아 있으면 그 초안에 이어서 한다.
+      - name: 릴리스 만들기·번들 올리기 (초안 → 공개, Latest)
         env:
           GH_TOKEN: ${{ github.token }}
           UPLOADED: ${{ steps.bundle.outputs.uploaded }}
@@ -85,12 +87,12 @@ jobs:
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             uv run python scripts/release.py notes "$TAG" > _notes.md
-            gh release create "$TAG" --verify-tag --latest --title "fin-checkup $TAG" --notes-file _notes.md
+            gh release create "$TAG" --verify-tag --draft --title "fin-checkup $TAG" --notes-file _notes.md
           fi
           if [ "$UPLOADED" != "true" ]; then
             gh release upload "$TAG" "$BUNDLE"
           fi
-          gh release edit "$TAG" --latest --draft=false
+          gh release edit "$TAG" --draft=false --latest
           echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${BUNDLE}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: server.json 에 해시 채우기

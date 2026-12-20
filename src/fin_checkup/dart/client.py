@@ -396,6 +396,7 @@ class DartClient:
                     corp_name=(item.findtext("corp_name") or "").strip(),
                     stock_code=(item.findtext("stock_code") or "").strip(),
                     modify_date=(item.findtext("modify_date") or "").strip(),
+                    corp_eng_name=(item.findtext("corp_eng_name") or "").strip(),
                 )
             )
         logger.info("[dart] corp_code %d건 수신", len(results))

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 AGENT_GUIDANCE = (
     "Present these as measurements, not opinions: for each metric you mention give its value, signal, formula"
-    " and threshold. ⚫ = the data was not found in the filing (never 0). ⊘ = the metric does not fit this"
-    " sector; pass on its note. ⚪ = no absolute threshold; compare with the peer median only. Do not tell the"
+    " and threshold. ⚫ = no value could be formed (missing account, zero revenue, first year, capital"
+    " impairment; never 0). ⊘ = not judged because it is meaningless here (sector or loss year); pass on its note. ⚪ = no absolute threshold; compare with the peer median only. Do not tell the"
     " user to buy, sell or hold, do not rank companies, do not forecast prices. State the fiscal year, cite"
     " the company page and DART, and include the disclaimer verbatim."
 )
