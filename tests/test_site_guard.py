@@ -266,6 +266,16 @@ def test_signals_are_never_color_only():
     assert rules("x.html", page(color_only)) == ["a11y"]
 
 
+
+def test_heading_text_has_no_hidden_decoration():
+    """h1 안의 aria-hidden 글자는 화면 낭독기는 건너뛰지만 검색 결과·복사·textContent 에는 붙는다.
+
+    회사 페이지 h1 이 아바타 글자 때문에 "삼삼성전자" 로 읽혔다(2026-12-14).
+    """
+    assert rules("x.html", page("<h1>삼성전자 <span>005930</span></h1>")) == []
+    hidden = '<h1><span class="fc-co-avatar" aria-hidden="true">삼</span>삼성전자</h1>'
+    assert rules("x.html", page(hidden)) == ["a11y"]
+
 # ── CLI ────────────────────────────────────────────────────────────
 
 

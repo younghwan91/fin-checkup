@@ -22,6 +22,7 @@ from fin_checkup.metrics.peers import PeerScope
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import FsDiv, Market, ReportCode
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.site.buildinfo import BUILD_JSON
 from fin_checkup.site.buildinfo import SCHEMA_VERSION as BUILD_SCHEMA_VERSION
 from fin_checkup.site.context import Site
@@ -89,6 +90,12 @@ INT = {"type": "integer"}
 NUM = {"type": "number"}
 BOOL = {"type": "boolean"}
 DATE = {"type": "string", "format": "date"}
+SOURCE_CODE = {
+    "type": "string",
+    "format": "uri",
+    "const": REPO_URL,
+    "description": "계산식·경계값을 만든 코드의 저장소 (MIT)",
+}
 CODE = {
     "type": "string",
     "pattern": CODE_PATTERN,
@@ -227,6 +234,7 @@ def schemas() -> dict[str, Any]:
                     "description": "측정 결과의 평이한 사실 문단 (평가·권유 없음)",
                 },
                 "agent_guidance": {"type": "string", "const": AGENT_GUIDANCE},
+                "source_code": SOURCE_CODE,
                 "company": _obj(
                     {
                         "name": STR,
@@ -290,6 +298,7 @@ def schemas() -> dict[str, Any]:
                 "disclaimer": {"type": "string", "const": DISCLAIMER},
                 "built_on": DATE,
                 "fiscal_year": INT,
+                "source_code": SOURCE_CODE,
                 "companies": {
                     "type": "array",
                     "items": _obj(
@@ -339,6 +348,7 @@ def schemas() -> dict[str, Any]:
                 ),
                 "disclosures": _nullable(_obj({"begin": DATE, "end": DATE, "count": INT})),
                 "git_sha": _nullable(STR),
+                "source_code": SOURCE_CODE,
                 "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
             },
             "빌드 메타 (build.json).",
