@@ -18,7 +18,7 @@ import asyncio
 import logging
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,6 +29,7 @@ from fin_checkup.alerts.telegram import ConsoleNotifier, Notifier, TelegramNotif
 from fin_checkup.alerts.worker import AlertWorker
 from fin_checkup.auth import generate_key, normalize_email, user_id_for
 from fin_checkup.config import settings
+from fin_checkup.console import use_utf8_output
 from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
@@ -155,6 +156,36 @@ async def cmd_collect(args: argparse.Namespace) -> int:
     return 1 if summary.stopped == STOP_ERRORS else 0
 
 
+def _candidates_header(query: str, total: int, shown: int) -> str:
+    """후보 목록 머리 — 몇 곳 중 몇 곳인지 말한다. 잘린 걸 말하지 않으면 찾던 회사가 없다고 오해한다.
+
+    Args:
+        query: 사용자가 넣은 검색어.
+        total: 맞은 회사 수.
+        shown: 보여 주는 후보 수.
+
+    Returns:
+        한 줄 안내.
+    """
+    many = f"'{query}'에 맞는 회사가 여럿입니다"
+    if total > shown:
+        many += f" — {total}곳 중 {shown}곳을 가까운 순(앞부분 일치·짧은 이름 먼저)으로 보여 줍니다"
+    return many + ". 정확한 이름이나 종목코드로 다시 불러 주세요."
+
+
+def _candidates_footer(total: int, shown: int) -> str | None:
+    """잘렸으면 '외 N곳' 한 줄.
+
+    Args:
+        total: 맞은 회사 수.
+        shown: 보여 준 후보 수.
+
+    Returns:
+        안내 한 줄, 다 보여 줬으면 None.
+    """
+    return f"  … 외 {total - shown}곳 (목록에 없으면 이름을 더 길게 넣습니다)" if total > shown else None
+
+
 def _print_candidates(query: str, found: Resolution) -> bool:
     """이름이 여러 회사에 걸렸으면 후보를 출력한다 — 첫 번째를 말없이 고르지 않는다(#184).
 
@@ -167,9 +198,12 @@ def _print_candidates(query: str, found: Resolution) -> bool:
     """
     if not found.candidates:
         return False
-    print(f"'{query}'로 여러 곳이 검색됐습니다. 종목코드나 정확한 회사명으로 지정해주세요.")
+    total, shown = max(found.total, len(found.candidates)), len(found.candidates)
+    print(_candidates_header(query, total, shown))
     for corp in found.candidates:
         print(f"  {corp.corp_name} ({corp.stock_code})")
+    if footer := _candidates_footer(total, shown):
+        print(footer)
     return True
 
 
@@ -213,11 +247,19 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
     return 0
 
 
-#: 키 없이 공개 사이트로 볼 때 덧붙이는 안내. 다른 연도·사이트에 없는 회사는 개인 키로 DART 에서 받는다.
-KEYLESS_HINT = (
-    "DART 인증키를 넣으면(`fin-checkup setup`, 무료 발급) 다른 사업연도와 사이트에 없는 회사도 "
-    "DART 에서 직접 받습니다."
-)
+def keyless_hint() -> str:
+    """키 없이 공개 사이트로 볼 때 덧붙이는 안내. 다른 연도·사이트에 없는 회사는 개인 키로 DART 에서 받는다.
+
+    Returns:
+        안내 한 줄. 설정 명령은 이 컴퓨터에서 실제로 되는 것(`onboarding.setup_command`) — `uvx` 로 실행한
+        사람의 PATH 에는 `fin-checkup` 이 없다.
+    """
+    from fin_checkup.onboarding import setup_command
+
+    return (
+        f"DART 인증키를 넣으면(무료 발급, 터미널에서 `{setup_command()}`) "
+        "다른 사업연도와 사이트에 없는 회사도 DART 에서 직접 받습니다."
+    )
 
 
 async def _checkup_from_site(args: argparse.Namespace) -> int:
@@ -248,7 +290,7 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
         doc = (await source.company(out["company"]["stock_code"])).data if out["status"] == "ok" else None
     except SourceError as exc:
         print(f"DART 인증키가 없어 공개 사이트({base_url})에서 읽으려 했지만 실패했습니다: {exc}")
-        print(KEYLESS_HINT)
+        print(keyless_hint())
         return 1
     finally:
         await source.aclose()
@@ -258,21 +300,25 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
         company = out.get("company") or {}
         name = company.get("name")
         if status == "ambiguous":
-            print(f"'{args.query}'에 맞는 회사가 여럿입니다. 정확한 이름이나 종목코드로 다시 불러 주세요.")
+            shown = len(out["candidates"])
+            total = max(int(out.get("total_matches") or 0), shown)
+            print(_candidates_header(args.query, total, shown))
             for c in out["candidates"]:
                 print(f"  {c['stock_code']}  {c['name']}")
+            if footer := _candidates_footer(total, shown):
+                print(footer)
         elif status == "year_unavailable":
             print(
                 f"공개 사이트는 {name}의 {out['available_fiscal_year']} 사업연도 하나만 싣습니다. "
                 f"{args.year}년 값은 지어내지 않습니다."
             )
-            print(KEYLESS_HINT)
+            print(keyless_hint())
         elif status == "no_data":
             print(f"{name}({company.get('stock_code')})의 진단 데이터가 공개 사이트에 없습니다.")
-            print(KEYLESS_HINT)
+            print(keyless_hint())
         else:
             print(f"'{args.query}'에 맞는 상장사를 공개 사이트에서 찾지 못했습니다.")
-            print(KEYLESS_HINT)
+            print(keyless_hint())
         return 1
 
     metrics = [core._metric_from_json(m) for m in doc.get("metrics") or []]
@@ -783,7 +829,7 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
     Returns:
         종료 코드. 캐시 DB·스냅샷 manifest 가 없거나 출력 폴더 문제로 멈추면 1.
     """
-    from fin_checkup.site.build import build_site
+    from fin_checkup.site.build import build_site, missing_image_fonts
     from fin_checkup.site.buildinfo import read_snapshot_info
     from fin_checkup.site.context import OG_IMAGE_PAGE
     from fin_checkup.site.disclosures import DisclosureFormatError, load_disclosures
@@ -793,6 +839,13 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
     if not db_path.exists():
         print(f"캐시 DB 가 없습니다: {db_path}  (FIN_CHECKUP_DB_PATH 로 지정할 수 있습니다)")
         return 1
+
+    # 글꼴이 없으면 공유 카드 PNG 2,600여 장이 통째로 빠진 채 배포된다 — 배포 빌드는 계산 전에 멈춘다.
+    if args.require_images:
+        missing = missing_image_fonts() if args.images else "--no-images 와 함께 쓸 수 없습니다"
+        if missing:
+            print(f"--require-images: {missing}")
+            return 1
 
     snapshot = None
     if args.snapshot:
@@ -813,11 +866,16 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
             print(f"  건강검진 {done:,}/{total:,}", flush=True)
 
     feed = None
-    if args.disclosures:
-        # 못 읽으면 공시 없이 만든다(공시 섹션·피드 항목이 빠질 뿐). Actions 에선 경고로 남긴다.
+    disclosures_failed = args.disclosures_failed
+    if disclosures_failed:
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
+        print(f"{prefix}공시 단계가 실패했습니다 — 첫 화면에 그 사실을 적고 공시 없이 만듭니다.")
+    elif args.disclosures:
+        # 못 읽으면 공시 없이 만든다(공시 섹션·피드 항목이 빠질 뿐). 실패로 기록하고 Actions 에선 경고.
         try:
             feed = load_disclosures(args.disclosures)
         except DisclosureFormatError as exc:
+            disclosures_failed = True
             prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
             print(f"{prefix}공시 JSON 을 읽지 못했습니다 — 공시 없이 만듭니다: {exc}")
         else:
@@ -842,6 +900,8 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
                 snapshot=snapshot,
                 jobs=args.jobs,
                 incremental_dir=Path(args.incremental) if args.incremental else None,
+                disclosures_failed=disclosures_failed,
+                checked_on=args.checked_on,
             )
         except FileExistsError as exc:
             print(str(exc))
@@ -877,13 +937,13 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
     """빌드된 사이트가 넘지 않는 선(면책·계산식·CSP·외부 스크립트·저장소·인증키)과 검색 노출 요소.
 
     Args:
-        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`).
+        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`·`baseline`·`min_ratio`·`max_mb`).
 
     Returns:
         종료 코드. 위반이 하나라도 있으면 1.
     """
     from fin_checkup.site.buildinfo import check_freshness
-    from fin_checkup.site.guard import check_coverage, check_site
+    from fin_checkup.site.guard import check_coverage, check_shrink, check_site, check_size
     from fin_checkup.site.seo import check_seo
 
     out = Path(args.out_dir)
@@ -893,6 +953,12 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "경고: "
         print(f"{prefix}{stale}")
     violations = check_site(out) + check_coverage(out, args.min_companies) + check_seo(out)
+    violations += check_size(out, args.max_mb)
+    if args.baseline:
+        baseline = Path(args.baseline)
+        if not baseline.is_file():
+            print(f"직전 빌드 정보({baseline})가 없어 회사 수를 비교하지 않습니다")
+        violations += check_shrink(out, baseline, args.min_ratio)
     files = sum(1 for p in out.rglob("*") if p.is_file()) if out.is_dir() else 0
     if not violations:
         print(f"{out}/ — 파일 {files:,}개 검사, 위반 없음")
@@ -1028,6 +1094,7 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         종료 코드. 캐시 잠금·DART 오류는 1, Ctrl+C 는 130.
     """
+    use_utf8_output()  # Windows cp949 콘솔·파이프에서 '—'·'🟢' 에 죽지 않게 (console.py)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 
     parser = argparse.ArgumentParser(prog="fin-checkup", description="DART 재무 건강검진")
@@ -1206,6 +1273,18 @@ def main(argv: list[str] | None = None) -> int:
         "--incremental", default=None, metavar="DIR",
         help="증분 빌드 캐시 폴더 — 코드·데이터가 같은 건강검진과 공유 카드 PNG 를 다시 만들지 않는다",
     )
+    p_site_build.add_argument(
+        "--require-images", action="store_true",
+        help="한국어 글꼴이 없어 공유 카드 PNG 를 못 만들면 건너뛰지 않고 실패 (Pages 배포)",
+    )
+    p_site_build.add_argument(
+        "--disclosures-failed", action="store_true",
+        help="공시 가져오기가 실패했다 — 첫 화면에 그 사실, build.json stages.disclosures=failed",
+    )
+    p_site_build.add_argument(
+        "--checked-on", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD",
+        help="수집기가 DART 를 마지막으로 확인한 날 — 꼬리의 '마지막 확인' 과 build.json checked_on",
+    )
     p_site_build.set_defaults(func=cmd_site_build)
 
     p_site_cards = site_sub.add_parser(
@@ -1234,6 +1313,18 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=0,
         help="회사 페이지가 이보다 적으면 위반 (0 이면 검사 안 함, Pages 배포는 2000)",
+    )
+    p_site_check.add_argument(
+        "--baseline", default=None, metavar="BUILD_JSON",
+        help="직전 빌드(지난 배포)의 build.json — 회사 수가 --min-ratio 배보다 줄면 위반. 없으면 비교 안 함",
+    )
+    p_site_check.add_argument(
+        "--min-ratio", type=float, default=0.98,
+        help="--baseline 대비 최소 회사 수 비율 (기본 0.98, 0 이면 검사 안 함)",
+    )
+    p_site_check.add_argument(
+        "--max-mb", type=float, default=0,
+        help="사이트 전체 크기 상한 MB (0 이면 검사 안 함, Pages 배포는 900 — Pages 상한 1GB)",
     )
     p_site_check.set_defaults(func=cmd_site_check)
     p_site_links = site_sub.add_parser(

@@ -1,0 +1,49 @@
+name: Install canary
+
+# 문서에 적힌 MCP 설치 명령을 매일 세 OS 의 빈 러너에서 그대로 돌린다.
+#
+# CI 는 잠긴 의존성(--frozen)으로만 돈다. 사용자는 `uvx` 로 잠금 없이 깔기 때문에, 상위 의존성이 깨지면
+# 이 저장소에 커밋이 하나도 없어도 새 설치가 전부 깨지고 아무도 모른다. 이 잡이 빨개지면 예약 워크플로
+# 실패 메일이 오너에게 간다. 필수 검사가 아니다(PR 에서 돌지 않는다).
+#
+# 명령은 손으로 옮겨 적지 않는다 — 플러그인이 사용자에게 주는 설정(plugins/fin-checkup/.mcp.json)을
+# scripts/mcp_smoke.py 가 그대로 읽어 띄운다. 그 설정이 문서·`fin-checkup setup` 과 같은지는
+# tests/test_agent_plugin.py 가 본다. 예약 실행은 기본 브랜치(main)의 이 파일로 돈다 — 문서 명령이 가리키는 곳과 같다.
+
+on:
+  schedule:
+    - cron: "17 21 * * *" # 06:17 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: true
+
+jobs:
+  documented-install:
+    name: documented install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      # 캐시를 켜지 않는다 — 처음 설치하는 사람과 같은 빈 캐시로 받는다.
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: false
+
+      # 설치(서버를 띄우는 자리에서) → MCP 핸드셰이크 → 도구 목록이 manifest 와 같은지 → diagnose_company("005930") 가 ok
+      - name: 문서 명령 그대로 설치·실행
+        run: >-
+          uv run --no-project --with "mcp>=2.3.0,<3"
+          python scripts/mcp_smoke.py --config plugins/fin-checkup/.mcp.json --diagnose 005930

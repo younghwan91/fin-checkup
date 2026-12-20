@@ -51,6 +51,8 @@ STORAGE_PREFIX = "fin-checkup:"
 #: 실행되지 않는 데이터 블록. CSP 와 무관하게 허용한다.
 DATA_SCRIPT_TYPES = frozenset({"application/ld+json", "application/json"})
 
+#: 제목 요소 — 안의 aria-hidden 글자가 제목 글자에 섞이면 안 된다(`a11y`).
+_HEADINGS = frozenset({"h1", "h2", "h3"})
 _VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
 #: 자원을 불러오는 태그와 그 주소 속성. `<a href>` 는 이동이라 외부도 괜찮다.
 _LOADERS = {
@@ -155,6 +157,9 @@ class _PageScan(HTMLParser):
         #: (신호 클래스, 그 요소의 글자) — 닫힐 때 모인다.
         self.signals: list[tuple[str, str]] = []
         self._open_signals: list[tuple[str, int, list[str]]] = []
+        #: 제목(h1~h3) 안의 aria-hidden 요소 — 낭독기는 건너뛰지만 textContent·검색 결과에는 붙는다.
+        self.hidden_in_heading: list[str] = []
+        self._open_hidden: list[tuple[str, int, list[str]]] = []
 
     # -- 태그 ------------------------------------------------------------
 
@@ -205,7 +210,10 @@ class _PageScan(HTMLParser):
 
         if tag in _VOID:
             return
+        hidden_heading = a.get("aria-hidden") == "true" and bool(_HEADINGS & set(self.stack))
         self.stack.append(tag)
+        if hidden_heading:
+            self._open_hidden.append((f"<{tag} class={a.get('class', '')!r}>", len(self.stack), []))
         classes = set(a.get("class", "").split())
         for cls in classes & SIGNAL_TEXT.keys():
             self._open_signals.append((cls, len(self.stack), []))
@@ -253,6 +261,10 @@ class _PageScan(HTMLParser):
             while self._open_signals and self._open_signals[-1][1] == len(self.stack) + 1:
                 cls, _depth, text = self._open_signals.pop()
                 self.signals.append((cls, "".join(text)))
+            while self._open_hidden and self._open_hidden[-1][1] == len(self.stack) + 1:
+                where, _depth, text = self._open_hidden.pop()
+                if "".join(text).strip():
+                    self.hidden_in_heading.append(where)
             if closed == tag:
                 break
 
@@ -269,6 +281,8 @@ class _PageScan(HTMLParser):
         if self._dd is not None:
             self._dd.append(data)
         for _cls, _depth, text in self._open_signals:
+            text.append(data)
+        for _where, _depth, text in self._open_hidden:
             text.append(data)
 
 
@@ -348,6 +362,10 @@ def _check_a11y(path: str, scan: _PageScan) -> Iterator[Violation]:
         yield Violation(path, "a11y", "페이지 머리 <header> 랜드마크가 없다")
     if not scan.contentinfos:
         yield Violation(path, "a11y", "페이지 꼬리 <footer> 랜드마크가 없다")
+    for where in scan.hidden_in_heading:
+        yield Violation(
+            path, "a11y", f"제목 안에 aria-hidden 글자 {where} — 제목 글자에 붙는다. 제목 밖으로 뺀다"
+        )
     for cls, text in scan.signals:
         emoji, label = SIGNAL_TEXT[cls]
         if emoji not in text and label not in text:
@@ -619,3 +637,72 @@ def check_coverage(out: Path, min_companies: int) -> list[Violation]:
             " — --year 가 데이터에 없는 해인지, 새 사업연도 수집이 멈췄는지 확인",
         )
     ]
+
+
+def _company_count(path: Path) -> int | None:
+    """build.json 의 `counts.companies`. 없거나 읽지 못하면 None.
+
+    Args:
+        path: build.json 경로.
+
+    Returns:
+        회사 수 또는 None.
+    """
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))["counts"]["companies"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def check_shrink(out: Path, baseline: Path, min_ratio: float) -> list[Violation]:
+    """회사 수가 직전 빌드(`baseline` = 지난 배포의 build.json)의 `min_ratio` 배보다 적으면 위반.
+
+    절대 하한(`check_coverage`)만으로는 2,500곳이 2,100곳으로 줄어도 통과한다 — 일부 재무를 못 읽은
+    반쪽 빌드가 그대로 나간다. 직전 빌드가 없거나 읽지 못하면(첫 배포·404) 비교하지 않는다.
+    `min_ratio` 가 0 이하면 검사하지 않는다(줄어든 것을 사람이 확인하고 수동 실행으로 넘길 때).
+
+    Args:
+        out: 빌드 출력 폴더.
+        baseline: 직전 빌드의 build.json.
+        min_ratio: 최소 비율 (예: 0.98).
+
+    Returns:
+        `coverage` 위반 목록 (많아야 하나).
+    """
+    if min_ratio <= 0:
+        return []
+    before = _company_count(baseline)
+    if not before:
+        return []
+    now = _company_count(out / "build.json")
+    if now is None:
+        return [Violation("build.json", "coverage", "build.json 의 counts.companies 를 읽지 못했다")]
+    if now >= before * min_ratio:
+        return []
+    return [
+        Violation(
+            "build.json",
+            "coverage",
+            f"회사가 {now:,}곳으로 직전 빌드 {before:,}곳의 {now / before:.1%} 다 (최소 {min_ratio:.0%})"
+            " — 수집·스냅샷이 반쯤 빠졌는지 확인. 줄어든 게 맞으면 수동 실행에서 allow_shrink",
+        )
+    ]
+
+
+def check_size(out: Path, max_mb: float) -> list[Violation]:
+    """사이트 전체 크기가 `max_mb` MB 를 넘으면 위반 — GitHub Pages 의 1GB 상한에 닿기 전에 멈춘다.
+
+    Args:
+        out: 빌드 출력 폴더.
+        max_mb: 상한 (MB = 1024²바이트). 0 이하면 검사하지 않는다.
+
+    Returns:
+        `size` 위반 목록 (많아야 하나).
+    """
+    if max_mb <= 0 or not out.is_dir():
+        return []
+    total = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    if total <= max_mb * 1024 * 1024:
+        return []
+    return [Violation("", "size", f"사이트가 {total / 1024 / 1024:,.1f}MB 로 상한 {max_mb:,g}MB 를 넘었다")]

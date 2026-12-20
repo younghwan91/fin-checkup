@@ -183,11 +183,35 @@ async def test_search_by_name_code_and_initials(source, query, code):
     assert out["disclaimer"] == DISCLAIMER
 
 
-async def test_search_orders_by_match_then_name_not_by_metric(source):
+async def test_search_orders_by_match_then_length_then_name_not_by_metric(source):
     out = await core.search_companies(source, "삼성", limit=50)
     names = [r["name"] for r in out["results"]]
-    assert names == sorted(names)  # 전부 접두 일치(같은 순위) → 이름순
+    # 전부 접두 일치(같은 순위) → 짧은 이름(검색어가 더 많이 덮는 이름) → 이름순. 지표로 줄 세우지 않는다.
+    assert names == sorted(names, key=lambda n: (len(n), n))
     assert "지표" in out["note"]
+
+
+async def test_search_says_how_many_matched_and_how_many_were_left_out(source):
+    """'삼성' 은 21곳에 걸린다. 10곳만 보여 주면서 그 사실을 말하지 않으면 삼성전자가 없다고 오해한다."""
+    out = await core.search_companies(source, "삼성")
+    assert out["count"] == 10 and out["total"] == 21
+    assert "005930" in [r["stock_code"] for r in out["results"]]  # 접두 일치 중 짧은 이름 먼저
+    assert "21곳 중 10곳" in out["note"] and "외 11곳" in out["note"]
+
+
+async def test_search_note_has_no_left_out_count_when_everything_fits(source):
+    out = await core.search_companies(source, "삼성", limit=50)
+    assert out["count"] == out["total"] == 21 and "외 " not in out["note"]
+
+
+async def test_exact_and_prefix_matches_come_before_names_that_only_contain_the_query(source):
+    out = await core.search_companies(source, "성", limit=50)
+    names = [r["name"] for r in out["results"]]
+    # 앞부분 일치가 이름 안 일치(삼성…)보다 먼저. 이름 길이는 같은 순위 안에서만 본다
+    assert names[0] == "성원에너텍"
+    assert all("성" in n for n in names[1:]) and len(names) == out["total"]
+    out = await core.search_companies(source, "kb금융")
+    assert out["results"][0]["name"] == "KB금융" and out["total"] == 1
 
 
 async def test_empty_search_is_an_input_error(source):
@@ -245,6 +269,13 @@ async def test_ambiguous_name_returns_candidates_not_a_guess(source):
     out = await core.diagnose_company(source, "삼성")
     assert out["status"] == "ambiguous"
     assert len(out["candidates"]) > 1 and "metrics" not in out
+
+
+async def test_ambiguous_name_says_how_many_matched_and_keeps_the_closest(source):
+    out = await core.diagnose_company(source, "삼성")
+    assert out["total_matches"] == 21 and len(out["candidates"]) == 10
+    assert "005930" in [c["stock_code"] for c in out["candidates"]]
+    assert "21곳" in out["message"] and "외 11곳" in out["message"]
 
 
 async def test_unknown_company_returns_not_found(source):
@@ -317,6 +348,15 @@ async def test_data_status_reports_build_and_fiscal_years(source):
     assert out["fiscal_year"] == 2025 and out["fresh"] is True
     assert out["fiscal_years_in_data"] == [2021, 2022, 2023, 2024, 2025]
     assert out["source_mode"] == "site"
+
+
+async def test_data_status_reports_build_age_in_days_from_an_injected_clock(source):
+    from datetime import date
+
+    built_on = date.fromisoformat((await core.data_status(source))["built_on"])
+    out = await core.data_status(source, today=date.fromordinal(built_on.toordinal() + 3))
+    assert out["build_age_days"] == 3
+    assert (await core.data_status(source, today=built_on))["build_age_days"] == 0
 
 
 # ── 로컬 모드 (DuckDB 캐시, DART 호출 0) ──────────────────────────

@@ -1,6 +1,7 @@
-"""`/agents/` — 사람이 읽는 '에이전트에서 쓰기': 붙여 넣는 프롬프트 · curl 예 · 에이전트용 파일 ·
-MCP·플러그인 문서. 정적 JSON 을 안내하는 페이지라 JSON-LD 에 그 데이터의 `Dataset` 을 싣는다
-(`structured.dataset`).
+"""`/agents/` — 사람이 읽는 '에이전트에서 쓰기': 설치 한 줄(플러그인·MCP·Gemini, 복사 버튼) · 붙여 넣는
+프롬프트 · curl 예 · 에이전트용 파일 · MCP·플러그인 문서. 개발자가 가장 많이 들르는 사이트 페이지라 본문에
+레포 첫 화면 링크를 둔다(`tests/test_site_agents_install.py`). 정적 JSON 을 안내하는 페이지라 JSON-LD 에
+그 데이터의 `Dataset` 을 싣는다 (`structured.dataset`).
 
 에이전트 쪽 안내 본문은 `/llms.txt`(pages/llms.py)·`/openapi.json`(pages/openapi.py) 이고, 여기는 그 길을
 사람에게 알려 준다. 프롬프트는 복사해 다른 서비스에 붙이는 글이라 절대주소를 쓴다
@@ -13,11 +14,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from fin_checkup.mcp.guide import GEMINI_EXTENSION_INSTALL
 from fin_checkup.metrics.engine import METRIC_DEFS
+from fin_checkup.onboarding import MCP_COMMAND
 from fin_checkup.site import structured
 from fin_checkup.site.buildinfo import data_years
 from fin_checkup.site.context import Site
-from fin_checkup.site.pages.llms import LLMS, LLMS_FULL, REPO, example_entries
+from fin_checkup.site.pages.llms import API_DOC, LLMS, LLMS_FULL, PLUGIN_INSTALL, REPO, example_entries
 from fin_checkup.site.pages.openapi import PATH as OPENAPI
 from fin_checkup.site.registry import Output, page
 
@@ -25,6 +28,10 @@ from fin_checkup.site.registry import Output, page
 PUBLIC_URL = "https://younghwan91.github.io/fin-checkup/"
 MCP_DOC = f"{REPO}/blob/main/docs/agents.md"
 SKILL_DOC = f"{REPO}/blob/main/docs/agents-skill.md"
+#: Claude Desktop 원클릭 설치 파일 (최신 릴리스).
+MCPB_URL = f"{REPO}/releases/latest/download/fin-checkup.mcpb"
+
+__all__ = ["PLUGIN_INSTALL", "agents_page", "prompts"]
 
 _SHOW = (
     "지표마다 값·신호·계산식·경계값을 함께 보여 주고, '데이터 없음' 은 0 이 아니라 공시에 없는 것으로,"
@@ -104,7 +111,7 @@ def agents_page(site: Site) -> Iterator[Output]:
         site_url=site.absolute_url(),
         repo_url=REPO,
         years=data_years(site.companies),
-        built_on=site.built_on.isoformat(),
+        built_on=site.data_date.isoformat(),
         company_count=len(site.companies),
         sample_code=code if examples else None,
         variables=[spec.label for spec in METRIC_DEFS],
@@ -121,6 +128,12 @@ def agents_page(site: Site) -> Iterator[Output]:
         openapi=OPENAPI,
         mcp_doc=MCP_DOC,
         skill_doc=SKILL_DOC,
+        api_doc=API_DOC,
+        repo=REPO,
+        plugin_install="\n".join(PLUGIN_INSTALL),
+        mcp_command=MCP_COMMAND,
+        gemini_install=GEMINI_EXTENSION_INSTALL,
+        mcpb_url=MCPB_URL,
         # 절대주소 빌드에서만 JSON-LD 가 나온다(site.json_ld) — 상대 빌드에선 쓰이지 않는다.
         jsonld={"mainEntity": dataset},
     )

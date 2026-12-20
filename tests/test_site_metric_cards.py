@@ -185,3 +185,72 @@ def test_browser_definition_popover_appears_only_on_hover_or_focus(out):
             assert pop.evaluate("e => getComputedStyle(e).display") == "block"
             right = pop.evaluate("e => e.getBoundingClientRect().right")
             assert right <= width[1], f"뜻 풀이가 화면 밖으로 나간다: {i}번째 카드 {right}"
+
+
+# ── 카드 중복 정리 · 🔴 가 흔한지 드문지 (2026-12-14 분석 보고 4·5) ──────────
+
+
+def each_card(out) -> list[str]:
+    """지표 카드 하나씩 — 묶음의 마지막 카드도 (`cards` 는 묶음 끝 카드를 다음 묶음 첫 카드와 붙인다)."""
+    text = (out / "c" / SAMSUNG.stock_code / "index.html").read_text(encoding="utf-8")
+    metrics = re.search(r'<section class="fc-section" id="metrics".*?</section>', text, re.S).group(0)
+    return ['<li class="fc-metric ' + c for c in metrics.split('<li class="fc-metric ')[1:]]
+
+
+def test_card_has_no_last_year_bar_chart(out):
+    """작년/올해 막대는 바로 위 글 "10.88% → 13.07%" 를 되풀이했다."""
+    text = (out / "c" / SAMSUNG.stock_code / "index.html").read_text(encoding="utf-8")
+    assert "fc-ch-delta" not in text
+
+
+def test_same_value_has_one_precision_on_a_card(out):
+    """카드 머리 13.07% 와 분포 띠 13.1% — 같은 값은 같은 모양으로."""
+    checked = 0
+    for card in each_card(out):
+        head = re.search(r'<span class="fc-metric-value[^"]*">([^<]+)</span>', card).group(1)
+        fig = re.search(r'<figure class="fc-peer">(.*?)</figure>', card, re.S)
+        if not fig:
+            continue
+        assert f"파란 점: 이 회사 {head}" in fig.group(1), (head, fig.group(1)[-300:])
+        assert re.search(rf'class="fc-ch-mine-label"[^>]*>{re.escape(head)}</text>', fig.group(1)), head
+        checked += 1
+    assert checked
+
+
+def market_red_shares(out) -> dict[str, tuple[str, str]]:
+    """시장 전체 분포 페이지의 지표별 위험 (비율, 곳 수)."""
+    text = (out / "market" / "index.html").read_text(encoding="utf-8")
+    shares = {}
+    for chunk in text.split('<li class="fc-metric" id="d-')[1:]:
+        key, block = chunk.split('"', 1)
+        red = re.search(r'<li class="sig-red">.*?위험 ([\d.]+)% <small>\(([\d,]+)곳\)</small>', block, re.S)
+        if red:
+            shares[key] = red.groups()
+    return shares
+
+
+def test_red_cards_say_how_common_red_is_with_the_market_page_numbers(out):
+    market = market_red_shares(out)
+    total = len(list((out / "c").glob("*/index.html")))
+    seen = 0
+    for card in each_card(out):
+        key = re.search(r'id="m-(\w+)"', card).group(1)
+        share = re.search(r'<p class="fc-red-share">(.*?)</p>', card, re.S)
+        if 'class="fc-metric sig-red"' not in card:
+            assert share is None, key
+            continue
+        assert share, key
+        percent, count = market[key]
+        assert f"상장사 {total:,}곳 중 {count}곳({percent}%)" in share.group(1), share.group(1)
+        seen += 1
+    assert seen, "시드에 위험 카드가 없다"
+
+
+def test_summary_red_rows_carry_the_same_share(out):
+    text = (out / "c" / SAMSUNG.stock_code / "index.html").read_text(encoding="utf-8")
+    market = market_red_shares(out)
+    row = r'<tr class="fc-sum-top sig-red" data-key="(\w+)">.*?<tr class="fc-sum-sub">(.*?)</tr>'
+    rows = re.findall(row, text, re.S)
+    assert rows
+    for key, sub in rows:
+        assert f"상장사의 {market[key][0]}%가 위험" in sub, key

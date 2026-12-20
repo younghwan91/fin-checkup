@@ -1,4 +1,5 @@
-{# 5개년 시계열 추이 + 신호 히트맵 — 그림은 charts.py (인라인 SVG, JS 없음). 같은 값을 아래 표로 한 번 더 싣는다. #}
+{# 5개년 시계열 추이 — 그림은 charts.py (인라인 SVG, JS 없음). 같은 값을 아래 표로 한 번 더 싣는다.
+   연도별 신호(예전 히트맵)는 맨 위 요약표(_glance.html)의 한 줄에 있다. #}
 {% from "_signal.html" import mark, badge %}
 <section class="fc-section" id="trend" aria-labelledby="trend-title">
   <h2 id="trend-title">{{ trend_years | length }}개년 시계열 추이</h2>
@@ -8,39 +9,11 @@
     <a class="fc-period-pill" href="#quarter">최근 분기 ({{ quarter.period_label }}) ↓</a>
     {% endif %}
   </div>
-  {% if signal_heatmap is defined and signal_heatmap %}
-  <div class="fc-heatmap-wrap">
-    <h3>5개년 × 17개 지표 신호 히트맵</h3>
-    <p class="fc-hint">연도별 신호와 실제 수치를 한눈에 봅니다. 지표 이름을 누르면 해당 카드로 이동합니다.</p>
-    <div class="fc-table-scroll">
-      <table class="fc-hm-table">
-        <thead>
-          <tr>
-            <th scope="col">지표</th>
-            {% for yr in signal_heatmap.years %}<th scope="col">{{ yr }}</th>{% endfor %}
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in signal_heatmap.rows %}
-          <tr>
-            <th scope="row"><a href="#m-{{ row.key }}">{{ row.label }}</a></th>
-            {% for cell in row.cells %}
-            <td class="fc-hm-td seg-{{ cell.signal_key }}" title="{{ cell.title }}">
-              {{ mark(cell.signal_key) }}<span class="fc-visually-hidden">{{ cell.signal_label }} </span><span class="fc-hm-val">{{ cell.value_text }}</span>
-            </td>
-            {% endfor %}
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-  {% endif %}
   <p class="fc-hint">칸마다 세로축이 다릅니다. 값이 없는 해는 0으로 그리지 않고 {{ mark("unknown") }}데이터 없음으로 비워 둡니다{% if trend_years %} ({{ trend_years[0] }}–{{ trend_years[-1] }}){% endif %}.</p>
   <div class="fc-trend-grid">
     {% for panel in trend_panels %}
     <figure class="fc-trend">
-      <figcaption><b>{{ panel.series.label }}</b> <span class="fc-trend-unit">{{ panel.scale_note }}</span></figcaption>
+      <figcaption><b>{{ panel.series.label }}</b> <span class="fc-trend-unit">{{ panel.scale_note }}{% if panel.band_note %} · {{ panel.band_note }}{% endif %}</span></figcaption>
       {{ panel.svg }}
     </figure>
     {% endfor %}

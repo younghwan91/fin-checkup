@@ -471,7 +471,12 @@ gh run watch "$(gh run list --workflow collect.yml --limit 1 --json databaseId -
   (2026-11-21 첫 배포가 그렇게 실패했다). 확인: `gh api repos/younghwan91/fin-checkup/environments/github-pages/deployment-branch-policies`.
 - 스냅샷의 지표 값은 배포마다 `cli backfill --years 5` 로 지금 코드 기준으로 다시 계산한다 — 지표 계산을 고친 PR 은
   스냅샷을 다시 올리지 않아도 다음 배포(매일 07:00 KST)에 반영된다. 기준 사업연도 회사 페이지가 2,000곳보다
-  적으면 `site check --min-companies` 가 배포를 막는다(직전 연도로 남긴 페이지는 세지 않는다 — 아래 사업연도 전환).
+  적거나(`--min-companies`, 직전 연도로 남긴 페이지는 세지 않는다 — 아래 사업연도 전환) 지난 배포의 `build.json` 보다
+  2% 넘게 줄면(`--baseline … --min-ratio 0.98`), 사이트가 900MB 를 넘으면(`--max-mb`, Pages 상한 1GB) `site check` 가
+  배포를 막는다. 줄어든 이유를 확인했으면 수동 실행의 `allow_shrink` 로 넘긴다.
+- 한국어 글꼴 설치가 실패하면 빌드가 실패한다(`site build --require-images`) — 공유 카드 PNG 없이 나가지 않는다.
+- `build.json` 의 `stages` 가 단계별 결과를 싣는다(`disclosures`: ok·failed·skipped, `images`: ok·skipped). `checked_on` 은
+  collect.yml 의 마지막 성공 실행(KST 날짜)으로, 꼬리에 "마지막 확인" 으로 보인다. MCP `data_status` 는 `build_age_days` 를 준다.
 
 ### 사업연도 전환 — 3/20 수집 · 4/1 사이트
 
@@ -518,7 +523,7 @@ DART 를 부르지 않는다. 2027 년을 예로 든다.
 |---|---|
 | 없음 | 그 단계를 건너뛰고(notice) 공시 없이 배포한다 |
 | 있음 | `disclosures fetch --days 7 --max-pages 30` — 최대 150회 호출. collect.yml·로컬 수집과 일별 허용량을 나눠 쓴다 |
-| 있는데 실패 (장애·`020`) | `continue-on-error` — 이번 빌드엔 공시가 빠지고 배포는 계속된다 |
+| 있는데 실패 (장애·`020`) | `continue-on-error` — 이번 빌드엔 공시가 빠지고 배포는 계속된다. 첫 화면에 "공시를 불러오지 못했습니다", `build.json` `stages.disclosures` 는 `failed` |
 
 키는 그 단계의 `env` 로만 넘긴다. 빌드 로그·산출물에 찍히지 않게 하는 것이 DART 약관 제19조의 요구이고,
 `site check` 의 `secret` 규칙이 40자리 16진수·`crtfc_key` 를 산출물 전체에서 찾는다.

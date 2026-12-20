@@ -5,6 +5,7 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
+from fin_checkup import __version__
 from fin_checkup.api import create_app
 from fin_checkup.config import Settings
 from fin_checkup.disclaimer import DISCLAIMER
@@ -383,3 +384,8 @@ def test_checkup_does_not_ask_dart_for_impossible_years(keyed_client):
     assert route.call_count == 0
     assert resp.status_code == 404
     assert "아직 나올 수 없어" in resp.json()["detail"]
+
+
+def test_api_docs_version_comes_from_the_package():
+    """OpenAPI 문서의 버전이 0.1.0 에 멈춰 있었다 — `fin_checkup.__version__` 한 곳에서."""
+    assert create_app(run_worker=False).version == __version__
