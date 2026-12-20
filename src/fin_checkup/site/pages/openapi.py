@@ -241,6 +241,13 @@ def schemas() -> dict[str, Any]:
                         "reprt_code": _enum([r.value for r in ReportCode]),
                         "label": STR,
                         "fs_div": _enum([f.value for f in FsDiv], "CFS 연결 / OFS 개별"),
+                        "period_months": _nullable(
+                            {
+                                **INT,
+                                "description": "사업연도 한 기간의 개월 수(6개월 결산이면 6). "
+                                "분기보고서로 가를 수 없으면 null",
+                            }
+                        ),
                     }
                 ),
                 "currency": STR,
