@@ -10,7 +10,7 @@
 
 17 ratios for KOSPI, KOSDAQ and KONEX companies, computed from DART filings. Every color ships with its formula and threshold, missing data stays ⚫ instead of 0, and there is no composite score. Open the site, or plug the keyless MCP server into Claude, Cursor or Gemini CLI.
 
-[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![companies](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=companies&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![site build](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=site%20build&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
+[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![companies](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=companies&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![site build](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=site%20build&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
 
 [Open the site](https://younghwan91.github.io/fin-checkup/) · [Samsung Electronics](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB Financial](https://younghwan91.github.io/fin-checkup/c/105560/) · [How to read](https://younghwan91.github.io/fin-checkup/learn/) · [Guide](docs/guide.en.md)
 
@@ -42,7 +42,7 @@ uv sync
 uv run fin-checkup checkup 005930
 ```
 
-Prints 17 traffic-light ratios, each with its formula and thresholds. No DART API key is needed: without one, the CLI reads the public site's daily build for the latest fiscal year and prints its source and build date; add a key with `fin-checkup setup` to fetch other years from DART (see the [developer guide](docs/guide.en.md#for-developers) for CLI, static JSON, and badges).
+Prints 17 traffic-light ratios, each with its formula and thresholds. No DART API key is needed: without one, the CLI reads the public site's daily build for the latest fiscal year and prints its source and build date; add a key with `uv run fin-checkup setup` to fetch other years from DART (see the [developer guide](docs/guide.en.md#for-developers) for CLI, static JSON, and badges).
 
 If this saved you a DART API-key signup, a ⭐ helps the next person find it. Found a wrong number? An [issue](https://github.com/younghwan91/fin-checkup/issues/new/choose) helps more than a star.
 
@@ -104,9 +104,9 @@ Agent: I don't make that call. I can explain what these numbers mean — for exa
 
 | Section | What you can do |
 |---|---|
-| [Company page](https://younghwan91.github.io/fin-checkup/c/005930/) | Check the glance signal bar & summary, 17 ratio cards with box-and-whisker peer distributions, 5-year × 17-metric signal heatmap & trends, and latest quarter values |
+| [Company page](https://younghwan91.github.io/fin-checkup/c/005930/) | Check all 17 ratios with signal, formula and thresholds, the peer distribution, 5-year signals and trends, and latest quarter values |
 | [Ratios](https://younghwan91.github.io/fin-checkup/m/) · [First read](https://younghwan91.github.io/fin-checkup/learn/first-read/) | Plain-language explanations of terms like operating margin and debt ratio |
-| [Sectors](https://younghwan91.github.io/fin-checkup/s/) · [Market](https://younghwan91.github.io/fin-checkup/market/) | Sector × metric risk heatmap, 100%-stacked signal overview, IQR distribution charts, and company lists sorted by name |
+| [Sectors](https://younghwan91.github.io/fin-checkup/s/) · [Market](https://younghwan91.github.io/fin-checkup/market/) | Sector × metric risk heatmap, IQR distributions, and company lists sorted by name |
 | [Compare](https://younghwan91.github.io/fin-checkup/compare/) | Compare 2–4 companies side by side in one table |
 | [Watchlist](https://younghwan91.github.io/fin-checkup/watch/) | Track signal changes for saved companies (stored only in your browser, no account) |
 | Risk-disclosure feeds | Subscribe to filings (rights offerings, CBs, audit opinions) via RSS — [Whole market](https://younghwan91.github.io/fin-checkup/feeds/disclosures.xml) |
@@ -135,6 +135,7 @@ Other Korean-market tools by the same author. fin-checkup covers financial state
 | [Guide](docs/guide.en.md) | FAQ, CLI usage, static JSON, badges, configuration, repository layout |
 | [Agent setup](docs/agents.md) · [Skills](docs/agents-skill.md) | Claude, Cursor, VS Code, Codex, Gemini CLI setup and diagnose skills (Korean) |
 | [Static API](docs/api-static.en.md) · [Embed](docs/embed.en.md) · [Card news](docs/card-news.md) | JSON schema, badge embedding rules, card-news generation |
+| [Methodology](docs/METHODOLOGY.md) | Formulas and thresholds, checks against the filings, known limits (Korean) |
 | [Operations](docs/OPERATIONS.md) · [Regulatory](docs/REGULATORY.md) | Call budgets, sector rules, wording red lines (Korean) |
 | [Terms](docs/TERMS.md) · [Privacy](docs/PRIVACY.md) | Draft terms of service and privacy policy (Korean) |
 

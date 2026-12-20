@@ -10,7 +10,7 @@
 
 코스피·코스닥·코넥스 상장사의 재무비율 17개를 🟢🟡🔴로 보여 주고, 색마다 계산식과 경계값을 붙였습니다. 브라우저에서는 설치·가입 없이 열리고, Claude·Cursor·Gemini CLI에는 MCP 서버로 붙습니다. 어느 쪽도 API 키가 필요 없습니다. 공시에서 찾지 못한 숫자는 0이 아니라 ⚫로 둡니다.
 
-[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![상장사](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=%EC%83%81%EC%9E%A5%EC%82%AC&suffix=%EA%B3%B3&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![사이트 갱신](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=%EC%82%AC%EC%9D%B4%ED%8A%B8%20%EA%B0%B1%EC%8B%A0&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
+[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![상장사](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=%EC%83%81%EC%9E%A5%EC%82%AC&suffix=%EA%B3%B3&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![사이트 갱신](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=%EC%82%AC%EC%9D%B4%ED%8A%B8%20%EA%B0%B1%EC%8B%A0&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
 
 [사이트 바로가기](https://younghwan91.github.io/fin-checkup/) · [삼성전자 예시](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB금융 예시](https://younghwan91.github.io/fin-checkup/c/105560/) · [처음 읽기](https://younghwan91.github.io/fin-checkup/learn/) · [상세 안내](docs/guide.md)
 
@@ -42,7 +42,7 @@ uv sync
 uv run fin-checkup checkup 005930
 ```
 
-17개 지표의 신호등과 계산식·경계값이 나옵니다. DART 키가 없으면 공개 사이트가 매일 만든 최신 사업연도 데이터를 읽고 출처와 기준일을 함께 적습니다. 다른 연도는 `fin-checkup setup`으로 키를 등록하면 DART에서 받습니다([CLI·JSON·배지 안내](docs/guide.md#개발자라면)).
+17개 지표의 신호등과 계산식·경계값이 나옵니다. DART 키가 없으면 공개 사이트가 매일 만든 최신 사업연도 데이터를 읽고 출처와 기준일을 함께 적습니다. 다른 연도는 `uv run fin-checkup setup`으로 키를 등록하면 DART에서 받습니다([CLI·JSON·배지 안내](docs/guide.md#개발자라면)).
 
 쓸 만했다면 ⭐로 표시해 두세요. 나중에 다시 찾기 쉽고, 다음 사람이 이 도구를 발견하는 데 도움이 됩니다. 숫자가 이상하면 스타보다 [이슈](https://github.com/younghwan91/fin-checkup/issues/new/choose)가 더 도움이 됩니다.
 
@@ -104,9 +104,9 @@ uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" f
 
 | 메뉴 | 할 수 있는 일 |
 |---|---|
-| [회사 페이지](https://younghwan91.github.io/fin-checkup/c/005930/) | 한눈에 보기(신호 비율 바·요약), 지표 17개 신호등과 박스앤위스커 동종업계 분포, 5개년 × 17개 지표 신호 히트맵·시계열 추이, 최근 분기 원문 값을 확인합니다 |
+| [회사 페이지](https://younghwan91.github.io/fin-checkup/c/005930/) | 지표 17개의 신호등·계산식·경계값, 동종업계 분포, 5개년 신호와 추이, 최근 분기 원문 값을 확인합니다 |
 | [지표 해설](https://younghwan91.github.io/fin-checkup/m/) · [처음 읽기](https://younghwan91.github.io/fin-checkup/learn/first-read/) | 영업이익률·부채비율 같은 용어를 쉬운 말로 확인합니다 |
-| [섹터](https://younghwan91.github.io/fin-checkup/s/) · [시장 전체](https://younghwan91.github.io/fin-checkup/market/) | 섹터 × 지표 위험 비중 히트맵, 100% 신호 구성 막대, 사분위수(IQR) 분포 차트와 섹터별 회사 목록(이름순)을 확인합니다 |
+| [섹터](https://younghwan91.github.io/fin-checkup/s/) · [시장 전체](https://younghwan91.github.io/fin-checkup/market/) | 섹터 × 지표 위험 비중 히트맵, 사분위수(IQR) 분포와 섹터별 회사 목록(이름순)을 확인합니다 |
 | [나란히 보기](https://younghwan91.github.io/fin-checkup/compare/) | 2~4곳을 한 표에 나란히 비교합니다 |
 | [관심종목](https://younghwan91.github.io/fin-checkup/watch/) | 담아 둔 회사의 변화를 확인합니다(브라우저에만 저장, 계정 없음) |
 | 위험 공시 피드 | 유상증자·CB·감사의견·상장폐지 공시를 RSS로 구독합니다 — [시장 전체](https://younghwan91.github.io/fin-checkup/feeds/disclosures.xml) |
@@ -135,6 +135,7 @@ uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" f
 | [상세 안내](docs/guide.md) | 자주 묻는 질문, CLI·정적 JSON·배지 사용법, 환경변수·저장소 구성 |
 | [에이전트 설정](docs/agents.md) · [스킬](docs/agents-skill.md) | Claude·Cursor·VS Code·Codex·Gemini CLI 연동 및 진단 스킬 |
 | [정적 API](docs/api-static.md) · [배지](docs/embed.md) · [카드뉴스](docs/card-news.md) | JSON 필드 명세, 배지 삽입 규칙, 카드뉴스 생성 |
+| [산출 방법](docs/METHODOLOGY.md) | 지표 계산식·경계값, 원문 대조 결과, 알려진 한계 |
 | [운영](docs/OPERATIONS.md) · [규제 원칙](docs/REGULATORY.md) | 호출 예산, 업종 판정 기준, 표현 원칙 |
 | [약관](docs/TERMS.md) · [개인정보](docs/PRIVACY.md) | 서비스 약관 및 개인정보 처리방침 초안 |
 
