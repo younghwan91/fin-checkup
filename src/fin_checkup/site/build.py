@@ -350,6 +350,7 @@ async def build_site(
     snapshot: SnapshotInfo | None = None,
     jobs: int = 1,
     incremental_dir: Path | None = None,
+    market_history: list[dict[str, Any]] | None = None,
 ) -> BuildReport:
     """images=False 거나 한국어 글꼴이 없으면 PNG 페이지(`OG_IMAGE_PAGE`)를 이번 빌드에서 뺀다 — 두부(□)
     그림을 내느니 없는 편이 낫고, 그림이 없으면 og:image 도 내지 않는다.
@@ -370,6 +371,7 @@ async def build_site(
         snapshot: 스냅샷 manifest 정보.
         jobs: 건강검진 일꾼 프로세스 수.
         incremental_dir: 증분 빌드 캐시 폴더. None 이면 쓰지 않는다.
+        market_history: 지난 배포의 시장 집계 이력 줄들 (`history.live_history`). None 이면 빈 이력에서.
 
     Returns:
         빌드 결과 (회사·파일 수, 걸린 시간, 경고).
@@ -404,6 +406,7 @@ async def build_site(
         snapshot=snapshot,
         build_cache=build_cache,
         quarters=latest_quarters(cache.key_account_rows([e.corp.corp_code for e in entries])),
+        market_history=list(market_history or []),
     )
     _prepare_out(out)
     files = 0
