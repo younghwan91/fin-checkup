@@ -39,7 +39,7 @@ from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.presentation import band_text
 from fin_checkup.sec.client import SecClient
-from fin_checkup.service import CheckupService
+from fin_checkup.service import CheckupService, Resolution
 from fin_checkup.storage import Cache, today_key
 from fin_checkup.storage.db import CacheLocked
 
@@ -155,6 +155,24 @@ async def cmd_collect(args: argparse.Namespace) -> int:
     return 1 if summary.stopped == STOP_ERRORS else 0
 
 
+def _print_candidates(query: str, found: Resolution) -> bool:
+    """이름이 여러 회사에 걸렸으면 후보를 출력한다 — 첫 번째를 말없이 고르지 않는다(#184).
+
+    Args:
+        query: 사용자가 넣은 검색어.
+        found: `CheckupService.resolve` 결과(corp 가 None).
+
+    Returns:
+        후보를 출력했으면 True, 후보가 없으면(못 찾음) False.
+    """
+    if not found.candidates:
+        return False
+    print(f"'{query}'로 여러 곳이 검색됐습니다. 종목코드나 정확한 회사명으로 지정해주세요.")
+    for corp in found.candidates:
+        print(f"  {corp.corp_name} ({corp.stock_code})")
+    return True
+
+
 async def cmd_checkup(args: argparse.Namespace) -> int:
     """`checkup` — 국내 상장사 건강검진. 인증키가 없으면 공개 사이트 데이터로 본다.
 
@@ -171,11 +189,12 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
         service = CheckupService(cache)
         await service.ensure_corp_codes()
 
-        matches = service.search(args.query)
-        if not matches:
-            print(f"'{args.query}'에 해당하는 상장기업을 찾지 못했습니다. 먼저 sync를 실행했나요?")
+        found = service.resolve(args.query)
+        if found.corp is None:
+            if not _print_candidates(args.query, found):
+                print(f"'{args.query}'에 해당하는 상장기업을 찾지 못했습니다. 먼저 sync를 실행했나요?")
             return 1
-        corp = matches[0]
+        corp = found.corp
 
         data = await service.run(corp, end_year=year, years=args.years)
         if data is None:
@@ -431,11 +450,12 @@ async def cmd_watch(args: argparse.Namespace) -> int:
             return 1
 
         await service.ensure_corp_codes()
-        matches = service.search(args.query)
-        if not matches:
-            print(f"'{args.query}'에 해당하는 상장기업을 찾지 못했습니다.")
+        found = service.resolve(args.query)
+        if found.corp is None:
+            if not _print_candidates(args.query, found):
+                print(f"'{args.query}'에 해당하는 상장기업을 찾지 못했습니다.")
             return 1
-        corp = matches[0]
+        corp = found.corp
 
         if args.action == "add":
             added = cache.add_watch(args.chat, corp)

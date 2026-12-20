@@ -411,3 +411,24 @@ async def test_one_connection_pool_serves_the_whole_run(cache, test_settings: Se
 
     assert summary.fetched == 6
     assert len(made) == 1
+
+
+@respx.mock
+async def test_one_html_response_fails_only_that_pair(cache, test_settings: Settings):
+    """DART 가 한 조합에만 점검 HTML 을 200 으로 돌려줘도 수집은 다음 조합으로 넘어간다 (#182)."""
+    a, b, c = seed(cache, listed=3)
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        if request.url.params["corp_code"] == b.corp_code:
+            return httpx.Response(200, text="<html>점검 중</html>", headers={"content-type": "text/html"})
+        return httpx.Response(200, json=FOUND)
+
+    respx.get(STATEMENTS).mock(side_effect=responder)
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.failed == 1
+    assert summary.fetched == 2
+    assert summary.stopped is None
+    assert cache.corp_codes_with_statements(2025) == {a.corp_code, c.corp_code}

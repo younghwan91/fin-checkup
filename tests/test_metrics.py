@@ -192,6 +192,29 @@ def test_widening_loss_is_distinguished_from_narrowing_loss():
     assert "손실 폭이 커졌다" in widening.note
 
 
+@pytest.mark.parametrize(
+    "current,signal,says,never",
+    [
+        (50.0, Signal.GREEN, "흑자로 돌아섰다", "적자가 이어지고"),
+        (0.0, Signal.RED, "손익 0이 됐다", "적자가 이어지고"),
+        (-50.0, Signal.RED, "손실 폭은 줄었다", "커졌다"),
+        (-100.0, Signal.RED, "손실 폭은 같다", "커졌다"),
+        (-150.0, Signal.RED, "손실 폭이 커졌다", "줄었다"),
+    ],
+)
+def test_turnaround_note_matches_the_numbers(current, signal, says, never):
+    """전년 적자(−100)일 때 다섯 경우의 문장이 숫자와 맞는다 (#187).
+
+    0 은 손실이 아니고, 같으면 커진 게 아니다.
+    """
+    from fin_checkup.metrics.engine import _turnaround
+
+    got_signal, note = _turnaround(current, -100.0)
+    assert got_signal is signal
+    assert says in note
+    assert never not in note
+
+
 def test_zero_base_stays_unknown():
     result = checkup(fin(net_income=50), prior=fin(bsns_year=2023, net_income=0))
     assert get(result, "net_income_growth").signal is Signal.UNKNOWN
@@ -594,3 +617,37 @@ def test_zero_revenue_margin_says_revenue_is_zero_not_missing(key, field):
 
     missing = checkup(fin(**{field: -10})).by_key(key)
     assert missing.note == MISSING_ACCOUNT_NOTE
+
+
+@pytest.mark.parametrize(
+    "key,fields,denominator,note_name",
+    [
+        ("roa", {"net_income": 10}, "total_assets", "ZERO_TOTAL_ASSETS_NOTE"),
+        ("equity_ratio", {"total_equity": 10}, "total_assets", "ZERO_TOTAL_ASSETS_NOTE"),
+        ("asset_turnover", {"revenue": 10}, "total_assets", "ZERO_TOTAL_ASSETS_NOTE"),
+        ("current_ratio", {"current_assets": 10}, "current_liabilities", "ZERO_CURRENT_LIABILITIES_NOTE"),
+    ],
+)
+def test_zero_denominator_says_zero_not_missing(key, fields, denominator, note_name):
+    """분모 계정이 0 으로 공시된 회사에 '계정을 못 찾았다' 고 적지 않는다 (#181). 신호는 ⚫ 그대로."""
+    from fin_checkup.metrics import engine
+
+    zero = checkup(fin(**fields, **{denominator: 0})).by_key(key)
+    assert zero.signal is Signal.UNKNOWN and zero.value is None
+    assert zero.note == getattr(engine, note_name) != engine.MISSING_ACCOUNT_NOTE
+
+    missing = checkup(fin(**fields)).by_key(key)
+    assert missing.signal is Signal.UNKNOWN
+    assert missing.note == engine.MISSING_ACCOUNT_NOTE
+
+
+def test_no_ratio_metric_says_missing_when_every_account_is_zero():
+    """모든 계정이 0 으로 공시돼도(계정은 있다) 어떤 지표도 '계정을 찾지 못했다' 를 내지 않는다."""
+    from fin_checkup.metrics.engine import MISSING_ACCOUNT_NOTE
+
+    amounts = {
+        name: 0.0 for name, info in Financials.model_fields.items() if info.annotation == float | None
+    }
+    result = checkup(fin(**amounts), prior=fin(bsns_year=2023, **amounts))
+    offenders = [m.key for m in result.metrics if m.note == MISSING_ACCOUNT_NOTE]
+    assert offenders == []

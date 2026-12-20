@@ -249,7 +249,7 @@ _GROWTH_BASIS = (
 
 
 def _turnaround_rules(noun: str) -> tuple[SpecialRule, ...]:
-    """흑자 전환·적자 지속·적자 전환·작년 0 규칙 네 개.
+    """흑자 전환·손익 0·적자 지속·적자 전환·작년 0 규칙 다섯 개.
 
     Args:
         noun: 문장에 넣을 이익 이름(예: "영업이익").
@@ -264,7 +264,13 @@ def _turnaround_rules(noun: str) -> tuple[SpecialRule, ...]:
             f"작년 {noun} 적자에서 올해 흑자로 돌아섰어요(흑자 전환).",
         ),
         SpecialRule(
-            f"작년에 이어 올해도 {noun}이 적자면 손실 폭이 줄었든 커졌든 '적자 지속'으로 표시해요.",
+            f"작년 {noun}이 적자였는데 올해 정확히 0이면 흑자 전환으로 보지 않고 그 사실을 적어요.",
+            Signal.RED,
+            f"작년 {noun} 적자에서 올해 손익 0이 됐어요 — 흑자로 돌아서지는 않았어요.",
+            note_marker="손익 0이 됐다",
+        ),
+        SpecialRule(
+            f"작년에 이어 올해도 {noun}이 적자면 손실 폭이 줄었든 같든 커졌든 '적자 지속'으로 표시해요.",
             Signal.RED,
             f"작년에 이어 올해도 {noun}이 적자예요(적자 지속).",
             note_marker="적자가 이어지고",
