@@ -260,6 +260,25 @@ async def test_ratio_trend_marks_restatement_only_when_the_ratio_moved(hyosung):
     assert all(p.restated is None for p in margin.points), "같은 비율로 다시 적혀 이익률은 같다"
 
 
+async def test_ratio_trend_measures_each_following_prior_column_once(hyosung, monkeypatch):
+    """다음 해 보고서의 전기 열은 해마다 한 번만 잰다 — 지표마다 다시 재지 않는다."""
+    import fin_checkup.site.charts as charts
+
+    calls: list[int] = []
+    real = charts.checkup
+
+    def counted(fin, *args, **kwargs):
+        calls.append(fin.bsns_year)
+        return real(fin, *args, **kwargs)
+
+    monkeypatch.setattr(charts, "checkup", counted)
+    charts.trend_series(hyosung, years=3)
+
+    # 해마다 1번(3) + 다음 해 보고서가 있는 2022·2023 의 전기 열 1번씩(2).
+    # 지표마다 재면 값이 있는 비율 지표 수만큼 해마다 더 돈다.
+    assert sorted(calls) == [2022, 2022, 2023, 2023, 2024]
+
+
 def test_restatement_compares_with_the_next_reports_prior_column_unless_unit_suspect():
     from fin_checkup.models import Financials
     from fin_checkup.site.charts import _following_comparative
