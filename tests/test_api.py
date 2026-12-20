@@ -314,3 +314,25 @@ def test_removing_something_not_watched_is_404(client, api_key):
 def test_openapi_states_it_is_not_advice(client):
     schema = client.get("/openapi.json").json()
     assert "투자권유" in schema["info"]["description"]
+
+
+# ── 모호한 이름은 고르지 않는다 (#184) ───────────────────────────────
+
+SDI = CorpCode(corp_code="00126362", corp_name="삼성SDI", stock_code="006400")
+
+
+@pytest.mark.parametrize("method,path", [("get", "/checkup/삼성"), ("post", "/watchlist/삼성")])
+def test_ambiguous_name_is_409_with_candidates(client, cache, api_key, method, path):
+    cache.save_corp_codes([SAMSUNG, KB, SDI])
+    resp = getattr(client, method)(path, headers=auth(api_key))
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert {c["stock_code"] for c in detail["candidates"]} == {"005930", "006400"}
+    assert client.get("/watchlist", headers=auth(api_key)).json() == []
+
+
+def test_exact_name_still_resolves_when_others_contain_it(client, cache, api_key):
+    cache.save_corp_codes([SAMSUNG, KB, SDI])
+    added = client.post("/watchlist/삼성전자", headers=auth(api_key))
+    assert added.status_code == 201
+    assert [w["stock_code"] for w in added.json()] == ["005930"]
