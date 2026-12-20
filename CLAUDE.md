@@ -67,3 +67,9 @@ uv run streamlit run src/fin_checkup/app.py
 - `docs/REGULATORY.md` — 지켜야 하는 선 (문구·알림·화면을 바꿀 때)
 - `docs/TERMS.md` · `docs/PRIVACY.md` — 약관·방침 초안
 - 지표 경계값의 근거는 `src/fin_checkup/metrics/engine.py` 주석 (실제 시장 분위수로 맞췄다 — 통용 기준으로 바꾸지 않는다)
+
+## Branches (git flow)
+
+- Work PRs (`feat/`, `fix/`, `docs/`, `chore/`) target `develop` and squash-merge.
+- `main` takes only `release/x.y.z` (merge commit, then tag `vx.y.z`) and `hotfix/` (then merge `main` back into `develop`).
+- Both branches are protected by rulesets ("main via PR", "develop via PR"), with strict status checks; direct pushes are rejected.
