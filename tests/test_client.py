@@ -289,3 +289,31 @@ async def test_corp_codes_error_reply_is_a_dart_error_not_a_bad_zip(
         await client.fetch_corp_codes()
     assert exc.value.status == status and type(exc.value).__name__ == exc_name
     await client.aclose()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, text="<html><body>시스템 점검 중입니다</body></html>",
+                       headers={"content-type": "text/html"}),
+        httpx.Response(200, text='{"status": "000", "list": [{"account_nm": "매출',
+                       headers={"content-type": "application/json"}),
+        httpx.Response(200, json=[]),
+    ],
+    ids=["html", "truncated-json", "array"],
+)
+@respx.mock
+async def test_non_json_200_body_raises_dart_error_without_the_key(client: DartClient, response):
+    """점검 안내 HTML·잘린 JSON·배열을 200 으로 받아도 DartError 다 (#182)."""
+    from fin_checkup.dart.client import NON_JSON_STATUS
+    from fin_checkup.dart.retry import RETRYABLE_STATUSES
+
+    route = respx.get(f"{BASE}/fnlttSinglAcntAll.json").mock(return_value=response)
+    with pytest.raises(DartError) as exc:
+        await client.fetch_statements("00126380", 2024)
+    assert exc.value.status == NON_JSON_STATUS not in RETRYABLE_STATUSES
+    assert route.call_count == 1  # 재시도하지 않는다
+    text = str(exc.value)
+    assert "crtfc_key" not in text and client.settings.dart_api_key not in text
+    assert "점검" not in text  # 본문을 메시지에 넣지 않는다
+    await client.aclose()
