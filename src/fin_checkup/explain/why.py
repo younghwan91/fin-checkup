@@ -214,7 +214,7 @@ def last_year_text(delta: SelfDelta, currency: str = "KRW") -> str:
 
 
 def _context(peer: PeerStat | None, delta: SelfDelta | None, currency: str) -> str:
-    """괄호 속 맥락 — 업종 중앙값·순위와 작년 값.
+    """괄호 속 맥락 — 업종 중앙값·가운데 50% 에 견준 자리와 작년 값. 순위·백분위는 쓰지 않는다.
 
     Args:
         peer: 업종(또는 전체) 분포. None 이면 뺀다.
@@ -227,8 +227,8 @@ def _context(peer: PeerStat | None, delta: SelfDelta | None, currency: str) -> s
     parts: list[str] = []
     if peer is not None:
         text = f"{peer.scope.label} {peer.sample_size}개사 중앙값 {peer.median_text}"
-        if peer.rank_text:
-            text += f"·{peer.rank_text}"
+        if peer.position_text:
+            text += f"·{peer.position_text}"
         parts.append(text)
     if delta is not None:
         parts.append(f"작년 {last_year_text(delta, currency)}")

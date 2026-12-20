@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+- **업종 위치를 한 가지 말로** — 정적 JSON `peer.summary`·MCP·Streamlit 의 "상위 N%" 를 회사 페이지 분포 그림과 같은
+  "가운데 50% 위·안·아래" 로 바꿨다. 정적 JSON `peer` 에 `p10`·`q1`·`q3`·`p90`·`position` 을 더했다(필드를 지우지 않았고
+  `percentile` 숫자도 그대로 — 판은 1 그대로).
+- **MCP `diagnose_company` 결과를 정적 JSON 과 같은 스키마로** — `signal` 은 `{key, emoji, label}` 객체, `last_year` 는
+  `delta`, `peer.scope` 는 `industry`/`market`. `signal_key`·`peer_median`·`site_summary_ko`·`site_agent_guidance` 를 뺐고,
+  `why` 는 회사 페이지 카드와 같은 문장(업종·작년 괄호 없이), ⊘·⚫ 의 `note` 는 `why` 가 다시 말해 비운다.
+  `compare_companies` 의 `signal` 도 같은 객체다.
+
 ## [0.3.0] — 2026-12-21
 
 **DART 인증키 없이 터미널에서 바로 진단되고, 은행·증권의 현금흐름과 미국 회사를 업종에 맞게 봅니다.**
