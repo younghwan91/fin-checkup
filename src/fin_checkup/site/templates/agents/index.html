@@ -16,6 +16,7 @@
 {%- endmacro %}
 {% block title %}DART 재무비율 JSON API·MCP 서버 — AI 에이전트에서 쓰기 · fin-checkup{% endblock %}
 {% block description %}한국 상장사 DART 재무비율을 키 없는 정적 JSON API 와 MCP 서버로 — Claude Code 플러그인·MCP 설치 한 줄, ChatGPT·Claude·Perplexity 에 붙여 넣는 프롬프트, llms.txt, OpenAPI. 값마다 계산식·경계값·면책 문구를 함께 전해요.{% endblock %}
+{% block star_ask %}{% include "_star_ask.html" %}{% endblock %}
 {% block main %}
 <article class="fc-learn">
   <h1>DART 재무비율 JSON API·MCP 서버</h1>
@@ -27,13 +28,13 @@
     <h3>Claude Code 플러그인</h3>
     {% call copy_box() %}{{ plugin_install }}{% endcall %}
     <h3>Cursor · VS Code · Codex 등 MCP 클라이언트</h3>
-    <p class="fc-hint">MCP 서버를 띄우는 명령이에요. <a href="https://docs.astral.sh/uv/">uv</a> 가 있어야 해요. 클라이언트별 설정 예시는 <a href="{{ mcp_doc }}">docs/agents.md</a> 에 있어요.</p>
+    <p class="fc-hint">MCP 서버를 띄우는 명령이에요. <a href="https://docs.astral.sh/uv/">uv</a> 가 있어야 해요. 클라이언트별 설정 예시는 <a href="{{ mcp_doc }}" referrerpolicy="origin">docs/agents.md</a> 에 있어요.</p>
     {% call copy_box() %}{{ mcp_command }}{% endcall %}
     <h3>Gemini CLI 확장</h3>
     {% call copy_box() %}{{ gemini_install }}{% endcall %}
-    <p>Claude Desktop 은 <a href="{{ mcpb_url }}">fin-checkup.mcpb</a> 를 받아 두 번 누르면 설치돼요. 진단·비교 스킬은 <a href="{{ skill_doc }}">docs/agents-skill.md</a>, JSON 필드는 <a href="{{ api_doc }}">docs/api-static.md</a> 에 적었어요.</p>
-    <p class="fc-repo-line">소스 코드 · 설정 예시 · 문제 신고: <a href="{{ repo }}">github.com/younghwan91/fin-checkup</a> (MIT)</p>
-    <p class="fc-hint">에이전트에 붙여 써 보셨나요? 소스와 설치 방법은 <a href="{{ repo }}">GitHub</a> 에 있어요. 쓸 만했다면 ⭐ 로 표시해 두세요.</p>
+    <p>Claude Desktop 은 <a href="{{ mcpb_url }}" referrerpolicy="origin">fin-checkup.mcpb</a> 를 받아 두 번 누르면 설치돼요. 진단·비교 스킬은 <a href="{{ skill_doc }}" referrerpolicy="origin">docs/agents-skill.md</a>, JSON 필드는 <a href="{{ api_doc }}" referrerpolicy="origin">docs/api-static.md</a> 에 적었어요.</p>
+    <p class="fc-repo-line">소스 코드 · 설정 예시 · 문제 신고: <a href="{{ repo }}" referrerpolicy="origin">github.com/younghwan91/fin-checkup</a> (MIT)</p>
+    <p class="fc-hint">에이전트에 붙여 써 보셨나요? 소스와 설치 방법은 <a href="{{ repo }}" referrerpolicy="origin">GitHub</a> 에 있어요.</p>
   </section>
 
   <section class="fc-section" id="prompts" aria-labelledby="prompts-title">
