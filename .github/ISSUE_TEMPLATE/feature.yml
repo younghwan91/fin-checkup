@@ -1,27 +1,36 @@
-name: 기능 제안
-description: 새 기능이나 화면
+name: 기능 제안 (Feature request)
+description: 새 기능이나 화면 / A new feature or screen
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        받지 않는 제안: 종목 추천·매매 신호·종합 점수/등급·지표 순위표("상위 N")·결제/구독 기능.
-        이 도구는 측정값과 그 계산식을 보여 주는 데까지입니다 (docs/REGULATORY.md).
+        **받지 않는 제안:** 종목 추천·매매 신호·종합 점수/등급·지표 순위표("상위 N")·결제/구독 기능.
+        이 도구는 측정값과 그 계산식을 보여 주는 데까지입니다 ([docs/REGULATORY.md](https://github.com/younghwan91/fin-checkup/blob/main/docs/REGULATORY.md)).
+
+        메인테이너 한 사람이 직접 읽습니다. 받아들일지, 언제 만들지는 약속하지 못합니다.
+
+        *English is welcome. Not accepted: stock picks, buy/sell signals, composite scores, rankings, paid features.*
   - type: textarea
     id: problem
     attributes:
-      label: 어떤 불편을 푸나
+      label: 어떤 불편을 푸나 (What problem does this solve)
       description: 지금 무엇을 하려다 막히는지
     validations:
       required: true
+  - type: input
+    id: who
+    attributes:
+      label: 누가 쓰나 (Who is it for)
+      placeholder: "예: 회사 페이지를 휴대폰으로 보는 사람 · MCP 로 여러 회사를 나란히 보는 사람"
   - type: textarea
     id: idea
     attributes:
-      label: 생각한 방법
+      label: 생각한 방법 (Proposed approach)
   - type: checkboxes
     id: lines
     attributes:
-      label: 확인
+      label: 확인 (Check)
       options:
-        - label: 이 기능은 투자 판단을 대신하지 않고, 계산식·경계값을 감추지 않는다
+        - label: 이 기능은 투자 판단을 대신하지 않고, 계산식·경계값을 감추지 않는다 (It does not make investment decisions and does not hide formulas or thresholds)
           required: true

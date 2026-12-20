@@ -1,29 +1,53 @@
-name: 버그
-description: 명령·화면·사이트가 기대와 다르게 동작한다 (숫자 자체가 DART 와 다르면 "데이터가 이상해요")
+name: 버그 (Bug)
+description: 명령·화면·사이트가 기대와 다르게 동작한다 / A command, screen or page does not behave as expected
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        - **숫자 자체가 DART 원문과 다르면** 이 양식 대신 "숫자가 이상해요"를 써 주세요.
+        - **인증키·토큰이 새는 경로 같은 보안 문제**는 공개 이슈로 올리지 말고 [보안 정책](https://github.com/younghwan91/fin-checkup/security/policy)의 길로 보내 주세요.
+        - 메인테이너 한 사람이 직접 읽습니다. 언제 답할지는 약속하지 못합니다.
+
+        *English is welcome.*
   - type: textarea
     id: what
     attributes:
-      label: 무슨 일이 있었나
+      label: 무슨 일이 있었나 (What happened)
       description: 한 일 → 기대한 결과 → 실제 결과
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
-      label: 재현 방법
-      description: 실행한 명령이나 사이트 주소. 오류 메시지는 그대로 붙여 주세요 (DART 인증키가 들어 있으면 지우고).
+      label: 재현 방법 (How to reproduce)
+      description: 실행한 명령이나 페이지 주소. 오류 메시지는 그대로 붙여 주세요.
       render: shell
     validations:
       required: true
-  - type: input
+  - type: dropdown
     id: where
     attributes:
-      label: 어디서
-      description: "예: CLI checkup · Streamlit · 정적 사이트 · API · 텔레그램 알림"
+      label: 어디서 (Where)
+      options:
+        - 정적 사이트 (Website)
+        - MCP 서버 · Claude Code 플러그인 · Gemini 확장 · .mcpb
+        - 터미널 CLI
+        - API (serve)
+        - Streamlit
+        - 알림 (poll · bot)
+        - 기타 (Other)
+    validations:
+      required: true
   - type: input
     id: env
     attributes:
-      label: 환경
-      description: "OS · Python 버전 · 커밋 (git rev-parse --short HEAD)"
+      label: 환경 (Environment)
+      description: "OS · Python 버전 · 릴리스 버전이나 커밋(git rev-parse --short HEAD). 사이트라면 페이지 맨 아래의 '빌드' 날짜."
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: 확인 (Check)
+      options:
+        - label: 붙여 넣은 내용에서 DART 인증키·봇 토큰·API 키·이메일을 지웠습니다 (I removed keys, tokens and e-mail addresses from what I pasted)
+          required: true

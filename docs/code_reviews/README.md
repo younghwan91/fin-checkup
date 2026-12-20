@@ -2,7 +2,7 @@
 
 핵심 소스 파일마다 역할·공개 인터페이스·데이터 흐름·예외 경로·불변식·리뷰 소견·테스트 현황을 적은 참고 문서다.
 기준 커밋은 `c28fe7f`(2026-12-07)이고 줄 번호도 그 커밋 기준이다. 코드가 바뀌면 줄 번호가 어긋날 수 있다.
-결함 목록과 고칠 순서는 [`AUDIT_MASTER.md`](../../AUDIT_MASTER.md), 전체 구조는 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 에 있다.
+결함 목록과 고칠 순서는 [정적 감사](../audits/2026-12-static-audit.md), 전체 구조는 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 에 있다.
 리뷰 뒤에 고친 것: #176 — `alerts/worker.py` 페이지 상한 잘림, `metrics/redflags.py` 연속 집계가 빠진 해를 건너뜀, `collect.py` 연결 재사용.
 
 | 파일 | 리뷰 |

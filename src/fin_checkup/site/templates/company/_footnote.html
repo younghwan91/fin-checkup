@@ -3,4 +3,5 @@
   <p>데이터: 금융감독원 전자공시시스템(DART) {{ c.year }}년 {{ c.report_label }} · {{ c.statement_label }} · 사이트 빌드 {{ site.built_on.isoformat() }}</p>
   <p>계산에 쓴 사업연도: {{ c.years | join(", ") }}. 공시에서 찾지 못한 계정은 0으로 채우지 않고 {{ mark("unknown") }}데이터 없음으로 둡니다.</p>
   <p>이 페이지는 측정 결과입니다. 면책 문구는 페이지 맨 아래에 있습니다.</p>
+  <p class="fc-report">숫자가 이상한가요? DART 원문과 다르면 <a href="https://github.com/younghwan91/fin-checkup/issues/new?template=data.yml&amp;code={{ c.stock_code }}&amp;year={{ c.year }}" rel="noopener" referrerpolicy="origin">종목코드·사업연도를 채운 제보 양식</a>으로 알려 주세요(GitHub 계정 필요).</p>
 </footer>
