@@ -111,7 +111,7 @@ def agents_page(site: Site) -> Iterator[Output]:
         site_url=site.absolute_url(),
         repo_url=REPO,
         years=data_years(site.companies),
-        built_on=site.built_on.isoformat(),
+        built_on=site.data_date.isoformat(),
         company_count=len(site.companies),
         sample_code=code if examples else None,
         variables=[spec.label for spec in METRIC_DEFS],
