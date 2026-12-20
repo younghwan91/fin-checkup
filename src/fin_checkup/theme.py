@@ -173,19 +173,9 @@ header, [data-testid="stHeader"] {{
 .fc-card-value.muted {{ color: {INK_MUTED}; font-weight: 500; }}
 .fc-card-note {{ font-size: .74rem; color: {INK_MUTED}; margin-top: .3rem; line-height: 1.4; }}
 
-/* 업종 내 위치 막대.
-   구분선으로 읽히면 안 된다 — 트랙을 뚜렷이 두고 채움은 불투명하게. */
-.fc-peer {{ margin-top: .55rem; }}
-.fc-peer-track {{
-    position: relative; height: 6px; border-radius: 3px;
-    background: #ebebe7; overflow: hidden;
-}}
-.fc-peer-fill {{
-    position: absolute; top: 0; bottom: 0; left: 0;
-    border-radius: 3px; background: var(--sig);
-}}
+/* 업종 내 위치 한 줄 (가운데 50% 위·안·아래). 백분위 채움 막대는 순위 게이지로 읽혀 뺐다. */
 .fc-peer-text {{
-    font-size: .72rem; color: {INK_MUTED}; margin-top: .3rem;
+    font-size: .72rem; color: {INK_MUTED}; margin-top: .45rem;
     font-variant-numeric: tabular-nums; line-height: 1.45;
 }}
 
