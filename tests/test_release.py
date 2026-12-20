@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 import jsonschema
@@ -28,6 +29,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 _spec = importlib.util.spec_from_file_location("release", ROOT / "scripts" / "release.py")
 release = importlib.util.module_from_spec(_spec)
+sys.modules["release"] = release  # dataclass 가 모듈을 sys.modules 에서 찾는다
 _spec.loader.exec_module(release)
 
 MANIFEST = json.loads(release.MANIFEST.read_text(encoding="utf-8"))
@@ -271,9 +273,11 @@ def test_every_data_release_is_created_without_taking_latest():
     assert data, "data-* 를 만드는 gh release create 를 못 찾았다"
     for name, line in data:
         assert "--latest=false" in line, f"{name}: {line.strip()}"
-    # 코드 릴리스만 Latest 를 가져간다.
+    # 코드 릴리스만 Latest 를 가져간다 — 초안으로 만들고 번들을 붙인 뒤 공개하며 가져간다.
     code = [line for name, line in lines if name == "release.yml"]
-    assert code and all("--latest" in line and "--latest=false" not in line for line in code)
+    assert code and all("--draft" in line and "--latest=false" not in line for line in code)
+    text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+    assert re.search(r"gh release edit \S+ --draft=false --latest\b", text)
 
 
 def test_data_snapshot_publish_hands_latest_back_to_the_code_release():
@@ -404,3 +408,220 @@ def test_version_is_single_sourced():
         if literal.search(line)
     ]
     assert offenders == []
+
+
+# ── 릴리스 열차: status · bump · cut (R7 — v0.2.0 뒤 17일·115커밋 밀림의 재발 방지) ──
+
+import subprocess  # noqa: E402
+import time  # noqa: E402
+from datetime import date  # noqa: E402
+
+VERSION_FILES = [
+    "pyproject.toml",
+    "src/fin_checkup/__init__.py",
+    "mcpb/manifest.json",
+    "server.json",
+    "plugins/fin-checkup/.claude-plugin/plugin.json",
+    "gemini-extension.json",
+    "CHANGELOG.md",
+    "uv.lock",
+    "README.pypi.md",
+]
+
+
+@pytest.fixture
+def version_copy(tmp_path):
+    for rel in [*VERSION_FILES, "README.md"]:  # README.md 는 README.pypi.md 의 원본
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes((ROOT / rel).read_bytes())
+    return tmp_path
+
+
+def test_bump_moves_every_version_source_together(version_copy):
+    unreleased = "- 새 기능 하나\n"
+    log = version_copy / "CHANGELOG.md"
+    text = log.read_text(encoding="utf-8").replace("## [Unreleased]\n", f"## [Unreleased]\n\n{unreleased}", 1)
+    log.write_text(text, encoding="utf-8")
+
+    changed = release.bump("9.8.7", root=version_copy, today=date(2026, 12, 21))
+
+    assert set(release.versions(version_copy).values()) == {"9.8.7"}
+    assert release.check_tag("v9.8.7", root=version_copy) == []
+    assert set(changed) == set(VERSION_FILES)
+    # 이 저장소의 패키지 항목만 바뀐다 — 의존성의 버전은 그대로.
+    lock = (version_copy / "uv.lock").read_text(encoding="utf-8")
+    assert 'name = "fin-checkup"\nversion = "9.8.7"' in lock
+    assert lock.count('"9.8.7"') == 1
+    # PyPI 긴 설명의 링크도 새 태그를 가리킨다 — 안 바꾸면 동기화 검사가 릴리스 PR 을 막는다.
+    pypi = (version_copy / "README.pypi.md").read_text(encoding="utf-8")
+    assert "/blob/v9.8.7/" in pypi and f"/v{__version__}/" not in pypi
+    # CHANGELOG: Unreleased 의 내용이 새 절로 옮겨 가고, 빈 Unreleased 가 위에 남는다.
+    text = log.read_text(encoding="utf-8")
+    assert text.index("## [Unreleased]") < text.index("## [9.8.7] — 2026-12-21") < text.index(unreleased)
+    notes = release.release_notes("v9.8.7", changelog=log)
+    assert unreleased in notes and NAME in notes
+    assert f"/releases/download/v9.8.7/{release.BUNDLE_NAME}" in notes
+    assert find_outside_allowed(notes) == []
+
+
+def test_bump_refuses_bad_or_non_increasing_versions(version_copy):
+    for bad in ("v1.0.0", "1.0", "0.0.1", __version__, "1.0.0rc1"):
+        with pytest.raises(ValueError):
+            release.bump(bad, root=version_copy)
+    assert set(release.versions(version_copy).values()) == {__version__}  # 아무것도 안 바뀌었다
+
+
+def _git(repo: Path, *args: str, when: float | None = None) -> str:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    if when is not None:
+        stamp = f"@{int(when)} +0000"
+        env |= {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    out = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env)
+    return out.stdout
+
+
+def _commit(repo: Path, path: str, subject: str, days_ago: float) -> None:
+    f = repo / path
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f.read_text() + subject + "\n" if f.exists() else subject + "\n")
+    _git(repo, "add", path)
+    _git(repo, "commit", "-q", "--no-verify", "-m", subject, when=time.time() - days_ago * 86400)
+
+
+@pytest.fixture
+def train(tmp_path):
+    """main 에 v0.1.0 태그, develop 에 그 뒤 커밋 셋 — 사용자에게 보이는 변경은 9일 전·2일 전."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _commit(repo, "src/fin_checkup/service.py", "chore: start", 30)
+    _git(repo, "tag", "v0.1.0")
+    _git(repo, "switch", "-q", "-c", "develop")
+    _commit(repo, "src/fin_checkup/service.py", "fix(service): inner change", 10)
+    _commit(repo, "src/fin_checkup/site/page.py", "feat(site): visible change", 9)
+    _commit(repo, "README.md", "docs(readme): visible too", 2)
+    return repo
+
+
+def test_status_reports_the_unreleased_train(train):
+    s = release.status(train, main="main", develop="develop")
+    assert s.latest_tag == "v0.1.0"
+    assert s.kinds == {"fix": 1, "feat": 1, "docs": 1}
+    assert s.proposed == "0.2.0"  # feat → 마이너
+    assert s.main_in_develop is True
+    assert 8.9 < s.oldest_visible_days < 9.1
+    assert [c.subject for c in s.visible] == ["docs(readme): visible too", "feat(site): visible change"]
+    text = release.format_status(s)
+    assert "v0.1.0" in text and "0.2.0" in text and "feat(site): visible change" in text
+
+
+def test_status_fails_only_when_a_visible_change_waits_too_long(train, capsys):
+    args = ["status", "--repo", str(train), "--main", "main", "--develop", "develop"]
+    assert release.main([*args, "--fail-if-older-than", "7d"]) == 1
+    assert "::error::" in capsys.readouterr().err
+    assert release.main([*args, "--fail-if-older-than", "10d"]) == 0
+    assert release.main([*args, "--fail-if-older-than", "240h"]) == 0
+    assert release.main(args) == 0  # 기준을 안 주면 보고만
+
+
+def test_status_proposes_a_patch_without_features_and_nothing_when_empty(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _commit(repo, "a.py", "chore: start", 5)
+    _git(repo, "tag", "v1.4.2")
+    _git(repo, "switch", "-q", "-c", "develop")
+    assert release.status(repo, main="main", develop="develop").proposed is None
+    _commit(repo, "src/fin_checkup/mcp/x.py", "fix(mcp): y", 1)
+    s = release.status(repo, main="main", develop="develop")
+    assert s.proposed == "1.4.3" and s.oldest_visible_days < 1.1
+    _commit(repo, "a.py", "refactor!: drop z", 0)
+    assert release.status(repo, main="main", develop="develop").proposed == "2.0.0"
+
+
+def test_status_flags_main_that_develop_does_not_contain(train, capsys):
+    """되돌림 PR 을 스쿼시로 하면 main 의 머지 커밋이 develop 에 없다 — 다음 릴리스 PR 이 뒤처진다."""
+    _git(train, "switch", "-q", "main")
+    _commit(train, "x.txt", "fix: hotfix only on main", 1)
+    _git(train, "switch", "-q", "develop")
+    s = release.status(train, main="main", develop="develop")
+    assert s.main_in_develop is False
+    args = ["status", "--repo", str(train), "--main", "main", "--develop", "develop"]
+    args += ["--fail-if-older-than", "30d"]
+    assert release.main(args) == 1
+    assert "develop" in capsys.readouterr().err
+
+
+def test_parse_age():
+    assert release.parse_age("7d") == 7
+    assert release.parse_age("48h") == 2
+    for bad in ("7", "d", "-1d", "7w"):
+        with pytest.raises(ValueError):
+            release.parse_age(bad)
+
+
+def test_cut_dry_run_prints_the_plan_and_runs_nothing(monkeypatch, capsys):
+    def boom(*a, **k):
+        raise AssertionError(f"dry-run 이 명령을 실행했다: {a}")
+
+    monkeypatch.setattr(release.subprocess, "run", boom)
+    # 지금 버전에서 한 단계 위 — 상수로 박으면 그 버전이 릴리스되는 날 테스트가 깨진다(0.3.0, 2026-12-20).
+    major, minor, _ = (int(x) for x in __version__.split("."))
+    nxt = f"{major}.{minor + 1}.0"
+    assert release.main(["cut", nxt, "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    order = [
+        f"git switch -c release/{nxt} origin/develop",
+        "git merge --no-edit origin/main",  # strict: 베이스 최신을 처음부터 담는다
+        f"release.py bump {nxt}",
+        f"git push -u origin release/{nxt}",
+        f"gh pr create --base main --head release/{nxt}",
+        f"gh pr checks release/{nxt} --watch",
+        f"gh pr merge release/{nxt} --merge",
+        f"git tag -a v{nxt}",
+        f"git push origin v{nxt}",  # 사람 자격으로 민 태그라야 release.yml 이 뜬다
+        "gh workflow run pages.yml --ref main",
+        f"gh pr create --base develop --head sync/main-{nxt}",
+        f"gh pr merge sync/main-{nxt} --merge",
+    ]
+    pos = [out.index(step) for step in order]
+    assert pos == sorted(pos)
+    assert "--squash" not in out  # 되돌림을 스쿼시하면 조상 관계가 끊긴다
+    assert "gh release" not in out  # 릴리스 자체는 release.yml 이 만든다
+
+
+def test_cut_refuses_bad_versions(capsys):
+    assert release.main(["cut", "v0.3.0", "--dry-run"]) == 2
+    assert release.main(["cut", __version__, "--dry-run"]) == 2
+
+
+def test_release_due_workflow_only_reads_and_never_opens_issues():
+    path = WORKFLOWS / "release-due.yml"
+    wf = yaml.safe_load(path.read_text(encoding="utf-8"))
+    on = wf.get("on", wf.get(True))
+    assert "workflow_dispatch" in on and on["schedule"][0]["cron"]
+    assert wf["permissions"] == {"contents": "read"}
+    (job,) = wf["jobs"].values()
+    assert "permissions" not in job
+    checkout = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout"))
+    assert checkout["with"]["fetch-depth"] == 0  # 태그·develop 이 다 있어야 잰다
+    runs = " ".join(s.get("run") or "" for s in job["steps"])
+    assert "release.py status" in runs and "--fail-if-older-than 7d" in runs
+    assert "GITHUB_STEP_SUMMARY" in runs
+    text = path.read_text(encoding="utf-8")
+    assert "gh issue" not in text and "issues:" not in text  # 공개 이슈는 방문자에게 소음이다
+
+
+def test_release_is_drafted_then_filled_then_published():
+    """불변 릴리스를 켜면 공개된 릴리스에는 파일을 더할 수 없다 — 초안에 번들을 올린 뒤 공개한다."""
+    wf = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    steps = wf["jobs"]["release"]["steps"]
+    run = next(s["run"] for s in steps if "gh release create" in (s.get("run") or ""))
+    lines = [ln.strip() for ln in run.splitlines()]
+    create = next(i for i, ln in enumerate(lines) if "gh release create" in ln)
+    upload = next(i for i, ln in enumerate(lines) if "gh release upload" in ln)
+    publish = next(i for i, ln in enumerate(lines) if "gh release edit" in ln)
+    assert create < upload < publish
+    assert "--draft" in lines[create] and "--latest" not in lines[create]
+    assert "--draft=false" in lines[publish] and "--latest" in lines[publish]
