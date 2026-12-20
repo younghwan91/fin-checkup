@@ -304,6 +304,9 @@ class Financials(BaseModel):
     #: 대조군·작년 대비·위험 신호·추이 값에서 뺀다. 다음 해 보고서와 견줘야 알 수 있어 정규화가 아니라
     #: 이력을 읽는 쪽(service)이 단다.
     unit_suspect: str = Field(default="", exclude=True, repr=False)
+    #: 전년 대비 10³·10⁶ 배 점프 비고(`metrics.units.unit_checks`). 비면 없음. ⚫ 가 아니다 — 값·판정은
+    #: 그대로 두고 금액 지표에 비고를 달며, 추이 그림의 축에서만 뺀다.
+    unit_check: str = Field(default="", exclude=True, repr=False)
 
     @property
     def free_cash_flow(self) -> float | None:

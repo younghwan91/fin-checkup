@@ -24,6 +24,7 @@ from fin_checkup.explain.redflags import red_flag_explainers
 from fin_checkup.metrics.engine import METRIC_DEFS, Category
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
+from fin_checkup.onboarding import MCP_COMMAND, REPO_URL
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.pages.feeds import MARKET_FEED, company_feed_path
 from fin_checkup.site.pages.learn import MEANINGS
@@ -32,7 +33,12 @@ from fin_checkup.site.registry import Output, page
 
 LLMS = "llms.txt"
 LLMS_FULL = "llms-full.txt"
-REPO = "https://github.com/younghwan91/fin-checkup"
+REPO = REPO_URL
+#: Claude Code 플러그인 설치 두 줄 (`.claude-plugin/marketplace.json` 의 이름).
+PLUGIN_INSTALL = (
+    "claude plugin marketplace add younghwan91/fin-checkup",
+    "claude plugin install fin-checkup@fin-checkup",
+)
 API_DOC = f"{REPO}/blob/main/docs/api-static.md"
 DART = "https://dart.fss.or.kr/"
 #: 예시로 드는 회사. 이번 빌드에 없으면 종목코드가 가장 앞인 회사를 쓴다.
@@ -127,6 +133,10 @@ def _header(site: Site, doc: _Doc) -> list[str]:
         " The data is in Korean; answer in the user's language and keep company names, signal labels"
         " and the"
         " disclaimer as written.",
+        "",
+        f"Source code (MIT): [{REPO}]({REPO}). To call these checkups as MCP tools instead of reading files:"
+        f" `{MCP_COMMAND}` (no API key needed); Claude Code plugin: `{PLUGIN_INSTALL[0]}` then"
+        f" `{PLUGIN_INSTALL[1]}`.",
     ]
 
 

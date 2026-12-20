@@ -1,7 +1,7 @@
 /* fin-checkup 검색 — 회사 이름 · 6자리 종목코드 · 초성(ㅅㅅㅈㅈ).
    인덱스(search-index.json)는 처음 입력할 때 한 번 받는다. 링크는 <html data-root> 기준 상대경로라
    GitHub Pages 하위 경로(/fin-checkup/)에서도 그대로 동작한다. 외부 요청·저장·추적 없음.
-   결과 순서는 "얼마나 맞았나 → 이름순" 뿐이다. 지표로 줄 세우지 않는다.
+   결과 순서는 "얼마나 맞았나 → 짧은 이름 → 이름순" 뿐이다. 지표로 줄 세우지 않는다.
    <form data-fc-pick> 는 고르기 모드: 회사 페이지로 가지 않고 그 form 에 "fc-pick" 이벤트
    (detail = {code, name})를 보낸다 — 비교 페이지(compare.js)가 회사를 더할 때 쓴다. */
 (function () {
@@ -92,7 +92,7 @@
     return [-1, ""];
   }
 
-  // 맞은 회사 전부 {rank, via, item}, "얼마나 맞았나 → 이름순".
+  // 맞은 회사 전부 {rank, via, item}, "얼마나 맞았나 → 짧은 이름 → 이름순" — mcp/core.py _search 와 같다.
   function matchAll(items, raw) {
     var q = norm(raw || "");
     if (!q) return [];
@@ -106,6 +106,7 @@
     }
     hits.sort(function (a, b) {
       if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.item._n.length !== b.item._n.length) return a.item._n.length - b.item._n.length;
       return a.item.name < b.item.name ? -1 : a.item.name > b.item.name ? 1 : 0;
     });
     return hits;

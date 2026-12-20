@@ -74,14 +74,21 @@ class Gap(str, Enum):
     NOT_APPLICABLE = "not_applicable"
     #: 그해 보고서 금액이 단위 오류(×1000) 의심이라 그리지 않는다(`metrics.units`).
     UNIT_SUSPECT = "unit_suspect"
+    #: 금액이 바로 앞 해 보고서의 10³·10⁶ 배로 뛰어 같은 축에 그리지 않는다(`metrics.units.unit_checks`).
+    #: 값은 표에 공시 그대로 적는다 — ⚫ 가 아니다.
+    UNIT_CHECK = "unit_check"
+    #: 최신 연도와 다른 통화로 공시한 해. 같은 축에 그리지 않고 표에는 그해 통화로 적는다.
+    OTHER_CURRENCY = "other_currency"
 
     @property
     def mark(self) -> str:
         """빈 칸에 찍는 기호.
 
         Returns:
-            해당 없음이면 '⊘', 나머지는 '⚫'.
+            해당 없음이면 '⊘', 값은 있지만 축에서 뺀 해(단위 확인·통화 다름)면 '※', 나머지는 '⚫'.
         """
+        if self in (Gap.UNIT_CHECK, Gap.OTHER_CURRENCY):
+            return "※"
         return "⊘" if self is Gap.NOT_APPLICABLE else "⚫"
 
     @property
@@ -89,10 +96,14 @@ class Gap(str, Enum):
         """빈 칸에 적는 이름.
 
         Returns:
-            '단위 의심' · '해당 없음' · '데이터 없음' 중 하나.
+            '단위 의심' · '단위 확인' · '통화 다름' · '해당 없음' · '데이터 없음' 중 하나.
         """
         if self is Gap.UNIT_SUSPECT:
             return "단위 의심"
+        if self is Gap.UNIT_CHECK:
+            return "단위 확인"
+        if self is Gap.OTHER_CURRENCY:
+            return "통화 다름"
         return "해당 없음" if self is Gap.NOT_APPLICABLE else "데이터 없음"
 
     @property
@@ -107,6 +118,14 @@ class Gap(str, Enum):
             "no_account": "공시에서 이 계정을 찾지 못했습니다",
             "not_applicable": "이 업종에는 뜻이 없는 지표라 판정하지 않습니다",
             "unit_suspect": UNIT_SUSPECT_NOTE,
+            "unit_check": (
+                "금액이 바로 앞 해 보고서의 1,000배·1,000,000배(또는 그 역수)라 같은 축에 그리지 않습니다"
+                " — 값은 공시 그대로이며, 원문에서 금액 단위를 확인하세요"
+            ),
+            "other_currency": (
+                "최신 연도와 다른 통화로 공시한 해라 같은 축에 그리지 않습니다"
+                " — 금액은 그해 통화 그대로입니다"
+            ),
         }[self.value]
 
 
@@ -172,6 +191,24 @@ class TrendSeries:
         """
         return any(p.gap is Gap.UNIT_SUSPECT for p in self.points)
 
+    @property
+    def has_unit_check(self) -> bool:
+        """전년 대비 단위 점프로 축에서 뺀 해가 있는가.
+
+        Returns:
+            한 해라도 단위 확인이면 True.
+        """
+        return any(p.gap is Gap.UNIT_CHECK for p in self.points)
+
+    @property
+    def has_other_currency(self) -> bool:
+        """최신 연도와 통화가 다른 해가 있는가.
+
+        Returns:
+            한 해라도 통화가 다르면 True.
+        """
+        return any(p.gap is Gap.OTHER_CURRENCY for p in self.points)
+
 
 def _gap_point(year: int, gap: Gap) -> TrendPoint:
     """값이 없는 해의 칸.
@@ -216,7 +253,11 @@ def _following_comparative(by_year: dict[int, Financials], year: int) -> Financi
         다음 해 보고서의 전기 재무, 견줄 수 없으면 None.
     """
     own, following = by_year.get(year), by_year.get(year + 1)
-    if own is None or following is None or own.unit_suspect or following.unit_suspect:
+    if own is None or following is None:
+        return None
+    if own.unit_suspect or following.unit_suspect or own.unit_check or following.unit_check:
+        return None
+    if own.currency != following.currency:
         return None
     return following.comparative
 
@@ -252,6 +293,11 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
                 points.append(_gap_point(year, Gap.UNIT_SUSPECT))
             elif value is None:
                 points.append(_gap_point(year, Gap.NO_ACCOUNT))
+            elif fin.unit_check or fin.currency != currency:
+                # 값은 있지만 다른 해와 같은 축에 둘 수 없다 — 표에는 그해 보고서 그대로(그해 통화로) 적는다.
+                gap = Gap.UNIT_CHECK if fin.unit_check else Gap.OTHER_CURRENCY
+                text = f"{format_money(value, fin.currency)} ({gap.mark} {gap.label})"
+                points.append(TrendPoint(year=year, value=None, text=text, gap=gap))
             else:
                 later_fin = _following_comparative(by_year, year)
                 later = getattr(later_fin, field) if later_fin is not None else None
@@ -1379,6 +1425,38 @@ def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
     return SignalHeatmap(span, tuple(rows))
 
 
+#: 섹터 히트맵 칸을 비율로 칠하는 최소 표본(판정된 회사 수). 그보다 작으면 빗금 + "위험 수/판정 수".
+SMALL_SAMPLE = 10
+#: 줄 높이(px). 줄 이름이 링크라 휴대폰 탭 영역(24px 이상)이 되게 — 그림은 축소하지 않고 옆으로 민다.
+SECTOR_HM_ROW_H = 26.0
+OVERVIEW_ROW_H = 24.0
+
+
+@dataclass(frozen=True)
+class SectorHeatCell:
+    """섹터 히트맵 한 칸 — 한 섹터 한 지표에서 판정된 회사 수와 그 가운데 위험(🔴) 회사 수."""
+
+    label: str
+    key: str
+    #: 위험(🔴) 회사 수.
+    red: int
+    #: 판정된(🟢🟡🔴) 회사 수 — 비율의 분모. ⊘·⚫·⚪ 는 넣지 않는다.
+    judged: int
+    #: 판정된 회사가 없고 ⊘ 회사가 있는가 (금융업의 부채비율처럼).
+    not_applicable: bool = False
+
+
+@dataclass(frozen=True)
+class SectorHeatRow:
+    """섹터 히트맵 한 줄."""
+
+    code: str
+    name: str
+    #: 섹터 회사 수 (이름 옆 괄호).
+    total: int
+    cells: tuple[SectorHeatCell, ...]
+
+
 def signal_overview_svg(
     rows: Sequence[tuple[str, str, Sequence[tuple[str, str, int]]]],
     chart_id: str,
@@ -1394,7 +1472,7 @@ def signal_overview_svg(
     """
     if not rows:
         return Markup("")
-    label_w, bar_w, right_w, row_h = 168.0, 240.0, 124.0, 21.0
+    label_w, bar_w, right_w, row_h = 168.0, 240.0, 124.0, OVERVIEW_ROW_H
     total_w = label_w + bar_w + right_w
     total_h = len(rows) * row_h + 6.0
     cid = _esc(chart_id)
@@ -1404,9 +1482,11 @@ def signal_overview_svg(
         f'<title id="{cid}-t">17개 지표 신호 구성 비율</title>',
     ]
     for ri, (key, label, shares) in enumerate(rows):
-        ry = 3.0 + ri * row_h
+        ry = 3.0 + ri * row_h + (row_h - 21.0) / 2
         parts.append(
             f'<a class="fc-hm-link" href="#d-{_esc(key)}">'
+            f'<rect class="fc-hm-hit" x="0" y="{3.0 + ri * row_h:.1f}" '
+            f'width="{label_w - 4:.0f}" height="{row_h:.0f}"/>'
             f'<text class="fc-hm-label" x="0" y="{ry + 13:.1f}">{_esc(label)}</text></a>'
         )
         total = sum(cnt for _, _, cnt in shares)
@@ -1434,59 +1514,83 @@ def signal_overview_svg(
     return Markup("".join(parts))
 
 
-def sector_heatmap_svg(
-    rows: Sequence[tuple[str, str, int, Sequence[tuple[str, str, float, bool, int]]]],
-) -> Markup:
-    """섹터 × 17개 지표 위험 비중 히트맵 — KSIC 코드순 고정, 색+수치 병행.
+def sector_heatmap_svg(rows: Sequence[SectorHeatRow]) -> Markup:
+    """섹터 × 지표 위험 비중 히트맵 — KSIC 코드순 고정, 색+수치 병행.
+
+    색은 신호색이 아니라 한 가지 색의 농도 5단계(`--hm-0`~`--hm-4`, 밝기 단조) — 35% 칸이
+    '🟡 주의' 로 읽히지 않게. 비율의 분모는 판정된 회사(🟢🟡🔴)뿐이다 — ⊘·⚫ 회사를 넣으면 비율이 낮아
+    보인다. 판정된 회사가 `SMALL_SAMPLE` 곳 미만인 칸은 비율로 칠하지 않고 빗금 위에 "위험 수/판정 수" 를
+    적는다(5곳 중 5곳이 "100%" 로 큰 섹터와 같은 무게로 보이지 않게).
 
     Args:
-        rows: (섹터 코드, 섹터 이름, 회사 수, [(지표 이름, 지표 키, 위험 %, 전부 ⊘ 인가, 위험 회사 수), …])
-            목록. 모든 줄의 지표 순서가 같아야 한다 (첫 줄로 열 머리를 만든다).
+        rows: 섹터마다 한 줄. 모든 줄의 지표 순서가 같아야 한다 (첫 줄로 열 머리를 만든다).
 
     Returns:
         SVG 마크업. 줄이 없으면 빈 마크업.
     """
     if not rows:
         return Markup("")
-    metrics = rows[0][3]
-    label_w, col_w, gap, row_h, head_h = 180.0, 34.0, 2.0, 22.0, 96.0
+    metrics = rows[0].cells
+    label_w, col_w, gap, row_h, head_h = 180.0, 34.0, 2.0, SECTOR_HM_ROW_H, 96.0
     total_w = label_w + len(metrics) * (col_w + gap) + 28.0
     total_h = head_h + len(rows) * row_h + 6.0
     parts = [
         f'<svg class="fc-ch fc-ch-sector-hm" viewBox="0 0 {total_w:.0f} {total_h:.0f}" '
         f'role="img" aria-label="섹터별 지표 위험 구간 비중 히트맵" xmlns="http://www.w3.org/2000/svg">',
-        "<title>섹터별 17개 지표 위험(🔴) 비중 히트맵</title>",
+        "<title>섹터별 지표 위험(🔴) 비중 히트맵</title>",
+        # 표본이 작은 칸의 빗금. 선 색은 CSS(.fc-hm-hatch-line) — 테마를 따른다.
+        '<defs><pattern id="fc-hm-hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
+        'patternTransform="rotate(45)">'
+        '<line class="fc-hm-hatch-line" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>',
     ]
-    for ci, (m_label, _key, _pct, _na, _cnt) in enumerate(metrics):
+    for ci, cell in enumerate(metrics):
         cx = label_w + ci * (col_w + gap) + col_w / 2
-        short = m_label.split(" (")[0]
+        short = cell.label.split(" (")[0]
         parts.append(
             f'<text class="fc-hm-col" x="{cx:.1f}" y="{head_h - 6:.1f}" '
             f'transform="rotate(-45 {cx:.1f} {head_h - 6:.1f})" text-anchor="start">{_esc(short)}</text>'
         )
-    for ri, (code, name, total, cells) in enumerate(rows):
+    for ri, row in enumerate(rows):
         ry = head_h + ri * row_h
-        short_name = name[:14] + ("…" if len(name) > 14 else "")
+        ty = ry + row_h / 2 + 4
+        short_name = row.name[:14] + ("…" if len(row.name) > 14 else "")
         parts.append(
-            f'<a class="fc-hm-link" href="{_esc(code)}/">'
-            f'<text class="fc-hm-label" x="0" y="{ry + 14:.1f}">'
-            f"{_esc(code)} {_esc(short_name)} ({total})</text></a>"
+            f'<a class="fc-hm-link" href="{_esc(row.code)}/">'
+            f'<rect class="fc-hm-hit" x="0" y="{ry:.1f}" width="{label_w - 4:.0f}" height="{row_h:.0f}"/>'
+            f'<text class="fc-hm-label" x="0" y="{ty:.1f}">'
+            f"{_esc(row.code)} {_esc(short_name)} ({row.total})</text></a>"
         )
-        for ci, (m_label, _key, red_pct, all_na, red_cnt) in enumerate(cells):
+        for ci, cell in enumerate(row.cells):
             cx = label_w + ci * (col_w + gap)
-            if all_na:
-                cls, txt = "fc-hm-na", "⊘"
-                tip = f"{name} · {m_label}: 해당 없음(⊘)"
+            hatch = ""
+            if cell.judged == 0:
+                if cell.not_applicable:
+                    cls, txt = "fc-hm-na", "⊘"
+                    tip = f"{row.name} · {cell.label}: 해당 없음(⊘)"
+                else:
+                    cls, txt = "fc-hm-none", "없음"
+                    tip = f"{row.name} · {cell.label}: 판정된 회사 없음(데이터 없음)"
+            elif cell.judged < SMALL_SAMPLE:
+                cls, txt = "fc-hm-small", f"{cell.red}/{cell.judged}"
+                tip = (
+                    f"{row.name} · {cell.label}: 판정된 {cell.judged}곳 중 위험 {cell.red}곳 "
+                    f"— {SMALL_SAMPLE}곳 미만이라 비율로 칠하지 않음"
+                )
+                hatch = (
+                    f'<rect class="fc-hm-hatch" x="{cx:.1f}" y="{ry + 2:.1f}" width="{col_w:.0f}" '
+                    f'height="{row_h - 4:.0f}" rx="3" fill="url(#fc-hm-hatch)"/>'
+                )
             else:
-                pct_i = round(red_pct)
+                pct = cell.red / cell.judged * 100
+                pct_i = round(pct)
                 bucket = 0 if pct_i == 0 else 1 if pct_i < 20 else 2 if pct_i < 35 else 3 if pct_i < 50 else 4
                 cls, txt = f"fc-hm-rate-{bucket}", f"{pct_i}%"
-                tip = f"{name} · {m_label}: 위험 {red_pct:.1f}% ({red_cnt}/{total}곳)"
+                tip = f"{row.name} · {cell.label}: 위험 {pct:.1f}% (판정된 {cell.judged}곳 중 {cell.red}곳)"
             parts.append(
                 f'<g class="fc-hm-cell {cls}"><title>{_esc(tip)}</title>'
                 f'<rect class="fc-hm-rect" x="{cx:.1f}" y="{ry + 2:.1f}" '
-                f'width="{col_w:.0f}" height="{row_h - 4:.0f}" rx="3"/>'
-                f'<text class="fc-hm-glyph" x="{cx + col_w / 2:.1f}" y="{ry + 14:.1f}" '
+                f'width="{col_w:.0f}" height="{row_h - 4:.0f}" rx="3"/>{hatch}'
+                f'<text class="fc-hm-glyph" x="{cx + col_w / 2:.1f}" y="{ty:.1f}" '
                 f'text-anchor="middle">{txt}</text></g>'
             )
     parts.append("</svg>")

@@ -133,8 +133,8 @@ def test_js_search_matches_name_code_and_chosung(query, expected):
 
 
 def test_js_search_orders_by_match_then_name_not_by_any_metric():
-    # '삼성' 은 셋 다 앞에서 맞는다 → 이름순.
-    assert run_search("삼성") == ["006400", "005930", "005935"]
+    # '삼성' 은 셋 다 앞에서 맞는다 → 짧은 이름(삼성전자) → 이름순(삼성SDI < 삼성전자우). MCP _search 와 같다.
+    assert run_search("삼성") == ["005930", "006400", "005935"]
 
 
 # ── 조합 중·별칭·빈 결과·잘림·Enter (UX C12~C15) ──────────────────
@@ -248,8 +248,8 @@ def test_js_search_finds_dart_english_names(query, expected):
 
 def test_js_english_search_lists_every_samsung_with_an_english_name_in_name_order():
     codes = node_eval('s.matchAll(items, "samsung").map(h => h.item.code)')
-    # 삼성SDI·삼성전기·삼성전자 — 이름순, 영문명 없는 회사는 안 나온다.
-    assert codes == ["006400", "009150", "005930"]
+    # 삼성전기·삼성전자·삼성SDI — 짧은 이름 → 이름순(MCP _search 와 같다), 영문명 없는 회사는 안 나온다.
+    assert codes == ["009150", "005930", "006400"]
 
 
 def test_js_search_finds_a_code_typed_without_leading_zeros():
@@ -305,7 +305,7 @@ def test_js_and_mcp_search_agree():
     ]  # fmt: skip
     each = "q => s.matchAll(items, q).map(h => [h.item.code, h.rank, h.via])"
     js = node_eval(f"{json.dumps(queries, ensure_ascii=False)}.map({each})", items)
-    py = [[[item["code"], rank, via] for rank, via, item in _search(items, q, len(items))] for q in queries]
+    py = [[[item["code"], rank, via] for rank, via, item in _search(items, q)] for q in queries]
     assert dict(zip(queries, js, strict=True)) == dict(zip(queries, py, strict=True))
 
 

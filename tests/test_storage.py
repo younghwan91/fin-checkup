@@ -47,6 +47,24 @@ def test_search_by_name_returns_listed_only(cache: Cache):
     assert len(names) == 2
 
 
+def test_search_by_name_puts_exact_then_prefix_then_contains_and_counts_all(cache: Cache):
+    """MCP `search_companies` 와 같은 순서 — 맞은 정도 → 이름 길이 → 이름순. 지표로 줄 세우지 않는다."""
+    cache.save_corp_codes(
+        [
+            CorpCode(corp_code="1", corp_name="제일삼성", stock_code="000001"),
+            CorpCode(corp_code="2", corp_name="삼성바이오로직스", stock_code="207940"),
+            CorpCode(corp_code="3", corp_name="삼성전자", stock_code="005930"),
+            CorpCode(corp_code="4", corp_name="삼성", stock_code="000004"),
+            CorpCode(corp_code="5", corp_name="삼성SDI", stock_code="006400"),
+        ]
+    )
+    names = [c.corp_name for c in cache.search_by_name("삼성")]
+    assert names == ["삼성", "삼성전자", "삼성SDI", "삼성바이오로직스", "제일삼성"]
+    assert [c.corp_name for c in cache.search_by_name("삼성", limit=2)] == ["삼성", "삼성전자"]
+    assert cache.count_by_name("삼성") == 5
+    assert cache.count_by_name("  ") == 0
+
+
 def test_save_corp_codes_replaces_previous_snapshot(cache: Cache):
     cache.save_corp_codes([CorpCode(corp_code="1", corp_name="옛이름", stock_code="000001")])
     cache.save_corp_codes([CorpCode(corp_code="1", corp_name="새이름", stock_code="000001")])

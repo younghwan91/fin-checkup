@@ -10,11 +10,11 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fin_checkup.clock import KST
+from fin_checkup.clock import KST, kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, explainers, get_disclosure_explainer, get_explainer, why_color
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
@@ -24,6 +24,7 @@ from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
+from fin_checkup.onboarding import REPO_URL, SETUP_ANYWHERE
 from fin_checkup.site.hangul import eng_tails, jamo_match, normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
@@ -108,7 +109,7 @@ class ToolInputError(ValueError):
 
 
 def _rank(item: dict[str, Any], q: str, qe: str = "") -> tuple[int, str]:
-    """`static/search.js` 의 rank 와 같은 규칙 — 얼마나 맞았나만 본다. 지표로 줄 세우지 않는다.
+    """`static/search.js` 의 rank 와 같은 단계 — 얼마나 맞았나만 본다. 지표로 줄 세우지 않는다.
 
     Args:
         item: 색인 항목(name·code·chosung·aliases·eng).
@@ -158,13 +159,15 @@ def _rank(item: dict[str, Any], q: str, qe: str = "") -> tuple[int, str]:
     return -1, ""
 
 
-def _search(items: list[dict[str, Any]], query: str, limit: int) -> list[tuple[int, str, dict[str, Any]]]:
-    """색인에서 맞는 회사를 '얼마나 맞았나 → 이름순' 으로 고른다.
+def _search(items: list[dict[str, Any]], query: str) -> list[tuple[int, str, dict[str, Any]]]:
+    """색인에서 맞는 회사를 전부 '얼마나 맞았나 → 짧은 이름 → 이름순' 으로 늘어놓는다. 자르는 것은 부른 쪽.
+
+    같은 단계 안에서 짧은 이름(검색어가 더 많이 덮는 이름)이 먼저다 — '삼성' 의 접두 일치 21곳을 가나다순으로만
+    자르면 삼성전자가 10곳 안에 들지 않는다. 키를 넣은 터미널(`Cache.search_by_name`)과 같은 순서다.
 
     Args:
         items: 색인 항목들.
         query: 검색어(정규화 전).
-        limit: 최대 결과 수.
 
     Returns:
         (맞은 정도, 맞은 별칭, 항목) 목록. 검색어가 비면 빈 목록.
@@ -176,8 +179,23 @@ def _search(items: list[dict[str, Any]], query: str, limit: int) -> list[tuple[i
     qe = next(iter(eng_tails(query)), "") if query.isascii() else ""
     ranked = [(_rank(item, q, qe), item) for item in items]
     hits = [(r, via, item) for (r, via), item in ranked if r >= 0]
-    hits.sort(key=lambda h: (h[0], str(h[2].get("name", ""))))
-    return hits[:limit]
+    hits.sort(key=lambda h: (h[0], len(normalize_name(str(h[2].get("name", "")))), str(h[2].get("name", ""))))
+    return hits
+
+
+def count_note(total: int, shown: int) -> str:
+    """몇 곳 중 몇 곳을 보여 주는지 — 잘렸으면 '외 N곳' 까지. 다 보여 주면 빈 문자열.
+
+    Args:
+        total: 맞은 회사 수.
+        shown: 보여 주는 회사 수.
+
+    Returns:
+        `21곳 중 10곳 (외 11곳)` 같은 문구, 또는 "".
+    """
+    if total <= shown:
+        return ""
+    return f"{total}곳 중 {shown}곳 (외 {total - shown}곳)"
 
 
 def _company_brief(source: Source, item: dict[str, Any]) -> CompanyBrief:
@@ -273,40 +291,51 @@ async def search_companies(source: Source, query: str, limit: int = SEARCH_LIMIT
         )
     limit = max(1, min(int(limit), SEARCH_LIMIT_MAX))
     items = await _index_items(source)
-    hits = _search(items, query, limit)
+    hits = _search(items, query)
     if not hits and await _refresh(source):
-        hits = _search(await _index_items(source), query, limit)
+        hits = _search(await _index_items(source), query)
+    shown = hits[:limit]
+    note = "결과 순서는 '얼마나 맞았나 → 짧은 이름 → 이름순' 입니다. 지표로 줄 세운 것이 아닙니다."
+    if cut := count_note(len(hits), len(shown)):
+        note = (
+            f"맞는 상장사 {cut} 을 보여 줍니다 — 나머지는 더 정확한 이름·종목코드로 좁히거나 limit 을 늘려 찾습니다. "
+            + note
+        )
     return {
         "query": query,
-        "count": len(hits),
-        "results": [_search_hit(source, item, via) for _, via, item in hits],
-        "note": "결과 순서는 '얼마나 맞았나 → 이름순' 입니다. 지표로 줄 세운 것이 아닙니다."
+        "count": len(shown),
+        "total": len(hits),
+        "results": [_search_hit(source, item, via) for _, via, item in shown],
+        "note": note
         if hits
         else "맞는 상장사가 없습니다. 다른 표기(예: 영문 이름·종목코드·초성)로 다시 찾아 보세요.",
         "disclaimer": DISCLAIMER,
     }
 
 
-async def resolve_company(source: Source, query: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """(정확히 한 회사, 후보들). 이름이 정확히 같거나 종목코드가 같거나 후보가 하나뿐이면 그 회사.
+async def resolve_company(
+    source: Source, query: str
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], int]:
+    """(정확히 한 회사, 후보들, 맞은 수). 이름이 정확히 같거나 종목코드가 같거나 후보가 하나뿐이면 그 회사.
 
     Args:
         source: 데이터 출처.
         query: 회사 이름 또는 종목코드.
 
     Returns:
-        (정해진 색인 항목 또는 None, 후보 목록). 아무것도 없으면 (None, []).
+        (정해진 색인 항목 또는 None, 후보 목록(최대 `SEARCH_LIMIT`), 자르기 전 맞은 회사 수).
+        아무것도 없으면 (None, [], 0).
 
     Raises:
         SourceError: 색인을 받지 못했을 때.
     """
-    found, candidates = await _resolve(source, query)
+    found, candidates, total = await _resolve(source, query)
     if found is None and not candidates and await _refresh(source):
-        found, candidates = await _resolve(source, query)
-    return found, candidates
+        found, candidates, total = await _resolve(source, query)
+    return found, candidates, total
 
 
-async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]], int]:
     """`resolve_company` 의 한 번 찾기(색인을 넓히지 않는다).
 
     Args:
@@ -314,7 +343,7 @@ async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, l
         query: 회사 이름 또는 종목코드.
 
     Returns:
-        (정해진 색인 항목 또는 None, 후보 목록).
+        (정해진 색인 항목 또는 None, 후보 목록, 맞은 회사 수).
 
     Raises:
         SourceError: 색인을 받지 못했을 때.
@@ -322,39 +351,51 @@ async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, l
     items = await _index_items(source)
     q = normalize_name(query or "")
     if not q:
-        return None, []
+        return None, [], 0
     # 그대로 같음(이름·종목코드·별칭)이 하나뿐이면 그 회사 — 사이트 검색의 Enter 와 같은 규칙.
-    matched = _search(items, query, len(items))
+    matched = _search(items, query)
     exact = [item for rank, _, item in matched if rank == 0]
     if len(exact) == 1:
-        return exact[0], []
-    hits = [item for _, _, item in matched[:SEARCH_LIMIT]]
-    if len(hits) == 1 and not exact:
-        return hits[0], []
-    return None, exact or hits
+        return exact[0], [], 1
+    if exact:
+        return None, exact[:SEARCH_LIMIT], len(exact)
+    hits = [item for _, _, item in matched]
+    if len(hits) == 1:
+        return hits[0], [], 1
+    return None, hits[:SEARCH_LIMIT], len(hits)
 
 
-def _unresolved(source: Source, query: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+def _unresolved(
+    source: Source, query: str, candidates: list[dict[str, Any]], total: int | None = None
+) -> dict[str, Any]:
     """회사를 하나로 정하지 못했을 때의 결과.
 
     Args:
         source: 링크에 쓸 출처.
         query: 받은 검색어.
-        candidates: 후보들. 비면 not_found.
+        candidates: 후보들(가까운 순, 잘렸을 수 있다). 비면 not_found.
+        total: 자르기 전 맞은 회사 수. None 이면 후보 수.
 
     Returns:
-        status(ambiguous·not_found)·query·message·candidates·disclaimer 사전.
+        status(ambiguous·not_found)·query·message·total_matches·candidates·disclaimer 사전.
     """
+    total = len(candidates) if total is None else max(total, len(candidates))
     status = "ambiguous" if candidates else "not_found"
-    message = (
-        f"'{query}' 에 맞는 회사가 여럿입니다. candidates 중 하나의 종목코드(stock_code)로 다시 불러 주세요."
-        if candidates
-        else f"'{query}' 에 맞는 상장사를 찾지 못했습니다. search_companies 로 표기를 확인해 주세요."
-    )
+    if candidates:
+        cut = count_note(total, len(candidates))
+        message = (
+            f"'{query}' 에 맞는 회사가 여럿입니다"
+            + (f" — {cut}을 가까운 순으로 candidates 에 담았습니다" if cut else "")
+            + ". candidates 중 하나의 종목코드(stock_code)로 다시 불러 주세요."
+            + (" 목록에 없으면 search_companies 로 더 찾습니다." if cut else "")
+        )
+    else:
+        message = f"'{query}' 에 맞는 상장사를 찾지 못했습니다. search_companies 로 표기를 확인해 주세요."
     return {
         "status": status,
         "query": query,
         "message": message,
+        "total_matches": total,
         "candidates": [_company_brief(source, c) for c in candidates],
         "disclaimer": DISCLAIMER,
     }
@@ -721,9 +762,9 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
     company = (company or "").strip()
     if not company:
         raise ToolInputError("회사 이름 또는 6자리 종목코드를 넣어 주세요.")
-    found, candidates = await resolve_company(source, company)
+    found, candidates, total = await resolve_company(source, company)
     if found is None:
-        return _unresolved(source, company, candidates)
+        return _unresolved(source, company, candidates, total)
     code = str(found["code"])
 
     try:
@@ -748,7 +789,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
             "requested_year": year,
             "available_fiscal_year": fiscal_year,
             "message": f"공개 사이트는 사업연도 {fiscal_year} 하나만 싣습니다. {year} 사업연도 값은 여기서 줄 수 없습니다 "
-            "(작년 값은 지표마다 last_year 에 있습니다). 사용자가 개인 DART 인증키를 넣으면(직접 `fin-checkup setup` 실행, "
+            f"(작년 값은 지표마다 last_year 에 있습니다). 사용자가 개인 DART 인증키를 넣으면(직접 `{SETUP_ANYWHERE}` 실행, "
             "setup_guide 도구 참고) 다른 사업연도를 DART 에서 받아 옵니다. 로컬 모드(FIN_CHECKUP_MCP_SOURCE=local)도 있습니다.",
             "disclaimer": DISCLAIMER,
         }
@@ -853,9 +894,9 @@ async def compare_companies(source: Source, companies: list[str]) -> dict[str, A
     unresolved: list[dict[str, Any]] = []
     seen: set[str] = set()
     for q in queries:
-        found, candidates = await resolve_company(source, q)
+        found, candidates, total = await resolve_company(source, q)
         if found is None:
-            unresolved.append(_unresolved(source, q, candidates))
+            unresolved.append(_unresolved(source, q, candidates, total))
             continue
         code = str(found["code"])
         if code in seen:
@@ -1022,9 +1063,9 @@ async def recent_risk_disclosures(
 
     target = None
     if company and company.strip():
-        found, candidates = await resolve_company(source, company)
+        found, candidates, total = await resolve_company(source, company)
         if found is None:
-            return _unresolved(source, company.strip(), candidates)
+            return _unresolved(source, company.strip(), candidates, total)
         target = _company_brief(source, found)
         items = feed.for_company(target["stock_code"])
         scope = f"{target['name']}({target['stock_code']}) 의 위험 공시"
@@ -1055,11 +1096,32 @@ async def recent_risk_disclosures(
 # ── 데이터 상태 ───────────────────────────────────────────────────
 
 
-async def data_status(source: Source) -> dict[str, Any]:
+def _build_age_days(built_on: Any, today: date) -> int | None:
+    """빌드 날짜로부터 지난 날 수. 날짜가 없거나 형식이 틀리면 None.
+
+    Args:
+        built_on: build.json 의 `built_on` (YYYY-MM-DD).
+        today: 기준 날짜 (KST).
+
+    Returns:
+        지난 날 수 또는 None.
+    """
+    try:
+        return (today - date.fromisoformat(str(built_on))).days
+    except ValueError:
+        return None
+
+
+async def data_status(source: Source, today: date | None = None) -> dict[str, Any]:
     """`data_status` 도구의 결과 — 빌드 날짜·사업연도·신선도·공시 수집 기간·회사 수·출처 모드.
+
+    `build_age_days` 는 사이트 빌드(`built_on`)가 오늘(KST)로부터 며칠 전인가 — 매일 07:00 KST 에 다시 빌드하므로
+    평소 0~1 이다. 스냅샷 날짜가 오래돼도 `checked_on`(수집기가 DART 를 마지막으로 확인한 날)이 최근이면
+    새 공시가 없었을 뿐이다.
 
     Args:
         source: 데이터 출처.
+        today: 기준 날짜. None 이면 `kst_today()` (테스트가 시계를 주입한다).
 
     Returns:
         출처의 빌드 정보 중 정해진 키만 옮긴 사전(없는 키는 싣지 않는다).
@@ -1076,12 +1138,18 @@ async def data_status(source: Source) -> dict[str, Any]:
         "fiscal_years_in_data",
         "expected_fiscal_year",
         "fresh",
+        "checked_on",
+        "stages",
         "disclosures",
         "counts",
         "git_sha",
         "db_path",
     )
     status = {k: info[k] for k in keep if k in info}
+    if "built_on" in info:
+        age = _build_age_days(info["built_on"], today or kst_today())
+        if age is not None:
+            status["build_age_days"] = age
     return {
         "status": "ok",
         "source_mode": source.mode,
@@ -1090,6 +1158,8 @@ async def data_status(source: Source) -> dict[str, Any]:
         "note": "사이트는 회사마다 최신 사업연도 하나(fiscal_year)를 싣고, 성장성·작년 대비는 그 전 해와 견줍니다. "
         "fresh 가 false 면 기대한 사업연도(expected_fiscal_year)가 아직 반영되지 않은 것입니다.",
         "data_freshness": _freshness(fetched),
+        # 계산 코드의 출처(MIT) — 링크만. 사이트 build.json 이 옛 판이어도 같은 값.
+        "source_code": REPO_URL,
         "disclaimer": DISCLAIMER,
     }
 
@@ -1108,16 +1178,12 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
         버전·출처 모드·사이트 연결·키 설정 여부·개인 캐시·다음에 할 일을 담은 사전.
     """
     import sys
-    from importlib.metadata import PackageNotFoundError, version
 
+    from fin_checkup import __version__ as package_version
     from fin_checkup import onboarding
     from fin_checkup.config import Settings
 
     settings = getattr(source, "settings", None) or Settings()
-    try:
-        package_version = version("fin-checkup")
-    except PackageNotFoundError:  # pragma: no cover
-        package_version = "0"
 
     site: dict[str, Any]
     try:
@@ -1162,7 +1228,7 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
     elif not live:
         next_steps.append("키는 있지만 FIN_CHECKUP_MCP_SOURCE 가 site/local 이라 DART 에서 받지 않습니다. 비우면 사이트에 없는 연도를 받아 옵니다.")
     elif key["checked"] in {"invalid", "malformed", "ip"}:
-        next_steps.append("키가 통하지 않습니다. 사용자가 직접 `fin-checkup setup` 을 다시 실행해 키를 바꿉니다.")
+        next_steps.append(f"키가 통하지 않습니다. 사용자가 직접 `{SETUP_ANYWHERE}` 을 다시 실행해 키를 바꿉니다.")
     return {
         "status": "ok",
         "fin_checkup_version": package_version,

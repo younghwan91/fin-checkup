@@ -22,6 +22,7 @@ from fin_checkup.metrics.peers import PeerScope
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import FsDiv, Market, ReportCode
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.site.buildinfo import BUILD_JSON
 from fin_checkup.site.buildinfo import SCHEMA_VERSION as BUILD_SCHEMA_VERSION
 from fin_checkup.site.context import Site
@@ -89,6 +90,12 @@ INT = {"type": "integer"}
 NUM = {"type": "number"}
 BOOL = {"type": "boolean"}
 DATE = {"type": "string", "format": "date"}
+SOURCE_CODE = {
+    "type": "string",
+    "format": "uri",
+    "const": REPO_URL,
+    "description": "계산식·경계값을 만든 코드의 저장소 (MIT)",
+}
 CODE = {
     "type": "string",
     "pattern": CODE_PATTERN,
@@ -223,6 +230,7 @@ def schemas() -> dict[str, Any]:
                     "description": "측정 결과의 평이한 사실 문단 (평가·권유 없음)",
                 },
                 "agent_guidance": {"type": "string", "const": AGENT_GUIDANCE},
+                "source_code": SOURCE_CODE,
                 "company": _obj(
                     {
                         "name": STR,
@@ -241,6 +249,13 @@ def schemas() -> dict[str, Any]:
                         "reprt_code": _enum([r.value for r in ReportCode]),
                         "label": STR,
                         "fs_div": _enum([f.value for f in FsDiv], "CFS 연결 / OFS 개별"),
+                        "period_months": _nullable(
+                            {
+                                **INT,
+                                "description": "사업연도 한 기간의 개월 수(6개월 결산이면 6). "
+                                "분기보고서로 가를 수 없으면 null",
+                            }
+                        ),
                     }
                 ),
                 "currency": STR,
@@ -279,6 +294,7 @@ def schemas() -> dict[str, Any]:
                 "disclaimer": {"type": "string", "const": DISCLAIMER},
                 "built_on": DATE,
                 "fiscal_year": INT,
+                "source_code": SOURCE_CODE,
                 "companies": {
                     "type": "array",
                     "items": _obj(
@@ -338,7 +354,15 @@ def schemas() -> dict[str, Any]:
                     _obj({"built_on": STR, "built_at": STR, "bsns_years": {"type": "array", "items": INT}})
                 ),
                 "disclosures": _nullable(_obj({"begin": DATE, "end": DATE, "count": INT})),
+                "checked_on": _nullable(DATE),
+                "stages": _obj(
+                    {
+                        "disclosures": {"type": "string", "enum": ["ok", "failed", "skipped"]},
+                        "images": {"type": "string", "enum": ["ok", "skipped"]},
+                    }
+                ),
                 "git_sha": _nullable(STR),
+                "source_code": SOURCE_CODE,
                 "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
             },
             "빌드 메타 (build.json).",
