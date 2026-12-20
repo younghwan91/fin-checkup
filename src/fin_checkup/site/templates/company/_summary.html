@@ -1,7 +1,10 @@
 {% from "_signal.html" import mark, badge %}
 <header class="fc-summary" id="summary">
   <div class="fc-summary-title"><span class="fc-co-avatar" aria-hidden="true">{{ c.name[0] }}</span><h1>{{ c.name }} <span class="fc-code">{{ c.stock_code }}</span>{% if c.market %} <span class="fc-code">{{ c.market }}</span>{% endif %}</h1></div>
-  <p class="fc-basis">{{ c.year }}년 {{ c.report_label }} · {{ c.statement_label }} · {{ c.sector_label }} 기준</p>
+  <p class="fc-basis">{{ c.year }}년 {{ c.report_label }}{% if period_months == 6 %} (회계기간 6개월){% endif %} · {{ c.statement_label }} · {{ c.sector_label }} 기준</p>
+  {% if period_months == 6 %}
+  <p class="fc-notice">이 회사는 6개월마다 결산합니다. 매출·이익·현금흐름과 증가율·회전율·ROE·ROA는 1년이 아니라 6개월 값이고, 경계값은 1년 기준 그대로 적용했습니다 — 다른 회사와 견줄 때 감안하세요.</p>
+  {% endif %}
   {% if peer_group %}
   <p class="fc-basis">섹터 <a href="{{ url(peer_group.path) }}">{{ peer_group.info.name }}</a> (KSIC {{ peer_group.info.code }} · {{ peer_group.count }}곳)</p>
   {% endif %}
