@@ -189,6 +189,23 @@ def test_watch_add_with_an_ambiguous_name_lists_candidates(db, capsys):
         assert cache.list_watch("local") == []
 
 
+def test_ambiguous_name_says_how_many_matched_and_how_many_were_left_out(db, capsys):
+    from fin_checkup.service import CANDIDATE_LIMIT
+
+    with Cache(db) as cache:
+        cache.save_corp_codes(
+            [
+                CorpCode(corp_code=f"c{i}", corp_name=f"삼성스팩{i:02d}호", stock_code=f"9{i:05d}")
+                for i in range(20)
+            ]
+            + [CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930")]
+        )
+    assert main(["watch", "add", "삼성"]) == 1
+    out = capsys.readouterr().out
+    assert f"21곳 중 {CANDIDATE_LIMIT}곳" in out and f"외 {21 - CANDIDATE_LIMIT}곳" in out
+    assert "삼성전자 (005930)" in out  # 짧은 이름 먼저 — 가나다순이었다면 스팩 뒤로 밀렸다
+
+
 def test_watch_add_with_the_exact_name_registers(db, capsys):
     _seed_samsung(db)
     assert main(["watch", "add", "삼성전자"]) == 0

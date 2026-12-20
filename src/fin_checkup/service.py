@@ -78,6 +78,8 @@ class Resolution:
 
     corp: CorpCode | None
     candidates: list[CorpCode] = field(default_factory=list)
+    #: 자르기 전 맞은 회사 수 — 후보는 `CANDIDATE_LIMIT` 곳까지라 '21곳 중 10곳' 을 말하려면 따로 센다.
+    total: int = 0
 
 
 class CallBudgetExhausted(RuntimeError):
@@ -212,16 +214,18 @@ class CheckupService:
             keyword: 회사 이름(일부)이나 6자리 종목코드.
 
         Returns:
-            정한 회사, 또는 후보 목록(이름 짧은 순, 최대 `CANDIDATE_LIMIT`).
+            정한 회사, 또는 후보 목록(정확 → 앞부분 → 이름 안 일치, 같은 단계는 짧은 이름 먼저 — MCP
+            `search_companies` 와 같은 순서, 최대 `CANDIDATE_LIMIT`)과 자르기 전 맞은 수.
         """
         matches = self.search(keyword, limit=CANDIDATE_LIMIT)
         if len(matches) <= 1:
-            return Resolution(matches[0] if matches else None)
+            return Resolution(matches[0] if matches else None, total=len(matches))
         name = keyword.strip().casefold()
         exact = [c for c in matches if c.corp_name.strip().casefold() == name]
         if len(exact) == 1:
-            return Resolution(exact[0])
-        return Resolution(None, matches)
+            return Resolution(exact[0], total=1)
+        total = self.cache.count_by_name(keyword) if len(matches) >= CANDIDATE_LIMIT else len(matches)
+        return Resolution(None, matches, total)
 
     # ------------------------------------------------------------------
     # 재무제표
