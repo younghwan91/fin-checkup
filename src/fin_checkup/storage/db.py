@@ -49,8 +49,11 @@ CREATE TABLE IF NOT EXISTS corp_codes (
     corp_name   VARCHAR NOT NULL,
     stock_code  VARCHAR,
     modify_date VARCHAR,
-    fetched_at  TIMESTAMP NOT NULL
+    fetched_at  TIMESTAMP NOT NULL,
+    corp_eng_name VARCHAR
 );
+-- 영문 회사명은 2026-12 에 생겼다. 옛 캐시에는 열을 끝에 붙인다(새 캐시와 같은 열 순서).
+ALTER TABLE corp_codes ADD COLUMN IF NOT EXISTS corp_eng_name VARCHAR;
 CREATE INDEX IF NOT EXISTS idx_corp_codes_stock ON corp_codes(stock_code);
 
 CREATE TABLE IF NOT EXISTS companies (
@@ -388,12 +391,12 @@ class Cache:
         """
         now = datetime.now()
         deduped = {
-            c.corp_code: (c.corp_code, c.corp_name, c.stock_code, c.modify_date, now)
+            c.corp_code: (c.corp_code, c.corp_name, c.stock_code, c.modify_date, now, c.corp_eng_name)
             for c in codes
             if c.corp_code
         }
         self.conn.execute("DELETE FROM corp_codes")
-        self._bulk_insert("corp_codes", list(deduped.values()), columns=5)
+        self._bulk_insert("corp_codes", list(deduped.values()), columns=6)
         return self.count_corp_codes()
 
     def count_corp_codes(self) -> int:
@@ -425,7 +428,7 @@ class Cache:
             찾은 고유번호. 없으면 None.
         """
         row = self.conn.execute(
-            "SELECT corp_code, corp_name, stock_code, modify_date "
+            f"SELECT {_CORP_COLUMNS} "
             "FROM corp_codes WHERE stock_code = ?",
             [stock_code.strip()],
         ).fetchone()
@@ -447,7 +450,7 @@ class Cache:
         """
         kw = keyword.strip()
         rows = self.conn.execute(
-            "SELECT corp_code, corp_name, stock_code, modify_date FROM corp_codes "
+            f"SELECT {_CORP_COLUMNS} FROM corp_codes "
             "WHERE stock_code <> '' AND corp_name ILIKE ? "
             "ORDER BY CASE WHEN lower(corp_name) = lower(?) THEN 0 WHEN corp_name ILIKE ? THEN 1 ELSE 2 END, "
             "length(corp_name), corp_name LIMIT ?",
@@ -481,7 +484,7 @@ class Cache:
             종목코드가 있는 고유번호, 회사명순.
         """
         rows = self.conn.execute(
-            "SELECT corp_code, corp_name, stock_code, modify_date FROM corp_codes "
+            f"SELECT {_CORP_COLUMNS} FROM corp_codes "
             "WHERE stock_code <> '' ORDER BY corp_name"
         ).fetchall()
         return [CorpCode(**dict(zip(_CORP_FIELDS, r, strict=True))) for r in rows]
@@ -768,11 +771,11 @@ class Cache:
             (고유번호, 시장 구분 값 또는 None) 목록, 종목코드순.
         """
         rows = self.conn.execute(
-            "SELECT c.corp_code, c.corp_name, c.stock_code, c.modify_date, co.market "
+            f"SELECT {_CORP_COLUMNS_C}, co.market "
             "FROM corp_codes c LEFT JOIN companies co ON co.corp_code = c.corp_code "
             "WHERE c.stock_code <> '' ORDER BY c.stock_code, c.corp_code"
         ).fetchall()
-        return [(CorpCode(**dict(zip(_CORP_FIELDS, r[:4], strict=True))), r[4]) for r in rows]
+        return [(CorpCode(**dict(zip(_CORP_FIELDS, r[:-1], strict=True))), r[-1]) for r in rows]
 
     def list_listed_with_statements(
         self, bsns_year: int, reprt_code: ReportCode = ReportCode.ANNUAL
@@ -790,7 +793,7 @@ class Cache:
             상장사 고유번호, 종목코드순.
         """
         rows = self.conn.execute(
-            "SELECT c.corp_code, c.corp_name, c.stock_code, c.modify_date FROM corp_codes c "
+            f"SELECT {_CORP_COLUMNS_C} FROM corp_codes c "
             "JOIN companies co ON co.corp_code = c.corp_code "
             f"WHERE c.stock_code <> '' AND co.{_LISTED_SQL} AND EXISTS ("
             "  SELECT 1 FROM statement_lines s WHERE s.corp_code = c.corp_code "
@@ -1462,4 +1465,7 @@ for _name, _attr in list(vars(Cache).items()):
 del _name, _attr
 
 
-_CORP_FIELDS = ("corp_code", "corp_name", "stock_code", "modify_date")
+_CORP_FIELDS = ("corp_code", "corp_name", "stock_code", "modify_date", "corp_eng_name")
+#: `_CORP_FIELDS` 순서의 SELECT 열. 영문명이 없는 옛 행(NULL)은 빈 문자열로.
+_CORP_COLUMNS = "corp_code, corp_name, stock_code, modify_date, coalesce(corp_eng_name, '')"
+_CORP_COLUMNS_C = "c.corp_code, c.corp_name, c.stock_code, c.modify_date, coalesce(c.corp_eng_name, '')"

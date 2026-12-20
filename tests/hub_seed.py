@@ -13,7 +13,12 @@ from __future__ import annotations
 from fin_checkup.models import AccountLine, Company, CorpCode, FsDiv, Market, RawStatements, ReportCode
 from fin_checkup.storage import Cache
 
-SAMSUNG = CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930")
+SAMSUNG = CorpCode(
+    corp_code="00126380",
+    corp_name="삼성전자",
+    stock_code="005930",
+    corp_eng_name="SAMSUNG ELECTRONICS CO,.LTD",
+)
 KB = CorpCode(corp_code="00688996", corp_name="KB금융", stock_code="105560")
 HLB = CorpCode(corp_code="00400000", corp_name="에이치엘비", stock_code="028300")
 NO_DATA = CorpCode(corp_code="00999999", corp_name="재무없음", stock_code="123456")

@@ -18,7 +18,15 @@ from fin_checkup.clock import KST, kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, explainers, get_disclosure_explainer, get_explainer, why_color
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
-from fin_checkup.mcp.schemas import CompanyBrief, DeltaView, DisclosureView, MetricView, PeerView, SignalView
+from fin_checkup.mcp.schemas import (
+    CompanyBrief,
+    DeltaView,
+    DisclosureView,
+    MetricView,
+    PeerView,
+    SearchHit,
+    SignalView,
+)
 from fin_checkup.metrics import engine
 from fin_checkup.metrics.basis import THRESHOLD_BASIS_EN, THRESHOLD_BASIS_KO
 from fin_checkup.metrics.engine import Category, Metric
@@ -26,7 +34,7 @@ from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.onboarding import REPO_URL, SETUP_ANYWHERE
-from fin_checkup.site.hangul import normalize_name
+from fin_checkup.site.hangul import eng_tails, jamo_match, normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
 MAX_COMPARE = 4
@@ -116,33 +124,58 @@ class ToolInputError(ValueError):
 # ── 회사 찾기 ─────────────────────────────────────────────────────
 
 
-def _rank(item: dict[str, Any], q: str) -> int:
+def _rank(item: dict[str, Any], q: str, qe: str = "") -> tuple[int, str]:
     """`static/search.js` 의 rank 와 같은 단계 — 얼마나 맞았나만 본다. 지표로 줄 세우지 않는다.
 
     Args:
-        item: 색인 항목(name·code·chosung).
+        item: 색인 항목(name·code·chosung·aliases·eng).
         q: 정규화한 검색어.
+        qe: 영문 검색어를 영숫자만 남긴 것(한글이 섞인 검색어면 "").
 
     Returns:
-        0 정확히 같음 · 1 앞부분 · 2 이름 안 · 3 초성 앞부분 · 4 초성 안. 안 맞으면 -1.
+        (맞은 정도, 맞은 별칭·영문명 — 그것으로 맞지 않았으면 ""). 맞은 정도는 0 이름·종목코드·별칭·
+        영문명이 그대로 같음 · 1 이름·종목코드의 앞부분(조합 중인 글자 포함) · 2 별칭·영문명의 앞부분 ·
+        3 이름 안(글자 경계)·영문명의 다른 낱말부터·숫자 3자리 이상이 종목코드 안 · 4 초성 앞부분 ·
+        5 초성 안. 안 맞으면 -1.
     """
     name = normalize_name(str(item.get("name", "")))
     code = str(item.get("code", "")).lower()
     cho = str(item.get("chosung") or "")
+    raw_aliases = [str(a) for a in item.get("aliases") or []]
+    aliases = [normalize_name(a) for a in raw_aliases]
+    eng = str(item.get("eng") or "")
+    tails = eng_tails(eng)
     if name == q or code == q:
-        return 0
+        return 0, ""
+    for raw, alias in zip(raw_aliases, aliases, strict=True):
+        if alias == q:
+            return 0, raw
+    if qe and tails and tails[0] == qe:
+        return 0, eng
     if name.startswith(q) or code.startswith(q):
-        return 1
-    if q in name:
-        return 2
+        return 1, ""
+    in_name = jamo_match(name, q)
+    if in_name == 0:
+        return 1, ""
+    for raw, alias in zip(raw_aliases, aliases, strict=True):
+        if alias.startswith(q) or jamo_match(alias, q) == 0:
+            return 2, raw
+    if qe and tails and tails[0].startswith(qe):
+        return 2, eng
+    if in_name == 1 or q in name[1:]:
+        return 3, ""
+    if qe and any(t.startswith(qe) for t in tails[1:]):
+        return 3, eng
+    if q.isdigit() and len(q) >= 3 and q in code[1:]:
+        return 3, ""
     if cho.startswith(q):
-        return 3
+        return 4, ""
     if q in cho:
-        return 4
-    return -1
+        return 5, ""
+    return -1, ""
 
 
-def _search(items: list[dict[str, Any]], query: str) -> list[tuple[int, dict[str, Any]]]:
+def _search(items: list[dict[str, Any]], query: str) -> list[tuple[int, str, dict[str, Any]]]:
     """색인에서 맞는 회사를 전부 '얼마나 맞았나 → 짧은 이름 → 이름순' 으로 늘어놓는다. 자르는 것은 부른 쪽.
 
     같은 단계 안에서 짧은 이름(검색어가 더 많이 덮는 이름)이 먼저다 — '삼성' 의 접두 일치 21곳을 가나다순으로만
@@ -153,13 +186,16 @@ def _search(items: list[dict[str, Any]], query: str) -> list[tuple[int, dict[str
         query: 검색어(정규화 전).
 
     Returns:
-        (맞은 정도, 항목) 목록. 검색어가 비면 빈 목록.
+        (맞은 정도, 맞은 별칭, 항목) 목록. 검색어가 비면 빈 목록.
     """
     q = normalize_name(query or "")
     if not q:
         return []
-    hits = [(r, item) for item in items if (r := _rank(item, q)) >= 0]
-    hits.sort(key=lambda h: (h[0], len(normalize_name(str(h[1].get("name", "")))), str(h[1].get("name", ""))))
+    # 영문으로 친 검색어만 영문명과 견준다 — search.js 와 같다.
+    qe = next(iter(eng_tails(query)), "") if query.isascii() else ""
+    ranked = [(_rank(item, q, qe), item) for item in items]
+    hits = [(r, via, item) for (r, via), item in ranked if r >= 0]
+    hits.sort(key=lambda h: (h[0], len(normalize_name(str(h[2].get("name", "")))), str(h[2].get("name", ""))))
     return hits
 
 
@@ -196,6 +232,20 @@ def _company_brief(source: Source, item: dict[str, Any]) -> CompanyBrief:
         "sector": item.get("sector"),
         "page_url": f"{source.base_url}c/{code}/",
     }
+
+
+def _search_hit(source: Source, item: dict[str, Any], via: str) -> SearchHit:
+    """검색 결과 한 줄 — 회사 한 줄 + 맞은 별칭.
+
+    Args:
+        source: 링크에 쓸 출처.
+        item: 색인 항목.
+        via: 맞은 별칭(공시 이름과 다른 이름, 예: 현대차 → 현대자동차). 별칭으로 맞지 않았으면 "".
+
+    Returns:
+        `CompanyBrief` 필드와 `matched_alias`(없으면 None).
+    """
+    return {**_company_brief(source, item), "matched_alias": via or None}
 
 
 async def _index_items(source: Source) -> list[dict[str, Any]]:
@@ -271,7 +321,7 @@ async def search_companies(source: Source, query: str, limit: int = SEARCH_LIMIT
         "query": query,
         "count": len(shown),
         "total": len(hits),
-        "results": [_company_brief(source, item) for _, item in shown],
+        "results": [_search_hit(source, item, via) for _, via, item in shown],
         "note": note
         if hits
         else "맞는 상장사가 없습니다. 다른 표기(예: 영문 이름·종목코드·초성)로 다시 찾아 보세요.",
@@ -318,12 +368,14 @@ async def _resolve(source: Source, query: str) -> tuple[dict[str, Any] | None, l
     q = normalize_name(query or "")
     if not q:
         return None, [], 0
-    exact = [i for i in items if normalize_name(str(i.get("name", ""))) == q or str(i.get("code")) == q]
+    # 그대로 같음(이름·종목코드·별칭)이 하나뿐이면 그 회사 — 사이트 검색의 Enter 와 같은 규칙.
+    matched = _search(items, query)
+    exact = [item for rank, _, item in matched if rank == 0]
     if len(exact) == 1:
         return exact[0], [], 1
     if exact:
         return None, exact[:SEARCH_LIMIT], len(exact)
-    hits = [item for _, item in _search(items, query)]
+    hits = [item for _, _, item in matched]
     if len(hits) == 1:
         return hits[0], [], 1
     return None, hits[:SEARCH_LIMIT], len(hits)

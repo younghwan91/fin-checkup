@@ -495,7 +495,7 @@ class LocalSource:
             SourceError: 캐시 DB 를 열지 못할 때.
         """
         if self._index is None:
-            from fin_checkup.site.hangul import chosung
+            from fin_checkup.site.aliases import search_fields
 
             year = self.latest_year()
             corps = self._open().list_listed_with_statements(year)
@@ -505,7 +505,7 @@ class LocalSource:
                     "code": c.stock_code,
                     "market": None,
                     "sector": None,
-                    "chosung": chosung(c.corp_name).lower(),
+                    **search_fields(c.stock_code, c.corp_name, c.corp_eng_name),
                 }
                 for c in sorted(corps, key=lambda c: c.corp_name)
             ]
