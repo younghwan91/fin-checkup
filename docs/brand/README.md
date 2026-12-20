@@ -14,8 +14,10 @@
 | 마크 PNG 512 · 256 · 128 | [512](logo-mark-512.png) · [256](logo-mark-256.png) · [128](logo-mark-128.png) | [512](logo-mark-dark-512.png) · [256](logo-mark-dark-256.png) · [128](logo-mark-dark-128.png) |
 | 워드마크 (마크 + 이름 + 재무제표 신호등) | [logo-wordmark.svg](logo-wordmark.svg) | [logo-wordmark-dark.svg](logo-wordmark-dark.svg) |
 
-README 그림(`docs/images/`): 배너 `banner*.png`·소셜 미리보기 `social-preview.png` 는 `uv run python scripts/brand_images.py`,
-데모 `demo.gif` 는 라이브 사이트를 눌러 찍는 `uv run python scripts/record_demo.py` 로 다시 만듭니다.
+README 그림(`docs/images/`): 히어로 배너 `banner*.png`·소셜 미리보기 `social-preview.png` 는 `uv run python scripts/brand_images.py`,
+데모 `demo.gif`(밝은)·`demo-dark.gif`(어두운) 는 라이브 사이트를 눌러 찍는 `uv run python scripts/record_demo.py` 로 다시 만듭니다.
+배너·소셜 미리보기의 측정값(삼성전자 영업이익률)은 MCP 픽스처 `tests/fixtures/mcp/api_c_005930.json` 에서 읽으므로, 픽스처를 새로 뜨면
+두 스크립트를 다시 돌립니다. 기준(12초·1MB, 신호색 고정, 안 쓰는 그림 없음)은 `tests/test_readme_images.py` 가 지킵니다.
 
 **오너가 할 일:** [`docs/images/social-preview.png`](../images/social-preview.png)(1280×640)를 저장소 **Settings → General → Social preview** 에
 올립니다 — GitHub API 로는 올릴 수 없습니다.

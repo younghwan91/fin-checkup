@@ -17,8 +17,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from fin_checkup.alerts.classify import classify
-from fin_checkup.alerts.worker import WATCH_TYPES
+from fin_checkup.alerts.classify import WATCH_TYPES, classify
 from fin_checkup.clock import kst_now, kst_today
 from fin_checkup.dart.client import DartClient
 

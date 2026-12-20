@@ -12,9 +12,10 @@ name: CI
 # `test` 잡 id 와 매트릭스 이름은 그대로 둔다: 브랜치 보호가 "test (3.11)"·"test (3.13)" 을 필수 검사로 걸 수 있다.
 # `ruff format` 검사는 넣지 않는다 — 기존 파일 39개가 포맷과 어긋나 있고 일부러 강제하지 않는다(CLAUDE.md).
 
+# develop 도 — 필수 검사 뒤의 워크플로는 develop 대상 PR·병합에서도 돌아야 한다.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -99,6 +100,18 @@ jobs:
           else
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+          fi
+
+      # 브라우저 테스트(tests/site_browser.py)가 Chromium 으로 빌드한 사이트를 연다 — 카드 높이·검색·공유 등.
+      # 이 단계가 없던 동안 그 테스트가 전부 건너뛰었다. 이제 CI(환경변수 CI)에선 건너뛰면 실패한다.
+      # 버전은 lock 의 playwright 가 정한다(uv run). --with-deps 는 시스템 라이브러리를 sudo apt 로 까는데,
+      # GitHub 러너에서만 쓴다 — 로컬 pre-push(ci-local)는 sudo 가 없고 라이브러리는 이미 깔려 있다.
+      - name: Chromium (브라우저 테스트)
+        run: |
+          if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            uv run playwright install --with-deps chromium
+          else
+            uv run playwright install chromium
           fi
 
       - name: pytest

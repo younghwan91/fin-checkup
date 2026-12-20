@@ -21,7 +21,7 @@ KEY_PLACEHOLDER = "<본인 OpenDART 인증키 — 사용자가 직접 입력>"
 RULES_FOR_AGENT: tuple[str, ...] = (
     "인증키를 채팅에 붙여 넣으라고 하지 않는다. 사용자가 붙여 넣으면 쓰지 말고, 그 키는 「인증키 관리」에서 다시 받으라고 권한다.",
     "인증키를 명령줄 인자·에이전트가 실행하는 명령에 넣지 않는다 (명령 기록·대화 기록에 남는다).",
-    "`.env`·설정 파일의 키 값을 cat·출력·요약하지 않는다. 확인은 setup_status 또는 `fin-checkup setup --check` 로만.",
+    f"`.env`·설정 파일의 키 값을 cat·출력·요약하지 않는다. 확인은 setup_status 또는 `{onboarding.SETUP_ANYWHERE} --check` 로만.",
     "`.env` 를 git 에 커밋하지 않는다.",
     "설치 명령(uv 설치)·설정 파일 수정은 무엇을 바꾸는지 먼저 보여 주고, 사용자가 좋다고 한 뒤에 한다.",
     "인증키는 본인 것만 쓴다 — 남의 키를 받거나 나눠 쓰지 않는다 (OpenDART 이용약관 제19조).",
@@ -120,7 +120,8 @@ CLIENTS: dict[str, dict[str, Any]] = {
         "env_alternative": {
             "title": "환경변수로 넘기기 (선택) — 사용자가 설정 파일을 직접 고친다",
             "snippet": _mcp_servers_block({"DART_API_KEY": KEY_PLACEHOLDER}),
-            "detail": "에이전트가 이 파일에 키를 쓰지 않는다. 사용자 설정 파일(`fin-checkup setup`)을 쓰면 여기엔 키가 필요 없다.",
+            "detail": "에이전트가 이 파일에 키를 쓰지 않는다. "
+            f"사용자 설정 파일(`{onboarding.SETUP_ANYWHERE}` 이 넣는 곳)을 쓰면 여기엔 키가 필요 없다.",
         },
         "notes": [
             "GUI 앱은 셸 PATH 를 못 볼 수 있다 — uvx 를 못 찾으면 command 에 절대경로(`which uvx` / `where uvx`)를 넣는다.",
