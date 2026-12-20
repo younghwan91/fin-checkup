@@ -89,7 +89,7 @@ def _market_outputs(site: Site, label: str) -> Iterator[Output]:
     Yields:
         PNG 출력 (`market_og_specs` 순서).
     """
-    deck = market_deck(site.companies, site.year)
+    deck = market_deck(site.current_companies, site.year)
     fonts = incremental.fonts_id(site.fonts)
     head = (deck.year, deck.total, deck.sector_labels)
     for path, metric, kicker in market_og_specs(deck):

@@ -356,7 +356,9 @@ def schemas() -> dict[str, Any]:
                 ),
                 "git_sha": _nullable(STR),
                 "source_code": SOURCE_CODE,
-                "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
+                "counts": _obj(
+                    {"companies": INT, "pending": INT, "skipped": INT, "pages": INT, "files": INT}
+                ),
             },
             "빌드 메타 (build.json).",
         ),
