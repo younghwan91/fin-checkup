@@ -432,7 +432,9 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 /* ── 회사 페이지 ──────────────────────────────────────── */
 
 .fc-summary { padding: .4rem 0 .6rem; }
-.fc-summary h1 { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+/* 아바타는 h1 밖 — 안에 두면 h1 글자가 "삼삼성전자" 가 된다(가드 a11y). */
+.fc-summary-title { display: flex; align-items: center; gap: .55rem; margin: 1.3rem 0 .45rem; }
+.fc-summary h1 { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: 0; }
 .fc-co-avatar {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 2.05rem; height: 2.05rem; border-radius: 9px;
@@ -833,6 +835,12 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-watch-remove:hover, .fc-compare-remove:hover, .fc-watch-clear:hover {
   background: var(--tint-red); border-color: var(--sig-red); color: var(--ink);
 }
+/* /agents/ 코드 상자 + 복사 버튼 (static/copy.js) */
+.fc-copy-box { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin: .2rem 0 .7rem; }
+.fc-copy-box pre { flex: 1 1 100%; margin: 0; }
+.fc-copy-button { font-size: .8rem; padding: .22rem .7rem; }
+.fc-copy-status { font-size: .85rem; color: var(--ink-muted); }
+.fc-repo-line { font-weight: 600; }
 .fc-share { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .fc-share-field {
   font: inherit; font-size: .85rem; min-width: 16rem; max-width: 100%;
