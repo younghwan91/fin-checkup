@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from fin_checkup.api import create_app
 from fin_checkup.config import Settings
+from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.models import AccountLine, Company, CorpCode, FsDiv, RawStatements, ReportCode
 from fin_checkup.storage import Cache
 
@@ -238,7 +239,7 @@ def test_itemized_capex_note_reaches_the_api(client, cache, api_key):
 
 def test_checkup_response_always_carries_the_disclaimer(client, api_key):
     body = client.get("/checkup/005930", headers=auth(api_key)).json()
-    assert "투자권유" in body["disclaimer"]
+    assert body["disclaimer"] == DISCLAIMER
 
 
 def test_bank_is_reported_with_its_sector(client, api_key):
