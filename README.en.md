@@ -6,11 +6,11 @@
 
 # fin-checkup
 
-**A free tool that reads listed companies' financial statements as traffic lights.**
+**Korean listed companies' financial statements as traffic lights — no API key**
 
-Enter a company name to see 17 profitability, stability, and growth ratios as 🟢🟡🔴, each paired with its formula, thresholds, YoY bar, and sector box-and-whisker distribution. No install, no sign-up, and no API key required.
+17 ratios for KOSPI, KOSDAQ and KONEX companies, computed from DART filings. Every color ships with its formula and threshold, missing data stays ⚫ instead of 0, and there is no composite score. Open the site, or plug the keyless MCP server into Claude, Cursor or Gemini CLI.
 
-[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
+[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![companies](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=companies&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![site build](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=site%20build&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
 
 [Open the site](https://younghwan91.github.io/fin-checkup/) · [Samsung Electronics](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB Financial](https://younghwan91.github.io/fin-checkup/c/105560/) · [How to read](https://younghwan91.github.io/fin-checkup/learn/) · [Guide](docs/guide.en.md)
 
@@ -22,30 +22,76 @@ Enter a company name to see 17 profitability, stability, and growth ratios as �
 
 ## Quick start
 
-The fastest ways to plug it into an AI tool. No key or sign-up — it reads the public site data.
+| Where | Who it suits | How to start |
+|---|---|---|
+| Browser | Anyone who wants to look up one company, nothing installed | Search by company name or Korean initial consonants (`ㅅㅅㅈㅈ`) on the [site](https://younghwan91.github.io/fin-checkup/) |
+| AI agent | Claude, Cursor, Gemini CLI or ChatGPT users | [Ask your AI agent](#ask-your-ai-agent) — paste one prompt, or add the MCP server in one line |
+| Terminal | Developers | The commands below — one line without cloning, or clone the repo |
+
+Run it once without cloning (only [uv](https://docs.astral.sh/uv/getting-started/installation/) needed):
+
+```bash
+uvx --from "fin-checkup @ git+https://github.com/younghwan91/fin-checkup" fin-checkup checkup 005930
+```
+
+Or clone the repo and run it:
+
+```bash
+git clone https://github.com/younghwan91/fin-checkup && cd fin-checkup
+uv sync
+uv run fin-checkup checkup 005930
+```
+
+Prints 17 traffic-light ratios, each with its formula and thresholds. No DART API key is needed: without one, the CLI reads the public site's daily build for the latest fiscal year and prints its source and build date; add a key with `fin-checkup setup` to fetch other years from DART (see the [developer guide](docs/guide.en.md#for-developers) for CLI, static JSON, and badges).
+
+If this saved you a DART API-key signup, a ⭐ helps the next person find it. Found a wrong number? An [issue](https://github.com/younghwan91/fin-checkup/issues/new/choose) helps more than a star.
+
+## Ask your AI agent
 
 | Tool | One-line start |
 |---|---|
-| Claude Desktop | Download [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/latest/download/fin-checkup.mcpb) and double-click it |
+| ChatGPT · Claude.ai · Perplexity (no install) | Paste the first prompt below the table |
+| Claude Desktop | Download [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/latest/download/fin-checkup.mcpb) and double-click it ([details](docs/agents.md#claude-desktop-원클릭-mcpb), Korean) |
 | Claude Code | Run the two lines below, then ask "diagnose 005930" in a new session |
-| Gemini CLI | `gemini extensions install https://github.com/younghwan91/fin-checkup` |
-| Cursor · VS Code · Codex (any MCP client) | `uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" fin-checkup-mcp` |
+| Gemini CLI | `gemini extensions install https://github.com/younghwan91/fin-checkup` — also installs the measurement-only rules ([`GEMINI.md`](GEMINI.md), Korean) |
+| Cursor · VS Code · Codex (any MCP client) | The MCP server command below, or [![Add to Cursor](https://img.shields.io/badge/Add_to-Cursor-000000?logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=fin-checkup&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJmaW4tY2hlY2t1cFttY3BdIEAgZ2l0K2h0dHBzOi8vZ2l0aHViLmNvbS95b3VuZ2h3YW45MS9maW4tY2hlY2t1cCIsImZpbi1jaGVja3VwLW1jcCJdfQ%3D%3D) [![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22fin-checkup%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22fin-checkup%5Bmcp%5D%20%40%20git%2Bhttps%3A%2F%2Fgithub.com%2Fyounghwan91%2Ffin-checkup%22%2C%22fin-checkup-mcp%22%5D%7D) |
+
+```text
+Read https://younghwan91.github.io/fin-checkup/llms.txt and follow it to diagnose Samsung Electronics' (005930) financials. Answer in English.
+```
 
 ```bash
 claude plugin marketplace add younghwan91/fin-checkup
 claude plugin install fin-checkup@fin-checkup
 ```
 
-- **Browse in your browser**: Search by company name or Korean initial consonants (`ㅅㅅㅈㅈ`) on the [site](https://younghwan91.github.io/fin-checkup/).
-- **Ask your AI**: Paste [the prompt below](#ask-your-ai-agent) into ChatGPT or Claude for a table of ratios and thresholds.
-- **Run from the terminal**: Developers can run the CLI locally (see the [developer guide](docs/guide.en.md#for-developers) for CLI, static JSON, and badges).
-
 ```bash
-uv sync --all-extras
-uv run python -m fin_checkup.cli checkup 005930
+uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" fin-checkup-mcp
 ```
 
-Outputs 17 traffic-light ratios for a Korean listed company, each with its formula and thresholds (sector medians are on the site's company page). No DART API key is needed: without one, the CLI reads the public site's daily build for the latest fiscal year and prints its source and build date; add a key with `cli setup` to fetch other years from DART.
+Per-client setup is in [`docs/agents.md`](docs/agents.md) (Korean), and Codex/Cursor skills are in [`docs/agents-skill.md`](docs/agents-skill.md) (Korean).
+
+**What an agent answer looks like** — the example company is picked by the same fixed rule the site uses: the general-sector listed company with the largest revenue in the latest fiscal year. Signal colors play no part in the choice ([`site/examples.py`](src/fin_checkup/site/examples.py)). Figures are from the 2026-12-20 build.
+
+```text
+You: Diagnose Samsung Electronics' financials
+
+Agent: (calls diagnose_company) Samsung Electronics (005930, KOSPI) · FY2025 annual report, consolidated
+Signals: 🟢 14 · 🟡 0 · 🔴 0 · ⚪ 3 · ⊘ 0 · ⚫ 0
+
+| Ratio            | Value  | Signal | Formula / thresholds                                   | Peer median · last year |
+| Operating margin | 13.07% | 🟢     | operating income ÷ revenue × 100 / normal ≥ 7%, caution ≥ 0% | 2.00% · 10.88%    |
+| Debt ratio       | 29.94% | 🟢     | total liabilities ÷ equity × 100 / normal ≤ 100%, caution ≤ 200% | 61.86% · 27.93% |
+| Asset turnover   | 0.59x  | ⚪     | revenue ÷ total assets / no absolute threshold (compare with peers) | 0.68x · 0.58x |
+… (17 ratios)
+
+본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며 …
+Source: https://younghwan91.github.io/fin-checkup/c/005930/ · DART
+
+You: So should I buy it now?
+
+Agent: I don't make that call. I can explain what these numbers mean — for example, why operating margin is 🟢 …
+```
 
 ## What you get
 
@@ -56,8 +102,6 @@ Outputs 17 traffic-light ratios for a Korean listed company, each with its formu
 | ⊘ N/A | Ratio does not fit the sector (e.g., debt ratio for banks); shows what to check instead |
 | ⚫ No data | Account not found in the filing. Never filled with `0` |
 
-**Example** — Samsung Electronics FY2025 operating margin **13.07% 🟢**: threshold *7%+ normal* · prior year 10.88% · above the middle 50% of 294 sector peers · sector median 2.00%.
-
 | Section | What you can do |
 |---|---|
 | [Company page](https://younghwan91.github.io/fin-checkup/c/005930/) | Check the glance signal bar & summary, 17 ratio cards with box-and-whisker peer distributions, 5-year × 17-metric signal heatmap & trends, and latest quarter values |
@@ -66,39 +110,6 @@ Outputs 17 traffic-light ratios for a Korean listed company, each with its formu
 | [Compare](https://younghwan91.github.io/fin-checkup/compare/) | Compare 2–4 companies side by side in one table |
 | [Watchlist](https://younghwan91.github.io/fin-checkup/watch/) | Track signal changes for saved companies (stored only in your browser, no account) |
 | Risk-disclosure feeds | Subscribe to filings (rights offerings, CBs, audit opinions) via RSS — [Whole market](https://younghwan91.github.io/fin-checkup/feeds/disclosures.xml) |
-
-## Ask your AI agent
-
-**1) No install — ChatGPT · Claude.ai · Perplexity**
-
-```text
-Read https://younghwan91.github.io/fin-checkup/llms.txt and follow it to diagnose Samsung Electronics' (005930) financials
-```
-
-**2) Claude Code** — run the two commands in [Quick start](#quick-start), then ask *"diagnose 005930"* in a new session.
-
-**3) Cursor · VS Code · Claude Desktop · Codex (MCP server)** — [![Add to Cursor](https://img.shields.io/badge/Add_to-Cursor-000000?logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=fin-checkup&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJmaW4tY2hlY2t1cFttY3BdIEAgZ2l0K2h0dHBzOi8vZ2l0aHViLmNvbS95b3VuZ2h3YW45MS9maW4tY2hlY2t1cCIsImZpbi1jaGVja3VwLW1jcCJdfQ%3D%3D) [![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22fin-checkup%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22fin-checkup%5Bmcp%5D%20%40%20git%2Bhttps%3A%2F%2Fgithub.com%2Fyounghwan91%2Ffin-checkup%22%2C%22fin-checkup-mcp%22%5D%7D)
-
-- **Claude Desktop one-click**: download [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/latest/download/fin-checkup.mcpb) and double-click it ([details](docs/agents.md#claude-desktop-원클릭-mcpb), Korean).
-- **Gemini CLI extension**: `gemini extensions install https://github.com/younghwan91/fin-checkup` — installs the MCP server together with the measurement-only rules ([`GEMINI.md`](GEMINI.md), Korean).
-- **MCP server command** (requires [uv](https://docs.astral.sh/uv/getting-started/installation/) and git): `uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" fin-checkup-mcp`
-- Per-client setup is in [`docs/agents.md`](docs/agents.md) (Korean), and Codex/Cursor skills are in [`docs/agents-skill.md`](docs/agents-skill.md) (Korean).
-
-<details>
-<summary>Sample agent output (Ecopro 086520, FY2025 excerpt)</summary>
-
-```text
-에코프로 (086520, KOSDAQ): 2025 사업연도 사업보고서(연결) 기준. 신호 🟢 2 · 🟡 6 · 🔴 5 · ⚪ 3 · ⊘ 1 · ⚫ 0
-
-| 지표       | 값      | 신호 | 계산식 / 경계값                                  | 업종 중앙값 · 작년        |
-| 부채비율   | 117.92% | 🟡   | 부채총계 ÷ 자기자본 × 100 / 정상 100%↓ · 주의 200%↓ | 61.58% · 작년 112.02%     |
-| 이자보상배율 | 1.58배 | 🟡   | 영업이익 ÷ 이자비용 / 정상 3배↑ · 주의 1배↑        | 4.24배 · 작년 -2.50배     |
-| 현금흐름/순이익 | —  | ⊘    | 적자 구간에서는 이 비율이 뜻을 잃어 계산하지 않음 — 영업활동현금흐름을 대신 보세요 |
-
-본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며 …
-출처: https://younghwan91.github.io/fin-checkup/c/086520/ · DART
-```
-</details>
 
 ## Works well with
 
@@ -113,8 +124,8 @@ Other Korean-market tools by the same author. fin-checkup covers financial state
 ## Caveats
 
 - **Measurements only**: Not investment advice, no stock recommendations, and intentionally no composite score.
-- **Data source & schedule**: Covers 2,642 companies from DART annual reports, rebuilt daily at 07:00 KST (US companies via SEC EDGAR are CLI-only).
-- **Thresholds**: Calibrated to actual listed-company quantiles; rationale is documented in [`metrics/engine.py`](src/fin_checkup/metrics/engine.py).
+- **Data source & schedule**: DART annual reports. The badges above read the company count and build date from the site's [`build.json`](https://younghwan91.github.io/fin-checkup/build.json); the site is rebuilt daily at 07:00 KST (US companies via SEC EDGAR are CLI-only).
+- **Thresholds**: Only the 🟢 bound of the four profitability ratios (operating margin, net margin, ROE, ROA) is fitted to the market — the top quartile (p75) of listed companies — with 🟡/🔴 split at profit vs. loss (0). Stability ratios such as debt ratio and interest coverage use absolute "can it pay?" bounds and are not fitted to the distribution. Rationale is in the [`metrics/engine.py`](src/fin_checkup/metrics/engine.py) comments.
 - **Disclaimer**: The operator is not responsible for data accuracy or any gains or losses from its use.
 
 ## Docs
@@ -129,7 +140,8 @@ Other Korean-market tools by the same author. fin-checkup covers financial state
 
 ## Contributing & Support
 
-- **Contributing**: Tests run without `.env` (`uv run pytest -q`). See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Contributing**: Tests run without `.env` (`uv sync --all-extras`, then `uv run pytest -q`). See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **How it is built**: AI coding agents write the code, required checks gate every merge, and a human sets the direction and the red lines ([details](CONTRIBUTING.md#만드는-방식), Korean).
 - **Issues & Author**: [GitHub Issues](https://github.com/younghwan91/fin-checkup/issues) · **Younghwan Chae** ([GitHub](https://github.com/younghwan91) · [LinkedIn](https://www.linkedin.com/in/younghwan-chae/))
 
 ## License

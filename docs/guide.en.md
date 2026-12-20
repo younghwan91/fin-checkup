@@ -23,13 +23,13 @@ No. It only shows **measurements** calculated from filed numbers using published
 <details>
 <summary>Where does the data come from and when is it updated?</summary>
 
-Annual business reports from Korea's Financial Supervisory Service electronic disclosure system (DART). It covers 2,642 companies (829 KOSPI · 1,798 KOSDAQ · 15 KONEX) with 2025 figures and historical trends back to 2021. The site is rebuilt daily at 07:00 KST: risk disclosures update daily, and financial statements update when new annual reports are filed. Browsers and AI agents only read this static site.
+Annual business reports from Korea's Financial Supervisory Service electronic disclosure system (DART). It covers KOSPI, KOSDAQ and KONEX companies with figures for the latest fiscal year and trends over the last five fiscal years. The company count, fiscal year and build date are written to [`build.json`](https://younghwan91.github.io/fin-checkup/build.json) (`counts.companies`, `fiscal_year`, `built_on`) on every build. The site is rebuilt daily at 07:00 KST: risk disclosures update daily, and financial statements update when new annual reports are filed. Browsers and AI agents only read this static site.
 </details>
 
 <details>
 <summary>Who sets the thresholds (🟢/🟡/🔴 boundaries)?</summary>
 
-They are not copied from textbook rules of thumb — they are calibrated to actual listed-company distributions (quantiles). Rationale is documented in [`metrics/engine.py`](../src/fin_checkup/metrics/engine.py), and every ratio shows its thresholds inline. Same-sector peer comparison uses the first two digits of the KSIC industry code; if fewer than 5 peers exist in a group, it compares against all listed companies.
+Only the 🟢 bound of the four profitability ratios (operating margin, net margin, ROE, ROA) is fitted to the market: the top quartile (p75) of listed companies, with 🟡/🔴 split at profit vs. loss (0). Stability ratios such as debt ratio and interest coverage use absolute "can it pay?" bounds and are not fitted to the distribution. Rationale is documented in [`metrics/engine.py`](../src/fin_checkup/metrics/engine.py), and every ratio shows its thresholds inline. Same-sector peer comparison uses the first two digits of the KSIC industry code; if fewer than 5 peers exist in a group, it compares against all listed companies.
 </details>
 
 <details>
