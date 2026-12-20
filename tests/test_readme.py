@@ -234,3 +234,13 @@ def test_hand_written_examples_share_one_fiscal_year():
     found = {rel: re.findall(pat, _read(rel), re.M) for rel, pat in patterns.items()}
     assert all(found.values()), found
     assert len({y for ys in found.values() for y in ys}) == 1, found
+
+
+@pytest.mark.parametrize("readme", READMES, ids=lambda p: p.name)
+def test_demo_offers_the_dark_recording(readme):
+    """다크 모드 독자에게 밝은 GIF 만 보이지 않게 — `demo-dark.gif` 를 `<picture>` 의 dark source 로."""
+    text = readme.read_text(encoding="utf-8")
+    picture = re.search(r"<picture>(?:(?!</picture>).)*demo\.gif(?:(?!</picture>).)*</picture>", text, re.S)
+    assert picture, "demo.gif 가 <picture> 안에 없다"
+    dark = '<source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif">'
+    assert dark in picture.group(0)

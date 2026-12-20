@@ -16,7 +16,7 @@
 
 </div>
 
-<p align="center"><img src="docs/images/demo.gif" width="840" alt="Site demo — searching initial consonants ㅅㅅㅈㅈ to find Samsung Electronics, scanning the glance signal bar, inspecting the operating-margin box-and-whisker distribution and 5-year signal heatmap, and opening the metric explainer"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif"><img src="docs/images/demo.gif" width="840" alt="Site demo — Samsung Electronics' result: the at-a-glance summary, the operating-margin formula and thresholds, the peer distribution and the 5-year table, then a search for KB Financial where the debt ratio shows ⊘ N/A"></picture></p>
 
 <p align="center"><sub>Measurements computed from filed figures. Not investment advice, and no stock recommendations. The site is in Korean only — numbers, colors, and formulas read fine as-is.</sub></p>
 

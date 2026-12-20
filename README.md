@@ -16,7 +16,7 @@
 
 </div>
 
-<p align="center"><img src="docs/images/demo.gif" width="840" alt="사이트 데모 — 첫 화면에서 초성 ㅅㅅㅈㅈ로 삼성전자를 찾고, 한눈에 보기(신호 요약·비율 바)와 영업이익률 카드의 박스앤위스커 분포, 5개년 신호 히트맵, 지표 해설을 확인하는 화면"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif"><img src="docs/images/demo.gif" width="840" alt="사이트 데모 — 삼성전자 결과에서 한눈에 보기, 영업이익률 계산식·경계값, 동종업계 분포, 5개년 표를 차례로 보고, KB금융을 검색해 부채비율이 ⊘ 해당 없음으로 나오는 화면"></picture></p>
 
 <p align="center"><sub>공시 수치로 계산한 측정값입니다. 종목 추천이나 투자 판단은 하지 않습니다.</sub></p>
 
