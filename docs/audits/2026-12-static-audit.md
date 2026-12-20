@@ -1,4 +1,14 @@
-# AUDIT_MASTER — fin-checkup 정적 감사
+# fin-checkup 정적 감사 (2026-12)
+
+> **지금 상태 (2026-12-20, `develop` 기준)** — 이 문서는 2026-12-07 에 `c28fe7f` 를 읽고 쓴 기록입니다
+> (예전 이름 `AUDIT_MASTER.md`). 본문은 그때 그대로 두고, 그 뒤 바뀐 것만 여기에 적습니다.
+>
+> - **High 3건(A-1 · A-2 · B-2)은 #176 에서 고쳤습니다.** 항목마다 다시 생기지 않게 막는 테스트가 들어갔습니다.
+> - 고친 Medium·Low: C-1 #200 · A-5 #201 · A-7 #198 · A-10 #202 · B-4 #209 · B-5 #210 · B-11~B-18(죽은 코드) #191.
+> - 감사 뒤 파일별 리뷰에서 나온 10건(이슈 #179~#188)은 모두 닫혔습니다(#198~#206).
+> - 남은 항목과 고칠 순서는 [`ROADMAP.md`](../../ROADMAP.md) 의 "다음" 에 있습니다.
+> - 본문의 `파일:줄` 은 `c28fe7f` 기준입니다. #191(타입 힌트·독스트링) 뒤로 줄 번호가 밀렸으니 함수 이름으로 찾아 주세요.
+> - 이 감사는 AI 에이전트 4개가 코드를 읽기만 해서 썼고, 고친 것의 검증은 CI 가 했습니다(아래 "방법").
 
 - 기준 커밋: `c28fe7f` (2026-12-07, main)
 - 방법: 서브 에이전트 4개(A 버그·보안, B 성능·죽은 코드, C 구조, D 정적 테스트)가 동시에 코드를 **읽기만** 했다.
@@ -655,7 +665,7 @@ call (order doesn't matter to median/quantile/percentile, so the result is the s
 +++ b/src/fin_checkup/storage/db.py
 @@ def peer_metric_values(
          return grouped
- 
+
 +    def metric_values_by_corp(self, corp_codes: list[str], bsns_year: int) -> dict[str, dict[str, float]]:
 +        """corp_code → {지표: 값}. 한 범위(업종·시장)를 한 번 읽어 회사마다 자기만 빼고 다시 쓰려는 것."""
 +        if not corp_codes:
@@ -737,7 +747,7 @@ call (order doesn't matter to median/quantile/percentile, so the result is the s
 +        market_codes = [code for code in all_codes if code != company.corp_code]
          if len(market_codes) < MIN_PEERS:
              return stats
- 
+
 -        market_values = self._collect_peer_values(market_codes, bsns_year, sector)
 +        market_values = self._peer_values(("market", bsns_year), all_codes, company.corp_code, bsns_year, sector)
 --- a/src/fin_checkup/site/build.py
