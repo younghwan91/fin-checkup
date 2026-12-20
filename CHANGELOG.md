@@ -4,13 +4,46 @@
 
 ## [Unreleased]
 
-- **업종 위치를 한 가지 말로** — 정적 JSON `peer.summary`·MCP·Streamlit 의 "상위 N%" 를 회사 페이지 분포 그림과 같은
-  "가운데 50% 위·안·아래" 로 바꿨다. 정적 JSON `peer` 에 `p10`·`q1`·`q3`·`p90`·`position` 을 더했다(필드를 지우지 않았고
-  `percentile` 숫자도 그대로 — 판은 1 그대로).
-- **MCP `diagnose_company` 결과를 정적 JSON 과 같은 스키마로** — `signal` 은 `{key, emoji, label}` 객체, `last_year` 는
-  `delta`, `peer.scope` 는 `industry`/`market`. `signal_key`·`peer_median`·`site_summary_ko`·`site_agent_guidance` 를 뺐고,
-  `why` 는 회사 페이지 카드와 같은 문장(업종·작년 괄호 없이), ⊘·⚫ 의 `note` 는 `why` 가 다시 말해 비운다.
-  `compare_companies` 의 `signal` 도 같은 객체다.
+## [0.3.1] — 2026-12-21
+
+**업종 안 위치를 회사 페이지와 같은 말로 적고, 영문 이름·한글 조합 중에도 회사를 찾고, 시장 집계를 날마다 쌓아 둡니다.**
+
+> **English summary.** Peer position now reads "above / within / below the middle 50%" everywhere (static JSON, MCP, Streamlit) instead of "top N%". The static JSON `peer` object gains `p10`, `q1`, `q3`, `p90` and `position` (additive; `schema_version` stays 1). **MCP schema change:** `diagnose_company` metrics now use the static JSON shape: `signal` is a `{key, emoji, label}` object, `last_year` becomes `delta`, `peer.scope` is `industry`/`market`, and `signal_key`, `peer_median`, `site_summary_ko` and `site_agent_guidance` are removed; `compare_companies` uses the same signal object. Site search keeps results while Hangul is being composed, knows a few aliases, and finds companies by their DART English name. The site now keeps an append-only market history at `api/market/history.json`, keeps last year's company page through the April fiscal-year rollover, and a Pages build that half fails no longer passes green.
+
+### 달라진 것
+
+- **업종 안 위치를 한 가지 말로** — 정적 JSON `peer.summary`·MCP·Streamlit 의 "상위 N%" 를 회사 페이지 분포 그림과 같은 "가운데 50% 위·안·아래" 로 바꿨습니다. "상위 N%" 는 순위처럼 읽혔고 페이지와도 어긋났습니다(KB금융의 ROA 는 중앙값 아래인데 "상위 69%"). 정적 JSON `peer` 에 `p10`·`q1`·`q3`·`p90`·`position` 을 더했습니다. 필드를 지우지 않았고 `percentile` 숫자와 스키마 판(1)도 그대로입니다. (#228)
+- **MCP 결과 스키마 변경** — `diagnose_company` 의 지표 필드를 정적 JSON 과 같은 꼴로 맞췄습니다. `signal` 은 `{key, emoji, label}` 객체(`signal_key` 는 없어짐), `last_year` 는 `delta`, `peer.scope` 는 `industry`/`market` 입니다. `peer_median`·`site_summary_ko`·`site_agent_guidance` 를 뺐고, `why` 는 회사 페이지 카드와 같은 문장, ⊘·⚫ 의 `note` 는 `why` 가 이유를 말하므로 비웁니다. `compare_companies` 의 `signal` 도 같은 객체입니다. 옛 필드 이름을 읽던 쪽은 바꿔야 합니다. (#228)
+- **빈칸마다 이유를** — 전년이 없는 첫해의 성장 지표는 "계정을 찾지 못했다" 대신 전년이 없다고 적습니다. 요약은 ⊘·⚫ 를 이유별로 묶어, 적자 해의 ⊘ 가 "업종에 맞지 않는다"로 읽히지 않습니다. 시장 분위수로 맞춘 것은 수익성 지표 4개의 🟢 경계뿐이라고 범위를 좁혀 적었습니다. "등급이 바뀌었다"를 하향과 같은 등급 안의 움직임으로 나눠 세고, % 지표의 변화는 %p 로 적습니다. 이모지 뒤 조사("주의과")와 낡은 숫자를 고쳤습니다. 경계값과 판정은 그대로입니다. (#227)
+
+### 사이트
+
+- **회사 페이지 첫 화면을 지표 17줄 표 하나로** — 신호만 보이던 칩 목록과 따로 있던 5개년 히트맵 대신, 지표마다 값·신호·계산식·경계값·업종 중앙값과 가운데 50% 기준 위치·작년 값·5개년 신호를 한 줄에 둡니다. 값 칸에 줄표(-)를 쓰지 않고 "데이터 없음"·"판정 안 함"·그 사유(적자 지속·흑자 전환·자본잠식·이자비용 0)를 적습니다. 정적 JSON `value_text` 도 같은 말입니다. 점수 계기처럼 읽히던 신호 비율 막대를 회사·업종·시장 분포 카드에서 뺐습니다. (#232)
+- **카드의 되풀이를 덜고, 🔴 가 시장에서 얼마나 흔한지** — 바로 위 줄을 다시 그리던 작년 막대를 뺐고, 한 카드 안의 값 자릿수를 하나로 맞췄습니다. 🔴 카드에는 "이 지표가 위험인 곳: 상장사 N곳 중 M곳(P%)" 한 줄과 시장 분포 링크가 붙습니다(회사의 순위가 아니라 시장의 사실입니다). 비율 추이 차트에 경계값을 점선으로 그립니다. (#232)
+- **검색** — 두벌식으로 치는 도중(조합 중)에도 목록이 사라지지 않고, 결과가 없거나 일부만 보일 때 그렇다고 적습니다("21곳 중 10곳만 보여요"). 근거를 단 작은 별칭 표(현대차·네이버·엘지전자 등)와 로마자 약어의 한글 읽기를 더했고, Enter 는 그대로 같은 것이 하나이거나 후보가 하나일 때만 이동합니다. MCP `search_companies` 도 같은 규칙이며 `matched_alias` 를 돌려줍니다. (#224)
+- **DART 영문 회사명으로 찾기** — "Samsung" 이 0건이던 것을 고쳤습니다. `search-index.json`·MCP 개인 캐시 색인에 `eng` 가 붙습니다. 사이트에 영문명이 실리는 것은 다음 수집이 회사 목록을 다시 받은 뒤입니다. (#230)
+- **시장 집계 이력** — `api/market/history.json` 에 지표별 신호 구성과 중앙값을 날마다 바뀐 날만 덧붙여 쌓습니다(지우지 않음). 빌드가 지금 이력을 못 읽으면 빈 파일로 덮지 않고 실패하며, 줄 수가 줄면 배포를 막습니다. (#235)
+- **4월 사업연도 전환에도 회사 페이지 유지** — 새 사업보고서가 아직 없는 회사(늦게 내는 곳, 12월 결산이 아닌 곳)는 전해 기준 페이지를 두고 "2026 사업보고서 제출 전 — 2025 사업연도 기준" 이라고 적습니다. 시장·업종 분포에는 두 해를 섞지 않습니다. (#229)
+- **반쪽 빌드를 초록으로 넘기지 않습니다** — 공시를 못 불러오면 첫 화면에 "공시가 없다는 뜻이 아닙니다" 라고 적고, 글꼴이 없으면 공유 카드 없이 배포하지 않고 멈춥니다. 회사 수가 지금 사이트의 98% 아래로 줄면 배포를 막습니다. 바닥에는 "마지막 확인" 날짜(수집이 성공한 날), `build.json` 에 `stages`·`checked_on`, MCP `data_status` 에 `build_age_days` 가 붙습니다. (#234)
+- 첫 화면·`/agents/`·`/learn/`·업종 페이지에 공유 카드(og:image), 공유 카드의 ⊘ 를 읽히는 회색으로, 분포 그림 아래 사분위 표, sitemap `lastmod` 를 데이터 날짜로. (#233)
+
+### 문서·기여
+
+- README 첫 화면을 키 없는 MCP 와 저장소를 받지 않는 터미널 명령(`uvx --from …`)으로 시작하고, 회사 수와 빌드 날짜는 실제 `build.json` 을 읽는 배지로 바꿨습니다. 경계값을 모두 분위수로 맞췄다던 문장을 수익성 지표에 한정했습니다. (#225)
+- `SECURITY.md`·`CODE_OF_CONDUCT.md`, 필수 칸 3개로 줄인 데이터 제보 양식, `develop` 기준의 기여 안내, 다시 쓴 `ROADMAP.md`. 회사 페이지의 "숫자가 이상한가요?" 는 종목코드·연도를 채운 제보 양식으로 연결됩니다. (#217)
+
+### 안쪽
+
+- 릴리스 열차 `scripts/release.py status`·`bump`·`cut` 과, 사용자에게 보이는 변경이 7일 넘게 밀리면 빨갛게 되는 `release-due.yml`. `release.yml` 은 초안 → 번들 올림 → Latest 로 공개합니다. (#221)
+
+### 설치
+
+- **Claude Desktop 확장** — 릴리스 파일 [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/download/v0.3.1/fin-checkup.mcpb)를 두 번 눌러 설치합니다. 공식 MCP Registry 항목 `io.github.younghwan91/fin-checkup` 도 0.3.1 로 올라갑니다.
+- 키 없이 터미널에서(저장소를 받지 않고): `uvx --from "fin-checkup @ git+https://github.com/younghwan91/fin-checkup" fin-checkup checkup 삼성전자`
+
+숫자가 원문과 다르면 [숫자가 이상해요](https://github.com/younghwan91/fin-checkup/issues/new?template=data.yml)로 알려 주세요.
+
+본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며, 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
 
 ## [0.3.0] — 2026-12-21
 
