@@ -65,6 +65,9 @@ class BuildReport:
     #: 상장사·재무가 있는데 건강검진을 못 만든 회사 (종목코드 형식 이상 포함).
     skipped: int
     files: int
+    #: 기준 사업연도 보고서가 아직 없어 직전 연도로 남긴 회사 (`CompanyEntry.pending_year`).
+    #: `companies` 에 든다.
+    pending: int
     load_seconds: float
     render_seconds: float
     #: 페이지 이름 → (파일 수, 걸린 초). 공유 카드 PNG 처럼 무거운 페이지의 시간을 따로 본다.
@@ -118,7 +121,7 @@ def _checkup_key(fingerprint: str, year: int, corp: CorpCode) -> str:
 
     Args:
         fingerprint: 데이터 지문 (`incremental.data_fingerprint`).
-        year: 기준 사업연도.
+        year: 이력의 마지막 사업연도 (직전 연도로 남기는 회사는 기준연도 - 1).
         corp: 회사.
 
     Returns:
@@ -130,50 +133,51 @@ def _checkup_key(fingerprint: str, year: int, corp: CorpCode) -> str:
     )
 
 
-async def _run_corps(service: CheckupService, corps: list[CorpCode], year: int) -> list[Checkup | None]:
+#: 건강검진 일감 하나 — (회사, 이력의 마지막 사업연도).
+Task = tuple[CorpCode, int]
+
+
+async def _run_corps(service: CheckupService, corps: list[Task]) -> list[Checkup | None]:
     """회사들의 건강검진을 캐시만으로 차례로 만든다. 종목코드 형식이 이상하면 None.
 
     Args:
         service: 인증키 없는 건강검진 서비스.
-        corps: 회사들.
-        year: 기준 사업연도.
+        corps: (회사, 마지막 사업연도)들.
 
     Returns:
         회사 순서대로 건강검진 결과 (못 만들면 None).
     """
     results: list[Checkup | None] = []
-    for corp in corps:
+    for corp, end_year in corps:
         data = None
         if _valid_stock_code(corp.stock_code):
-            data = await service.run(corp, end_year=year, years=HISTORY_YEARS, allow_fetch=False)
+            data = await service.run(corp, end_year=end_year, years=HISTORY_YEARS, allow_fetch=False)
         results.append(data)
     return results
 
 
-def _run_chunk(db_path: str, corps: list[CorpCode], year: int) -> list[Checkup | None]:
+def _run_chunk(db_path: str, corps: list[Task]) -> list[Checkup | None]:
     """`--jobs` 일꾼 프로세스. 같은 DB 를 읽기 전용으로 따로 연다 (읽기 전용이면 여럿이 함께 열 수 있다).
 
     Args:
         db_path: 캐시 DB 경로.
-        corps: 이 일꾼이 맡은 회사들.
-        year: 기준 사업연도.
+        corps: 이 일꾼이 맡은 (회사, 마지막 사업연도)들.
 
     Returns:
         회사 순서대로 건강검진 결과 (못 만들면 None).
     """
     with Cache(db_path, read_only=True) as cache:
-        return asyncio.run(_run_corps(_offline_service(cache), corps, year))
+        return asyncio.run(_run_corps(_offline_service(cache), corps))
 
 
 def _run_parallel(
-    cache: Cache, corps: list[CorpCode], year: int, jobs: int, done: Callable[[int], None]
+    cache: Cache, corps: list[Task], jobs: int, done: Callable[[int], None]
 ) -> list[Checkup | None]:
     """회사들을 덩어리로 나눠 일꾼 프로세스 여러 개로 계산한다.
 
     Args:
         cache: 읽기 전용으로 연 캐시 (일꾼이 같은 DB 경로를 따로 연다).
-        corps: 계산할 회사들.
-        year: 기준 사업연도.
+        corps: 계산할 (회사, 마지막 사업연도)들.
         jobs: 일꾼 수.
         done: 덩어리가 끝날 때마다 끝난 회사 수로 부르는 함수.
 
@@ -189,7 +193,7 @@ def _run_parallel(
     results: list[list[Checkup | None] | None] = [None] * len(chunks)
     with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("spawn")) as pool:
         futures = {
-            pool.submit(_run_chunk, str(cache.db_path), chunk, year): i for i, chunk in enumerate(chunks)
+            pool.submit(_run_chunk, str(cache.db_path), chunk): i for i, chunk in enumerate(chunks)
         }
         for future in as_completed(futures):
             i = futures[future]
@@ -208,6 +212,10 @@ async def collect_companies(
 ) -> tuple[list[CompanyEntry], int]:
     """(페이지를 만들 회사, 건너뛴 수). 캐시만 읽는다.
 
+    기준 사업연도 재무가 없고 직전 사업연도 재무만 있는 상장사(지각 제출, 12월 결산이 아닌 회사)는
+    직전 연도로 그리고 `pending_year` 를 단다 — 4/1 기준연도 전환 날 페이지가 사라지지 않게. 그보다
+    오래된 해만 있는 회사는 넣지 않는다.
+
     `build_cache` 가 있으면 열쇠(코드 판·데이터 지문·회사)가 같은 건강검진은 다시 계산하지 않는다.
     `jobs` > 1 이고 DB 를 읽기 전용으로 열었으면 남은 회사를 프로세스 여러 개로 나눠 계산한다.
 
@@ -220,11 +228,16 @@ async def collect_companies(
         build_cache: 증분 빌드 캐시. None 이면 쓰지 않는다.
 
     Returns:
-        (페이지를 만들 회사, 건너뛴 수). 기준 사업연도 재무가 없는 회사는 건너뛴다.
+        (페이지를 만들 회사, 건너뛴 수), 종목코드순. 기준·직전 사업연도 재무가 다 없는 회사는 목록에 없다.
     """
-    corps = cache.list_listed_with_statements(year)
+    current = cache.list_listed_with_statements(year)
+    have = {c.corp_code for c in current}
+    behind = [c for c in cache.list_listed_with_statements(year - 1) if c.corp_code not in have]
+    tasks: list[Task] = sorted(
+        [(c, year) for c in current] + [(c, year - 1) for c in behind], key=lambda t: t[0].stock_code
+    )
     if limit is not None:
-        corps = corps[:limit]
+        tasks = tasks[:limit]
 
     finished = 0
 
@@ -238,43 +251,44 @@ async def collect_companies(
         for _ in range(n):
             finished += 1
             if progress is not None:
-                progress(finished, len(corps))
+                progress(finished, len(tasks))
 
     results: dict[str, Checkup | None] = {}
     keys: dict[str, str] = {}
     if build_cache is not None:
         fingerprint = incremental.data_fingerprint(cache)
-        for corp in corps:
-            keys[corp.corp_code] = _checkup_key(fingerprint, year, corp)
+        for corp, end_year in tasks:
+            keys[corp.corp_code] = _checkup_key(fingerprint, end_year, corp)
             cached = build_cache.get_object(keys[corp.corp_code])
             if cached is not incremental.MISSING:
                 results[corp.corp_code] = cached
                 done(1)
 
-    todo = [c for c in corps if c.corp_code not in results]
+    todo = [t for t in tasks if t[0].corp_code not in results]
     if jobs > 1 and cache.read_only and len(todo) >= jobs * PARALLEL_MIN_PER_JOB:
-        computed = _run_parallel(cache, todo, year, jobs, done)
+        computed = _run_parallel(cache, todo, jobs, done)
     else:
         if jobs > 1 and todo and not cache.read_only:
             log.info("DB 를 쓰기 모드로 열어 --jobs 를 쓰지 않는다 (다른 프로세스가 열 수 없다)")
         service = _offline_service(cache)
         computed = []
-        for corp in todo:
-            computed += await _run_corps(service, [corp], year)
+        for task in todo:
+            computed += await _run_corps(service, [task])
             done(1)
-    for corp, data in zip(todo, computed, strict=True):
+    for (corp, _), data in zip(todo, computed, strict=True):
         results[corp.corp_code] = data
         if build_cache is not None:
             build_cache.put_object(keys[corp.corp_code], data)
 
     entries: list[CompanyEntry] = []
     skipped = 0
-    for corp in corps:
+    for corp, end_year in tasks:
         data = results[corp.corp_code]
-        if data is None or data.history[-1].bsns_year != year:
+        if data is None or data.history[-1].bsns_year != end_year:
             skipped += 1
         else:
-            entries.append(CompanyEntry(corp=corp, checkup=data))
+            pending = year if end_year != year else None
+            entries.append(CompanyEntry(corp=corp, checkup=data, pending_year=pending))
     return entries, skipped
 
 
@@ -424,7 +438,14 @@ async def build_site(
         files += 1
     # build.json 은 맨 마지막 — 자기 자신까지 센 개수를 싣는다.
     files += 1
-    counts = {"companies": len(entries), "skipped": skipped, "pages": pages_written(out), "files": files}
+    pending = sum(1 for e in entries if e.pending_year is not None)
+    counts = {
+        "companies": len(entries),
+        "pending": pending,
+        "skipped": skipped,
+        "pages": pages_written(out),
+        "files": files,
+    }
     _write(out, Output(BUILD_JSON, dump(build_json(site, built_at, git_sha(), counts))))
     stale = freshness_warning(max(data_years(entries), default=None), site.built_on)
     cache_summary = ""
@@ -436,6 +457,7 @@ async def build_site(
         companies=len(entries),
         skipped=skipped,
         files=files,
+        pending=pending,
         load_seconds=loaded - started,
         render_seconds=time.perf_counter() - loaded,
         pages=timings,

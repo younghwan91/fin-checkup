@@ -247,7 +247,7 @@ def sector_pages(site: Site) -> Iterator[Output]:
         "sector/index.html",
         "s/index.html",
         groups=links,
-        ungrouped=len(site.companies) - sum(len(m) for m in groups.values()),
+        ungrouped=len(site.current_companies) - sum(len(m) for m in groups.values()),
         min_peers=MIN_PEERS,
         sector_heatmap=sector_heatmap_svg(hm_rows),
     )

@@ -847,8 +847,12 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
             print(str(exc))
             return 1
 
+    pending = ""
+    if report.pending:
+        pending = f" (그중 {args.year} 사업보고서 제출 전 {report.pending:,}곳은 직전 연도 기준)"
     print(
-        f"\n{out}/ — 회사 {report.companies:,}곳 · 파일 {report.files:,}개 · 건너뜀 {report.skipped:,}곳\n"
+        f"\n{out}/ — 회사 {report.companies:,}곳{pending}"
+        f" · 파일 {report.files:,}개 · 건너뜀 {report.skipped:,}곳\n"
         f"  계산 {report.load_seconds:.1f}초 · 렌더 {report.render_seconds:.1f}초 · "
         f"회사당 {report.per_company_ms:.0f}ms"
     )

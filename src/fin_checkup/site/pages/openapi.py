@@ -328,7 +328,9 @@ def schemas() -> dict[str, Any]:
                 ),
                 "disclosures": _nullable(_obj({"begin": DATE, "end": DATE, "count": INT})),
                 "git_sha": _nullable(STR),
-                "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
+                "counts": _obj(
+                    {"companies": INT, "pending": INT, "skipped": INT, "pages": INT, "files": INT}
+                ),
             },
             "빌드 메타 (build.json).",
         ),
