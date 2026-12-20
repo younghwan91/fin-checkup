@@ -7,6 +7,7 @@
   --ink-muted: #686863; /* 모든 바탕·신호 옅은 색 위에서 4.5:1 이상 (test_site_a11y) */
   --border: #e4e4e0;
   --border-strong: #cfcfc8;
+  --border-input: #868681; /* 입력창 경계 — 두 바탕에서 3:1 이상 (WCAG 1.4.11, test_site_a11y) */
   --surface: #ffffff;
   --surface-sunk: #f6f6f3;
   --link: #1f5fae;
@@ -28,6 +29,9 @@
   --sig-neutral: #8c8c88;
   --sig-not_applicable: #b4b4ae;
   --sig-unknown: #6e6e69;
+  /* 옅은 두 신호(주의 1.78:1·해당 없음 2.08:1)의 모양·막대 바깥선 — 신호색은 그대로 두고 3:1 이상의 테두리만 두른다 */
+  --sig-yellow-edge: #9a6700;
+  --sig-not_applicable-edge: #6e6e69;
 
   --tint-green: #eaf6ea;
   --tint-yellow: #fdf3df;
@@ -60,6 +64,7 @@
     --ink-muted: #a6a6a0;
     --border: #34342f;
     --border-strong: #484842;
+    --border-input: #74746e;
     --surface: #1c1c1a;
     --surface-sunk: #131311;
     --link: #8ab8f0;
@@ -76,6 +81,8 @@
     --sig-neutral: #9a9a94;
     --sig-not_applicable: #7c7c76;
     --sig-unknown: #8a8a84;
+    --sig-yellow-edge: #ffcb5f;
+    --sig-not_applicable-edge: #8a8a84;
 
     --tint-green: #1b2b1b;
     --tint-yellow: #2e2716;
@@ -104,6 +111,7 @@
   --ink-muted: #686863;
   --border: #e4e4e0;
   --border-strong: #cfcfc8;
+  --border-input: #868681;
   --surface: #ffffff;
   --surface-sunk: #f6f6f3;
   --link: #1f5fae;
@@ -118,6 +126,8 @@
   --sig-neutral: #8c8c88;
   --sig-not_applicable: #b4b4ae;
   --sig-unknown: #6e6e69;
+  --sig-yellow-edge: #9a6700;
+  --sig-not_applicable-edge: #6e6e69;
   --tint-green: #eaf6ea;
   --tint-yellow: #fdf3df;
   --tint-red: #fbeaea;
@@ -143,6 +153,7 @@
   --ink-muted: #a6a6a0;
   --border: #34342f;
   --border-strong: #484842;
+  --border-input: #74746e;
   --surface: #1c1c1a;
   --surface-sunk: #131311;
   --link: #8ab8f0;
@@ -157,6 +168,8 @@
   --sig-neutral: #9a9a94;
   --sig-not_applicable: #7c7c76;
   --sig-unknown: #8a8a84;
+  --sig-yellow-edge: #ffcb5f;
+  --sig-not_applicable-edge: #8a8a84;
   --tint-green: #1b2b1b;
   --tint-yellow: #2e2716;
   --tint-red: #301c1c;
@@ -253,7 +266,7 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 /* 레포 링크와 테마 버튼은 한 묶음으로 줄바꿈된다 — 따로 두면 테마 버튼만 다음 줄로 떨어진다. */
 .fc-header-tools { display: flex; align-items: center; gap: .45rem; margin-left: auto; }
 /* 레포 링크 — 테마 버튼과 같은 크기의 아이콘. 글자 버튼은 데스크톱 머리글을 두 줄로 만들어서
-   "★ 눌러 주세요" 문구는 꼬리글(.fc-star-note)에 둔다. */
+   레포 안내 문장은 꼬리글(.fc-star-note)에 둔다. */
 .fc-star {
   display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; padding: 0;
   color: var(--ink); text-decoration: none;
@@ -310,11 +323,11 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 }
 .fc-search-input {
   width: 100%; font: inherit; color: var(--ink);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--radius-md);
   padding: .55rem .85rem .55rem 2.35rem;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
-.fc-search-input:hover { border-color: var(--border-strong); }
+.fc-search-input:hover { border-color: var(--ink-muted); }
 .fc-search-input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
 .fc-search-input::placeholder { color: var(--ink-muted); }
 .fc-results {
@@ -347,7 +360,7 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 .fc-landing .fc-search-icon { left: 1rem; width: 1.15rem; height: 1.15rem; }
 .fc-landing .fc-search-input {
   font-size: 1.05rem; padding: .9rem 1.1rem .9rem 2.75rem;
-  border-radius: 12px; border-color: var(--border-strong); box-shadow: var(--shadow-md);
+  border-radius: 12px; border-color: var(--border-input); box-shadow: var(--shadow-md);
 }
 .fc-landing-links { margin: 1rem 0 .35rem; }
 .fc-guide-link {
@@ -395,12 +408,13 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 
 /* ── 신호 ─────────────────────────────────────────────── */
 
-.seg-green, .sig-green { --sig: var(--sig-green); --tint: var(--tint-green); }
-.seg-yellow, .sig-yellow { --sig: var(--sig-yellow); --tint: var(--tint-yellow); }
-.seg-red, .sig-red { --sig: var(--sig-red); --tint: var(--tint-red); }
-.seg-neutral, .sig-neutral { --sig: var(--sig-neutral); --tint: var(--tint-neutral); }
-.seg-not_applicable, .sig-not_applicable { --sig: var(--sig-not_applicable); --tint: var(--tint-not_applicable); }
-.seg-unknown, .sig-unknown { --sig: var(--sig-unknown); --tint: var(--tint-unknown); }
+/* --sig-edge 는 모든 신호에서 정한다 — 상속되므로, 주의 카드 안의 정상 막대가 주의 테두리를 물려받지 않게. */
+.seg-green, .sig-green { --sig: var(--sig-green); --tint: var(--tint-green); --sig-edge: transparent; }
+.seg-yellow, .sig-yellow { --sig: var(--sig-yellow); --tint: var(--tint-yellow); --sig-edge: var(--sig-yellow-edge); }
+.seg-red, .sig-red { --sig: var(--sig-red); --tint: var(--tint-red); --sig-edge: transparent; }
+.seg-neutral, .sig-neutral { --sig: var(--sig-neutral); --tint: var(--tint-neutral); --sig-edge: transparent; }
+.seg-not_applicable, .sig-not_applicable { --sig: var(--sig-not_applicable); --tint: var(--tint-not_applicable); --sig-edge: var(--sig-not_applicable-edge); }
+.seg-unknown, .sig-unknown { --sig: var(--sig-unknown); --tint: var(--tint-unknown); --sig-edge: transparent; }
 
 .fc-chips, .fc-legend { list-style: none; padding: 0; margin: .6rem 0; display: flex; flex-wrap: wrap; gap: .4rem; }
 .fc-legend { flex-direction: column; align-items: flex-start; }
@@ -417,12 +431,20 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
   vertical-align: -.04em; box-sizing: border-box; forced-color-adjust: none;
 }
 .mark-green { background: var(--sig-green); border-radius: 50%; }
-.mark-yellow { background: var(--sig-yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); width: .8em; }
+.mark-yellow {
+  position: relative; width: .8em;
+  background: var(--sig-yellow-edge); clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+/* clip-path 는 border 를 잘라 낸다 — 바깥 삼각형(테두리색) 안에 안쪽 삼각형(신호색)을 겹쳐 .1em 테두리를 만든다 */
+.mark-yellow::before {
+  content: ""; position: absolute; inset: 0; background: var(--sig-yellow);
+  clip-path: polygon(50% .21em, calc(100% - .17em) calc(100% - .1em), .17em calc(100% - .1em));
+}
 .mark-red { background: var(--sig-red); border-radius: 1px; }
 .mark-neutral { background: var(--sig-neutral); border-radius: 2px; width: .85em; height: .36em; vertical-align: .1em; }
 .mark-not_applicable {
-  border: 2px solid var(--sig-unknown); border-radius: 50%;
-  background: linear-gradient(135deg, transparent 43%, var(--sig-unknown) 43%, var(--sig-unknown) 57%, transparent 57%);
+  border: 2px solid var(--sig-not_applicable-edge); border-radius: 50%;
+  background: linear-gradient(135deg, transparent 43%, var(--sig-not_applicable-edge) 43%, var(--sig-not_applicable-edge) 57%, transparent 57%);
 }
 .mark-unknown { border: 2px dashed var(--sig-unknown); border-radius: 50%; }
 .fc-sig-glyph { color: var(--ink-muted); font-weight: 400; }
@@ -432,7 +454,9 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 /* ── 회사 페이지 ──────────────────────────────────────── */
 
 .fc-summary { padding: .4rem 0 .6rem; }
-.fc-summary h1 { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+/* 아바타는 h1 밖 — 안에 두면 h1 글자가 "삼삼성전자" 가 된다(가드 a11y). */
+.fc-summary-title { display: flex; align-items: center; gap: .55rem; margin: 1.3rem 0 .45rem; }
+.fc-summary h1 { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: 0; }
 .fc-co-avatar {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 2.05rem; height: 2.05rem; border-radius: 9px;
@@ -461,7 +485,7 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 .fc-glance h2 { margin-top: 0; }
 .fc-glance-meter { margin: 0 0 .75rem; }
 .fc-ch-meter { display: block; width: 100%; height: 10px; border-radius: 999px; overflow: hidden; }
-.fc-ch-meter-seg { fill: var(--sig); }
+.fc-ch-meter-seg { fill: var(--sig); stroke: var(--sig-edge, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .fc-heatmap-wrap, .fc-heatmap-wrap, .fc-overview-wrap { margin: .9rem 0 1.2rem; }
 .fc-overview-legend { margin: 0 0 .55rem; }
 .fc-ch .fc-ch-q { fill: var(--ink-muted); font-size: 10px; }
@@ -629,7 +653,7 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-ch-median { stroke: var(--ink); stroke-width: 2; }
 .fc-ch-marker { fill: var(--chart-1); stroke: var(--surface); stroke-width: 2; }
 .fc-ch .fc-ch-mine-label { fill: var(--chart-1); font-size: 10.5px; font-weight: 700; }
-.fc-ch-band { fill: var(--sig); }
+.fc-ch-band { fill: var(--sig); stroke: var(--sig-edge, transparent); stroke-width: 1; }
 .fc-ch .fc-ch-band-label { font-size: 10px; }
 .fc-ch-edge { stroke: var(--ink-muted); stroke-width: 1; }
 
@@ -833,10 +857,16 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-watch-remove:hover, .fc-compare-remove:hover, .fc-watch-clear:hover {
   background: var(--tint-red); border-color: var(--sig-red); color: var(--ink);
 }
+/* /agents/ 코드 상자 + 복사 버튼 (static/copy.js) */
+.fc-copy-box { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin: .2rem 0 .7rem; }
+.fc-copy-box pre { flex: 1 1 100%; margin: 0; }
+.fc-copy-button { font-size: .8rem; padding: .22rem .7rem; }
+.fc-copy-status { font-size: .85rem; color: var(--ink-muted); }
+.fc-repo-line { font-weight: 600; }
 .fc-share { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .fc-share-field {
   font: inherit; font-size: .85rem; min-width: 16rem; max-width: 100%;
-  padding: .38rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: .38rem .6rem; border: 1px solid var(--border-input); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink);
 }
 .fc-share-status { font-size: .85rem; color: var(--ink-muted); }
