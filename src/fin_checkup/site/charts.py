@@ -75,14 +75,21 @@ class Gap(str, Enum):
     NOT_APPLICABLE = "not_applicable"
     #: 그해 보고서 금액이 단위 오류(×1000) 의심이라 그리지 않는다(`metrics.units`).
     UNIT_SUSPECT = "unit_suspect"
+    #: 금액이 바로 앞 해 보고서의 10³·10⁶ 배로 뛰어 같은 축에 그리지 않는다(`metrics.units.unit_checks`).
+    #: 값은 표에 공시 그대로 적는다 — ⚫ 가 아니다.
+    UNIT_CHECK = "unit_check"
+    #: 최신 연도와 다른 통화로 공시한 해. 같은 축에 그리지 않고 표에는 그해 통화로 적는다.
+    OTHER_CURRENCY = "other_currency"
 
     @property
     def mark(self) -> str:
         """빈 칸에 찍는 기호.
 
         Returns:
-            해당 없음이면 '⊘', 나머지는 '⚫'.
+            해당 없음이면 '⊘', 값은 있지만 축에서 뺀 해(단위 확인·통화 다름)면 '※', 나머지는 '⚫'.
         """
+        if self in (Gap.UNIT_CHECK, Gap.OTHER_CURRENCY):
+            return "※"
         return "⊘" if self is Gap.NOT_APPLICABLE else "⚫"
 
     @property
@@ -90,10 +97,14 @@ class Gap(str, Enum):
         """빈 칸에 적는 이름.
 
         Returns:
-            '단위 의심' · '해당 없음' · '데이터 없음' 중 하나.
+            '단위 의심' · '단위 확인' · '통화 다름' · '해당 없음' · '데이터 없음' 중 하나.
         """
         if self is Gap.UNIT_SUSPECT:
             return "단위 의심"
+        if self is Gap.UNIT_CHECK:
+            return "단위 확인"
+        if self is Gap.OTHER_CURRENCY:
+            return "통화 다름"
         return "해당 없음" if self is Gap.NOT_APPLICABLE else "데이터 없음"
 
     @property
@@ -108,6 +119,14 @@ class Gap(str, Enum):
             "no_account": "공시에서 이 계정을 찾지 못했습니다",
             "not_applicable": "이 업종에는 뜻이 없는 지표라 판정하지 않습니다",
             "unit_suspect": UNIT_SUSPECT_NOTE,
+            "unit_check": (
+                "금액이 바로 앞 해 보고서의 1,000배·1,000,000배(또는 그 역수)라 같은 축에 그리지 않습니다"
+                " — 값은 공시 그대로이며, 원문에서 금액 단위를 확인하세요"
+            ),
+            "other_currency": (
+                "최신 연도와 다른 통화로 공시한 해라 같은 축에 그리지 않습니다"
+                " — 금액은 그해 통화 그대로입니다"
+            ),
         }[self.value]
 
 
@@ -175,6 +194,24 @@ class TrendSeries:
         """
         return any(p.gap is Gap.UNIT_SUSPECT for p in self.points)
 
+    @property
+    def has_unit_check(self) -> bool:
+        """전년 대비 단위 점프로 축에서 뺀 해가 있는가.
+
+        Returns:
+            한 해라도 단위 확인이면 True.
+        """
+        return any(p.gap is Gap.UNIT_CHECK for p in self.points)
+
+    @property
+    def has_other_currency(self) -> bool:
+        """최신 연도와 통화가 다른 해가 있는가.
+
+        Returns:
+            한 해라도 통화가 다르면 True.
+        """
+        return any(p.gap is Gap.OTHER_CURRENCY for p in self.points)
+
 
 def _gap_point(year: int, gap: Gap) -> TrendPoint:
     """값이 없는 해의 칸.
@@ -219,7 +256,11 @@ def _following_comparative(by_year: dict[int, Financials], year: int) -> Financi
         다음 해 보고서의 전기 재무, 견줄 수 없으면 None.
     """
     own, following = by_year.get(year), by_year.get(year + 1)
-    if own is None or following is None or own.unit_suspect or following.unit_suspect:
+    if own is None or following is None:
+        return None
+    if own.unit_suspect or following.unit_suspect or own.unit_check or following.unit_check:
+        return None
+    if own.currency != following.currency:
         return None
     return following.comparative
 
@@ -255,6 +296,11 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
                 points.append(_gap_point(year, Gap.UNIT_SUSPECT))
             elif value is None:
                 points.append(_gap_point(year, Gap.NO_ACCOUNT))
+            elif fin.unit_check or fin.currency != currency:
+                # 값은 있지만 다른 해와 같은 축에 둘 수 없다 — 표에는 그해 보고서 그대로(그해 통화로) 적는다.
+                gap = Gap.UNIT_CHECK if fin.unit_check else Gap.OTHER_CURRENCY
+                text = f"{format_money(value, fin.currency)} ({gap.mark} {gap.label})"
+                points.append(TrendPoint(year=year, value=None, text=text, gap=gap))
             else:
                 later_fin = _following_comparative(by_year, year)
                 later = getattr(later_fin, field) if later_fin is not None else None
