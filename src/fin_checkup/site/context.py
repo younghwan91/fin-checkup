@@ -203,6 +203,8 @@ class Site:
     #: 회사별 가장 최근 분기 주요계정 (`quarter.latest_quarters`, corp_code 열쇠).
     #: 없는 회사는 그 섹션이 생기지 않는다.
     quarters: dict[str, LatestQuarter] = field(default_factory=dict)
+    #: 지난 배포의 시장 집계 이력 줄들 (`site/history.py`). `/market/` 이 오늘 줄을 붙여 다시 싣는다.
+    market_history: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """`base_url` 끝에 '/' 가 없으면 붙인다."""
