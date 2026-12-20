@@ -30,6 +30,7 @@ from fin_checkup.metrics.peers import PeerStat
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
 from fin_checkup.models import Financials
+from fin_checkup.presentation import NO_DATA_TEXT, value_text
 from fin_checkup.service import Checkup
 from fin_checkup.theme import SIGNAL_COLORS
 
@@ -953,13 +954,26 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
         f"{_esc(val_label)}</text>"
     )
     parts.append("</g></svg>")
+    position = peer_position(value, q1, q3)
+    return PeerStrip(Markup("".join(parts)), title, spread, mine, position, band is not None)
+
+
+def peer_position(value: float, q1: float, q3: float) -> str:
+    """대조군 가운데 50%(1~3사분위)에 견준 위치 — 순위·백분위 숫자 없이 위·안·아래만.
+
+    Args:
+        value: 이 회사 값.
+        q1: 대조군 25% 값.
+        q3: 대조군 75% 값.
+
+    Returns:
+        "가운데 50% 위" · "가운데 50% 안" · "가운데 50% 아래".
+    """
     if value > q3:
-        pos = "가운데 50% 위"
-    elif value < q1:
-        pos = "가운데 50% 아래"
-    else:
-        pos = "가운데 50% 안"
-    return PeerStrip(Markup("".join(parts)), title, spread, mine, pos, band is not None)
+        return "가운데 50% 위"
+    if value < q1:
+        return "가운데 50% 아래"
+    return "가운데 50% 안"
 
 
 def peer_strips(data: Checkup) -> dict[str, PeerStrip]:
@@ -1189,38 +1203,6 @@ def delta_bar_svg(before: float, after: float, before_text: str, after_text: str
     )
 
 
-def signal_meter_svg(chips: Sequence[tuple[str, str, int]]) -> Markup:
-    """신호 비율 가로 막대 — 한눈에 보기 상단에서 정상·주의·위험·기타 비중을 한 줄로 시각화.
-
-    Args:
-        chips: (신호 키, 신호 이름, 개수) 목록. 0 개는 그리지 않는다.
-
-    Returns:
-        SVG 마크업. 개수 합이 0 이면 빈 마크업.
-    """
-    total = sum(count for _, _, count in chips)
-    if total <= 0:
-        return Markup("")
-    w, h = 400.0, 10.0
-    gap = 2.0
-    active = [(k, lbl, c) for k, lbl, c in chips if c > 0]
-    usable = w - gap * max(len(active) - 1, 0)
-    x = 0.0
-    rects: list[str] = []
-    for i, (key, label, count) in enumerate(active):
-        seg_w = (count / total) * usable if i < len(active) - 1 else max(w - x, 1.0)
-        rects.append(
-            f'<rect class="fc-ch-meter-seg seg-{_esc(key)}" x="{x:.1f}" y="0" '
-            f'width="{max(seg_w, 1.0):.1f}" height="{h:.0f}" rx="3">'
-            f"<title>{_esc(label)} {count}개</title></rect>"
-        )
-        x += seg_w + gap
-    return Markup(
-        f'<svg class="fc-ch fc-ch-meter" viewBox="0 0 {w:.0f} {h:.0f}" '
-        f'preserveAspectRatio="none" aria-hidden="true">{"".join(rects)}</svg>'
-    )
-
-
 def dist_strip_svg(
     *,
     label: str,
@@ -1330,7 +1312,7 @@ class SignalHeatmap:
 
 
 def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
-    """5개년 × 17개 지표 신호 히트맵 데이터 — 선명한 HTML/CSS 매트릭스 표용.
+    """5개년 × 17개 지표 신호 — 회사 페이지 요약표의 연도별 신호 칸(`view.MetricRow.history`)이 쓴다.
 
     Args:
         data: 회사 진단 결과.
@@ -1358,7 +1340,7 @@ def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
             res = yearly.get(yr)
             if yr not in by_year:
                 sig = Signal.UNKNOWN
-                val_txt = "—"
+                val_txt = "미수집"
                 tip = f"{yr}년 {spec.label}: {sig.label} (미수집)"
             elif res is None:
                 sig = Signal.UNKNOWN
@@ -1368,11 +1350,11 @@ def signal_heatmap(data: Checkup, years: int = 5) -> SignalHeatmap | None:
                 m = res.by_key(spec.key)
                 if m is None:
                     sig = Signal.UNKNOWN
-                    val_txt = "—"
+                    val_txt = NO_DATA_TEXT
                     tip = f"{yr}년 {spec.label}: {sig.label}"
                 else:
                     sig = m.signal
-                    val_txt = format_metric(m, currency)
+                    val_txt = value_text(m, currency)
                     tip = f"{yr}년 {spec.label}: {sig.label} ({val_txt})"
             cells.append(HeatmapCell(yr, sig.value, sig.label, val_txt, tip))
         rows.append(HeatmapRow(spec.key, spec.label, tuple(cells)))

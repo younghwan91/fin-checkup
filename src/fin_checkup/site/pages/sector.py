@@ -24,7 +24,6 @@ from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.charts import (
     dist_strip_svg,
     sector_heatmap_svg,
-    signal_meter_svg,
     signal_overview_svg,
 )
 from fin_checkup.site.context import CompanyEntry, Site
@@ -77,7 +76,6 @@ class MetricBlock:
     explainer_path: str
     chart: Markup | None = None
     has_band: bool = False
-    signal_meter: Markup | None = None
 
 
 def caveats_for(sector: Sector) -> list[Caveat]:
@@ -163,7 +161,6 @@ def metric_blocks(entries: list[CompanyEntry], sectors: list[Sector]) -> list[Me
             median_text=d.text(d.median),
             q3_text=d.text(d.q3),
         )
-        meter = signal_meter_svg([(s.signal.value, s.signal.label, s.count) for s in d.signals])
         out.append(
             MetricBlock(
                 dist=d,
@@ -171,7 +168,6 @@ def metric_blocks(entries: list[CompanyEntry], sectors: list[Sector]) -> list[Me
                 explainer_path=f"m/{d.key}/",
                 chart=chart,
                 has_band=band is not None,
-                signal_meter=meter,
             )
         )
     return out

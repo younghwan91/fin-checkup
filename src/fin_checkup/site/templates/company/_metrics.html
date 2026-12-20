@@ -13,7 +13,7 @@
           <a href="{{ url('m/' ~ m.key ~ '/') }}" title="{{ m.one_liner }}">{{ m.label }}<span class="fc-def-badge" aria-hidden="true">?</span></a>
           <span class="fc-def-pop" aria-hidden="true">{{ m.one_liner }}<small>눌러서 계산식·함정 전체 보기</small></span>
         </span>
-        <span class="fc-metric-value{% if m.missing %} muted{% endif %}">{{ m.value_text }}</span><span class="fc-metric-ctx">{{ c.year }}년</span>
+        <span class="fc-metric-value{% if m.dim %} muted{% endif %}">{{ m.value_text }}</span>{% if m.value_note %}<span class="fc-value-note">{{ m.value_note }}</span>{% endif %}<span class="fc-metric-ctx">{{ c.year }}년</span>
       </div>
       <p class="fc-why">{{ m.why_text | marks }}</p>
       <p class="fc-desc">{{ m.description }}</p>

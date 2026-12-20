@@ -19,12 +19,11 @@ from typing import TYPE_CHECKING, Any
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain.agents import AGENT_GUIDANCE
 from fin_checkup.explain.summary import facts_summary
-from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.peers import PeerStat, SelfDelta
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import Signal
-from fin_checkup.presentation import band_text
+from fin_checkup.presentation import band_text, value_text
 from fin_checkup.quarter import debt_ratio_not_applicable, newer_than_annual, quarter_json
 from fin_checkup.site.charts import trend_series
 from fin_checkup.site.context import CompanyEntry, Site
@@ -126,8 +125,9 @@ def _metric(
         "category": metric.category.value,
         "value": _number(metric.value),
         "unit": metric.unit,
-        # 화면과 같은 표시 문자열 (`format.format_metric`). 값이 없으면 '—'.
-        "value_text": format_metric(metric, currency),
+        # 화면과 같은 표시 문자열 (`presentation.value_text`). "—" 는 없다 — ⚫ "데이터 없음",
+        # 값 없는 ⊘ "판정 안 함", 값 없이 판정된 신호는 사유("적자 지속" 등). 숫자는 `value` 에.
+        "value_text": value_text(metric, currency),
         "signal": _signal(metric.signal),
         "formula": metric.formula,
         "thresholds": None

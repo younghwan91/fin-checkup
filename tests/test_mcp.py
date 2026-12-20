@@ -233,7 +233,8 @@ async def test_diagnose_keeps_missing_as_none_and_not_applicable_with_alternativ
     out = await core.diagnose_company(source, "KB금융")
     by_key = {m["key"]: m for m in out["metrics"]}
     missing = by_key["operating_margin"]
-    assert missing["signal"] == "⚫ 데이터 없음" and missing["value"] is None and missing["value_text"] == "—"
+    assert missing["signal"] == "⚫ 데이터 없음" and missing["value"] is None
+    assert missing["value_text"] == "데이터 없음"
     assert "데이터 없음" in missing["why"] and "0으로 채우지" in missing["why"]
     na = by_key["current_ratio"]
     assert na["signal"] == "⊘ 해당 없음" and na["thresholds"] is None

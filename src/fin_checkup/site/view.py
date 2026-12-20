@@ -12,7 +12,6 @@ from markupsafe import Markup
 
 from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import why_color
-from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.peers import PeerStat, SelfDelta
 from fin_checkup.metrics.redflags import RedFlag
@@ -20,14 +19,17 @@ from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import FsDiv
 from fin_checkup.presentation import (
+    NOT_JUDGED_TEXT,
+    band_short,
     band_text,
     metrics_by_category,
     recent_changes,
     sector_notice,
     summary_chips,
+    value_text,
 )
 from fin_checkup.service import Checkup
-from fin_checkup.site.charts import delta_bar_svg, signal_meter_svg
+from fin_checkup.site.charts import delta_bar_svg, peer_position, signal_heatmap
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,14 @@ class Chip:
 
 
 @dataclass(frozen=True)
+class YearSignal:
+    """요약표의 연도별 신호 한 칸 — 히트맵 한 칸을 기호 하나로."""
+
+    year: int
+    signal: SignalView
+
+
+@dataclass(frozen=True)
 class MetricRow:
     """지표 카드 하나에 넘길 문장·숫자."""
 
@@ -69,10 +79,12 @@ class MetricRow:
     description: str
     one_liner: str
     signal: SignalView
-    #: 표시 값. 값이 없으면 `format.MISSING`.
+    #: 표시 값 (`presentation.value_text`) — "—" 는 없다: ⚫ 데이터 없음 · ⊘ 판정 안 함 · 값 없는 판정은 사유.
     value_text: str
     formula: str
     band_text: str
+    #: 요약표용으로 줄인 경계값 (`presentation.band_short`).
+    band_short: str
     #: 엔진의 비고. ⊘ 면 "대신 볼 것", ⚫ 면 무엇이 없었는지.
     note: str
     #: 작년의 자기 자신과 견준 한 줄(JSON `delta.summary` 와 같은 문장). 견줄 값이 없으면 빈 문자열.
@@ -85,6 +97,16 @@ class MetricRow:
     delta_svg: Markup | None
     missing: bool
     not_applicable: bool
+    #: ⊘ 인데 값이 있으면 "판정 안 함" — 값은 흐리게 보이고 이 말이 곁에 붙는다. 아니면 빈 문자열.
+    value_note: str = ""
+    #: 값 칸을 흐리게 쓸지 (⚫·⊘). 일반 업종 경계값으로 보면 ⊘ 값이 위험처럼 읽힌다.
+    dim: bool = False
+    #: 요약표 한 줄용 — "동종업계 중앙값 4.30% · 가운데 50% 위". 대조군이 없거나 ⊘·⚫ 이면 빈 문자열.
+    peer_text: str = ""
+    #: 요약표 한 줄용 — "작년 10.88%" / "작년과 같음". 견줄 값이 없으면 빈 문자열.
+    delta_short: str = ""
+    #: 요약표의 연도별 신호 (오래된 해부터). 히트맵을 대신한다.
+    history: tuple[YearSignal, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -135,7 +157,8 @@ class CompanyView:
     #: 직전 사업연도가 캐시에 없으면 None.
     changes: ChangesView | None
     glance_points: list[str]
-    signal_meter: Markup
+    #: 요약표 연도 칸 (오래된 해부터). 이력이 없으면 빈 튜플.
+    history_years: tuple[int, ...] = ()
 
 
 def _row(
@@ -144,15 +167,17 @@ def _row(
     delta: SelfDelta | None,
     peer_stat: PeerStat | None,
     sector: Sector,
+    history: tuple[YearSignal, ...] = (),
 ) -> MetricRow:
-    """지표 하나를 카드 값으로 — 표시 값·계산식·경계값 문장·작년 대비 한 줄·막대 SVG.
+    """지표 하나를 카드·요약표 값으로 — 표시 값·계산식·경계값 문장·작년 대비·대조군 위치·연도별 신호.
 
     Args:
         metric: 엔진이 계산한 지표.
         currency: 금액 통화 코드.
         delta: 작년의 자기 자신과 견준 값. 없으면 None.
-        peer_stat: 대조군 통계 (지금 카드에는 쓰지 않는다).
+        peer_stat: 대조군 통계. 요약표의 중앙값·위치 글자에만 쓴다.
         sector: 회사 업종.
+        history: 연도별 신호 (오래된 해부터).
 
     Returns:
         카드 하나의 값.
@@ -168,9 +193,14 @@ def _row(
         description=explainer.why_look,
         one_liner=explainer.one_liner,
         signal=SignalView.of(metric.signal),
-        value_text=format_metric(metric, currency),
+        value_text=value_text(metric, currency),
+        value_note=NOT_JUDGED_TEXT
+        if metric.signal is Signal.NOT_APPLICABLE and metric.value
+        else "",
+        dim=metric.signal in (Signal.UNKNOWN, Signal.NOT_APPLICABLE),
         formula=metric.formula,
         band_text=band_text(metric),
+        band_short=band_short(metric),
         note=metric.note,
         delta_text=delta.summary if delta is not None else "",
         delta_values=""
@@ -185,7 +215,45 @@ def _row(
         else delta_bar_svg(delta.previous, delta.current, delta.before_text, delta.after_text),
         missing=metric.signal is Signal.UNKNOWN,
         not_applicable=metric.signal is Signal.NOT_APPLICABLE,
+        peer_text=_peer_text(metric, peer_stat),
+        delta_short=_delta_short(metric, delta),
+        history=history,
     )
+
+
+def _peer_text(metric: Metric, stat: PeerStat | None) -> str:
+    """요약표의 대조군 글자 — 중앙값과 가운데 50% 위/안/아래. 순위·백분위 숫자는 쓰지 않는다.
+
+    회사 카드의 분포 띠(`charts.peer_strip`)와 같은 조건에서만 낸다 — ⊘·⚫ 를 분포에 올리면 판정처럼 읽힌다.
+
+    Args:
+        metric: 이 회사의 지표.
+        stat: 대조군 분포. 없으면 None.
+
+    Returns:
+        "동종업계 중앙값 4.30% · 가운데 50% 위", 낼 수 없으면 빈 문자열.
+    """
+    if stat is None or metric.value is None or metric.signal in (Signal.NOT_APPLICABLE, Signal.UNKNOWN):
+        return ""
+    head = f"{stat.scope.label} 중앙값 {stat.median_text}"
+    if stat.q1 is None or stat.q3 is None:
+        return head
+    return f"{head} · {peer_position(metric.value, stat.q1, stat.q3)}"
+
+
+def _delta_short(metric: Metric, delta: SelfDelta | None) -> str:
+    """요약표의 작년 대비 — 값의 움직임만, 평가 없이 (평가는 카드가 따로 적는다).
+
+    Args:
+        metric: 이 회사의 지표.
+        delta: 작년의 자기 자신과 견준 값. 없으면 None.
+
+    Returns:
+        "작년 10.88%" · "작년과 같음", 견줄 값이 없으면 빈 문자열. 움직인 크기·평가는 카드가 적는다.
+    """
+    if delta is None or metric.value is None:
+        return ""
+    return "작년과 같음" if delta.unchanged else f"작년 {delta.before_text}"
 
 
 def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
@@ -212,9 +280,9 @@ def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
     if reds or yellows:
         chunks = []
         if reds:
-            chunks.append("위험 " + ", ".join(f"{m.label}({format_metric(m, currency)})" for m in reds[:3]))
+            chunks.append("위험 " + ", ".join(f"{m.label}({value_text(m, currency)})" for m in reds[:3]))
         if yellows:
-            names = ", ".join(f"{m.label}({format_metric(m, currency)})" for m in yellows[:3])
+            names = ", ".join(f"{m.label}({value_text(m, currency)})" for m in yellows[:3])
             chunks.append(f"주의 {names}")
         points.append("경계값을 벗어난 지표를 먼저 보세요: " + " · ".join(chunks) + ".")
     elif greens and not data.red_flags:
@@ -281,6 +349,14 @@ def company_view(data: Checkup) -> CompanyView:
         )
     )
 
+    heatmap = signal_heatmap(data)
+    history: dict[str, tuple[YearSignal, ...]] = {}
+    if heatmap is not None:
+        for hm_row in heatmap.rows:
+            history[hm_row.key] = tuple(
+                YearSignal(cell.year, SignalView.of(Signal(cell.signal_key))) for cell in hm_row.cells
+            )
+
     return CompanyView(
         name=data.corp.corp_name,
         stock_code=data.corp.stock_code,
@@ -298,7 +374,10 @@ def company_view(data: Checkup) -> CompanyView:
             MetricGroup(
                 category=category.value,
                 rows=[
-                    _row(m, currency, data.deltas.get(m.key), data.peers.get(m.key), result.sector)
+                    _row(
+                        m, currency, data.deltas.get(m.key), data.peers.get(m.key), result.sector,
+                        history.get(m.key, ()),
+                    )
                     for m in metrics
                 ],
             )
@@ -307,5 +386,5 @@ def company_view(data: Checkup) -> CompanyView:
         red_flags=list(data.red_flags),
         changes=changes,
         glance_points=_glance_points(data, changes),
-        signal_meter=signal_meter_svg([(s.value, s.label, n) for s, n in summary_chips(result)]),
+        history_years=heatmap.years if heatmap is not None else (),
     )
