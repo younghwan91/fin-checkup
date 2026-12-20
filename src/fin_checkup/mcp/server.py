@@ -28,10 +28,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from fin_checkup.console import use_utf8_output
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import explainers
 from fin_checkup.mcp import core, guide
 from fin_checkup.mcp.client import Source, SourceError, source_from_env
+from fin_checkup.onboarding import REPO_URL
 
 #: 모든 도구 설명 끝에 붙는다 — 측정값이라는 것, 사고팔라는 말을 하지 말라는 것.
 NOT_ADVICE = (
@@ -47,7 +49,8 @@ INSTRUCTIONS = (
     "종합 점수·순위를 만들지 않으며, 끝에 disclaimer 와 출처 링크. 종목 추천이나 투자 판단은 하지 않습니다.\n"
     "English: Korean listed-company financial check-up from DART filings. Measurements only — never advise "
     "buying or selling, never rank companies, keep missing (⚫) and not-applicable (⊘) as they are, and always "
-    "include the disclaimer and source links. See resource fin-checkup://policy."
+    "include the disclaimer and source links. See resource fin-checkup://policy.\n"
+    f"Source code (MIT): {REPO_URL}"
 )
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True)
@@ -125,10 +128,12 @@ def build_server(source: Source) -> MCPServer:
     @server.tool(
         title="회사 찾기 (search companies)",
         description=(
-            "한국 상장사를 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ → 삼성전자)으로 찾는다. 결과 순서는 '얼마나 맞았나 → 이름순' 이며 "
-            "지표 순위가 아니다. 진단 전에 회사가 애매할 때 쓴다.\n"
+            "한국 상장사를 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ → 삼성전자)으로 찾는다. 결과 순서는 "
+            "'얼마나 맞았나 → 짧은 이름 → 이름순' 이며 지표 순위가 아니다. total 은 자르기 전 맞은 수 — count 보다 크면 "
+            "'외 N곳' 이 있다고 말한다. 진단 전에 회사가 애매할 때 쓴다.\n"
             "Find Korean listed companies by name, 6-digit stock code, or Hangul initial consonants. Ordered by match "
-            "quality then name — not by any metric." + NOT_ADVICE
+            "quality, then shorter name, then name — not by any metric. `total` counts every match before the limit."
+            + NOT_ADVICE
         ),
         annotations=_READ_ONLY,
     )
@@ -363,12 +368,32 @@ def drop_unset_key(environ: dict[str, str] | Any = os.environ) -> None:
         del environ["DART_API_KEY"]
 
 
+#: 사람이 터미널에서 `fin-checkup-mcp` 를 직접 띄웠을 때 stderr 에 내는 한 줄. stdout 은 통신선이라 쓰지 않는다.
+TERMINAL_NOTICE = (
+    "fin-checkup-mcp: MCP 클라이언트가 실행하는 서버입니다(Claude Code·Claude Desktop·Cursor 등이 띄웁니다) — "
+    "터미널에서는 입력을 기다리기만 합니다. 연결하는 법: https://younghwan91.github.io/fin-checkup/agents/ · 끝내기 Ctrl+C"
+)
+
+
+def _started_from_a_terminal() -> bool:
+    """표준입력이 터미널이면 True — MCP 클라이언트는 파이프로 띄운다.
+
+    Returns:
+        사람이 터미널에서 직접 띄웠으면 True.
+    """
+    try:
+        return bool(sys.stdin and sys.stdin.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
 def main(argv: list[str] | None = None) -> None:
     """`fin-checkup-mcp` 진입점 — 인자를 읽고 stdio 또는 streamable-http 로 서버를 띄운다.
 
     Args:
         argv: 명령줄 인자. None 이면 `sys.argv[1:]`.
     """
+    use_utf8_output()  # Windows cp949 콘솔에서 도움말·로그의 '—' 에 죽지 않게 (console.py)
     parser = argparse.ArgumentParser(
         prog="fin-checkup-mcp",
         description="fin-checkup MCP 서버 — 한국 상장사 재무 신호등 (측정값, 투자권유·추천이 아닙니다.)",
@@ -383,6 +408,8 @@ def main(argv: list[str] | None = None) -> None:
         level=logging.WARNING, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s"
     )
     drop_unset_key()
+    if args.transport == "stdio" and _started_from_a_terminal():
+        print(TERMINAL_NOTICE, file=sys.stderr, flush=True)
     server = build_server(source_from_env())
     if args.transport == "streamable-http":
         server.run(transport="streamable-http", host=args.host, port=args.port)
