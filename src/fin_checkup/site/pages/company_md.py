@@ -23,6 +23,7 @@ from fin_checkup.metrics.engine import MONEY, Metric
 from fin_checkup.metrics.peers import PeerScope
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import Signal
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.quarter import LatestQuarter, QuarterLine, debt_ratio_not_applicable, newer_than_annual
 from fin_checkup.site.context import CompanyEntry, Site, root_for
 from fin_checkup.site.disclosures import COMPANY_LIMIT
@@ -248,6 +249,7 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
         "",
         f"- 출처: 금융감독원 전자공시시스템(DART) {DART} · OpenDART `{DART_API}?{params}` (인증키는 각자)",
         f"- 이 회사 페이지: [{entry.name}]({link(entry.path)})",
+        f"- 계산 코드(MIT): {REPO_URL}",
         f"- 에이전트 안내: {AGENT_GUIDANCE} More: [llms.txt]({link('llms.txt')})",
         "",
         DISCLAIMER,

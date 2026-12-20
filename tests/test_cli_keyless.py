@@ -70,7 +70,10 @@ def test_keyless_checkup_keeps_not_applicable_and_missing_as_they_are(site, caps
 def test_keyless_checkup_lists_candidates_for_an_ambiguous_name(site, capsys):
     assert main(["checkup", "삼성"]) == 1
     out = capsys.readouterr().out
-    assert "여럿" in out and "006400  삼성SDI" in out  # 후보는 이름순(지표로 줄 세우지 않는다)
+    # 후보는 맞은 정도 → 이름 길이 → 이름순(지표로 줄 세우지 않는다)
+    assert "여럿" in out and "006400  삼성SDI" in out
+    assert "005930  삼성전자" in out
+    assert "21곳 중 10곳" in out and "외 11곳" in out
 
 
 def test_keyless_checkup_unknown_company(site, capsys):
