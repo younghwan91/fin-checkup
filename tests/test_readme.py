@@ -15,7 +15,8 @@ import pytest
 from fin_checkup.explain.banned import find_outside_allowed
 
 ROOT = Path(__file__).resolve().parents[1]
-READMES = sorted(ROOT.glob("README*.md"))
+#: README.pypi.md 는 README.md 에서 생성한 PyPI 긴 설명이다 — tests/test_packaging.py 가 본다.
+READMES = sorted(p for p in ROOT.glob("README*.md") if p.name != "README.pypi.md")
 SITE_URL = "https://younghwan91.github.io/fin-checkup/"
 
 #: `[글](대상)` · `![글](대상)` · `<img src="대상">` · `<a href="대상">`

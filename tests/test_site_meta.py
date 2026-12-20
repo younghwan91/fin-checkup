@@ -141,8 +141,8 @@ async def test_og_image_points_at_a_png_that_was_built(tmp_path):
     assert check_seo(out) == []
     with Image.open(out / "og/005930.png") as png:
         assert png.size == (1200, 630)
-    # 회사가 아닌 페이지는 회사 카드를 쓰지 않는다.
-    assert 'property="og:image"' not in read(out, "index.html")
+    # 회사가 아닌 페이지는 회사 카드가 아니라 사이트 카드(시장 전체 분포)를 쓴다.
+    assert meta(read(out, "index.html"), "property", "og:image") == f"{BASE}og/market.png"
 
 
 async def test_without_a_korean_font_the_build_skips_pngs_and_says_why(tmp_path, monkeypatch):
