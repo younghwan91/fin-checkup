@@ -21,6 +21,12 @@ class CompanyBrief(TypedDict):
     page_url: str
 
 
+class SearchHit(CompanyBrief):
+    """`search_companies` 결과 한 줄 — 회사 한 줄 + 어떤 별칭으로 맞았는지(`core.search_companies`)."""
+
+    matched_alias: str | None
+
+
 class SignalView(TypedDict):
     """신호 — 정적 JSON `metrics[].signal` 과 같은 모양."""
 
