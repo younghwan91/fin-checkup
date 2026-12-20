@@ -31,6 +31,7 @@ from fin_checkup.auth import generate_key, hash_key, normalize_email, user_id_fo
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
 from fin_checkup.fiscal import default_fiscal_year
+from fin_checkup.models import CorpCode
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache
 
@@ -46,6 +47,36 @@ class AppState:
     settings: Settings
     scheduler: AlertScheduler | None = None
     worker_task: asyncio.Task | None = None
+
+
+def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
+    """검색어를 회사 하나로 정한다. 못 찾으면 404, 여러 곳이면 후보와 함께 409(#184).
+
+    Args:
+        state: 앱 상태.
+        query: 회사 이름(일부)이나 6자리 종목코드.
+
+    Returns:
+        정한 회사.
+
+    Raises:
+        HTTPException: 404(없음) 또는 409(모호함, `detail.candidates` 에 후보).
+    """
+    found = state.service.resolve(query)
+    if found.corp is not None:
+        return found.corp
+    if not found.candidates:
+        raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "message": f"'{query}'로 여러 곳이 검색됐습니다. 종목코드나 정확한 회사명으로 지정해주세요.",
+            "candidates": [
+                SearchHit(corp_code=c.corp_code, corp_name=c.corp_name, stock_code=c.stock_code).model_dump()
+                for c in found.candidates
+            ],
+        },
+    )
 
 
 def _report_worker_exit(task: asyncio.Task) -> None:
@@ -266,15 +297,12 @@ def create_app(
         user_id: str = Depends(get_user_id),
         state: AppState = Depends(get_state),
     ):
-        matches = state.service.search(query)
-        if not matches:
-            raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
-
+        corp = _resolve_or_raise(state, query)
         end_year = year if year is not None else default_fiscal_year()
-        data = await state.service.run(matches[0], end_year=end_year, years=years)
+        data = await state.service.run(corp, end_year=end_year, years=years)
         if data is None:
             raise HTTPException(
-                status_code=404, detail=f"{matches[0].corp_name}의 {end_year}년 재무제표가 없습니다."
+                status_code=404, detail=f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
             )
         return CheckupOut.of(data)
 
@@ -291,11 +319,7 @@ def create_app(
         user_id: str = Depends(get_user_id),
         state: AppState = Depends(get_state),
     ):
-        matches = state.service.search(query)
-        if not matches:
-            raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
-
-        state.cache.add_watch(user_id, matches[0])
+        state.cache.add_watch(user_id, _resolve_or_raise(state, query))
         return list_watch(user_id, state)
 
     @app.delete("/watchlist/{corp_code}", tags=["관심종목"])
