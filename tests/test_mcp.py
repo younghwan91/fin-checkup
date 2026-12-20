@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -30,6 +31,8 @@ from fin_checkup.metrics import engine
 from fin_checkup.storage import Cache
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mcp"
+#: diagnose_company 결과 크기 상한(UTF-8 바이트) — `test_diagnose_result_stays_small`.
+MCP_DIAGNOSE_MAX_BYTES = 19_500
 BASE = "https://fin.example.test/fin-checkup/"
 ROUTES = {
     "search-index.json": "search-index.json",
@@ -191,6 +194,58 @@ async def test_search_orders_by_match_then_length_then_name_not_by_metric(source
     assert "지표" in out["note"]
 
 
+async def test_search_finds_an_alias_and_a_composing_name_and_says_which_alias(tmp_path):
+    """별칭(현대차)은 그 회사를 앞에 두고 어떤 별칭으로 맞았는지 알린다. 조합 중인 글자(현댖)도 찾는다."""
+
+    def row(name, code, aliases):
+        brief = {"name": name, "code": code, "market": "KOSPI", "sector": ""}
+        return {**brief, "chosung": "", "aliases": aliases}
+
+    hyundai = [row("현대자동차", "005380", ["현대차"]), row("현대차증권", "001500", [])]
+    index = {"year": 2025, "companies": hyundai}
+    with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        router.get("search-index.json").mock(return_value=httpx.Response(200, json=index))
+        src = SiteSource(BASE, cache_dir=None)
+        try:
+            out = await core.search_companies(src, "현대차")
+            composing = await core.search_companies(src, "현댖")
+            found, candidates, total = await core.resolve_company(src, "현대차")
+        finally:
+            await src.aclose()
+    hits = [(r["stock_code"], r["matched_alias"]) for r in out["results"]]
+    assert hits == [("005380", "현대차"), ("001500", None)]
+    assert [r["stock_code"] for r in composing["results"]] == ["005380"]
+    assert found is not None and found["code"] == "005380", "별칭이 그대로 같으면 그 회사"
+    assert candidates == [] and total == 1
+
+
+async def test_search_finds_a_dart_english_name(tmp_path):
+    """"Samsung" 0건이던 것 — DART 영문명으로 찾고, 맞은 영문명을 matched_alias 로 알린다."""
+    eng = "SAMSUNG ELECTRONICS CO,.LTD"
+    base = {"market": "KOSPI", "sector": ""}
+    rows = [
+        {**base, "name": "삼성전자", "code": "005930", "chosung": "ㅅㅅㅈㅈ", "eng": eng},
+        {**base, "name": "삼성물산", "code": "028260", "chosung": "ㅅㅅㅁㅅ", "eng": ""},
+    ]
+    with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        router.get("search-index.json").mock(return_value=httpx.Response(200, json={"companies": rows}))
+        src = SiteSource(BASE, cache_dir=None)
+        try:
+            out = await core.search_companies(src, "Samsung")
+            found, _, _ = await core.resolve_company(src, "samsung electronics co.,ltd")
+        finally:
+            await src.aclose()
+    assert [(r["stock_code"], r["matched_alias"]) for r in out["results"]] == [("005930", eng)]
+    assert found is not None and found["code"] == "005930"
+
+
+async def test_search_reads_an_old_index_without_aliases(source):
+    """별칭이 생기기 전의 사이트 색인(aliases 없음)도 그대로 읽는다."""
+    out = await core.search_companies(source, "KB금융")
+    assert out["results"][0]["stock_code"] == "105560"
+    assert out["results"][0]["matched_alias"] is None
+
+
 async def test_search_says_how_many_matched_and_how_many_were_left_out(source):
     """'삼성' 은 21곳에 걸린다. 10곳만 보여 주면서 그 사실을 말하지 않으면 삼성전자가 없다고 오해한다."""
     out = await core.search_companies(source, "삼성")
@@ -235,8 +290,10 @@ async def test_diagnose_samsung_returns_every_metric_with_formula_threshold_and_
     op = next(m for m in out["metrics"] if m["key"] == "operating_margin")
     raw = next(m for m in fixture("api_c_005930.json")["metrics"] if m["key"] == "operating_margin")
     assert op["value"] == raw["value"] and op["value_text"] == raw["value_text"]
-    assert op["signal"] == "🟢 정상" and op["peer_median"] == raw["peer"]["median_text"]
-    assert op["last_year"]["previous"] == raw["delta"]["previous"]
+    assert op["signal"] == raw["signal"] == {"key": "green", "emoji": "🟢", "label": "정상"}
+    assert op["peer"]["median_text"] == raw["peer"]["median_text"] and op["peer"]["scope"] == "industry"
+    assert op["delta"] == {k: raw["delta"][k] for k in ("previous", "improved", "summary")}
+    assert op["value"] == raw["delta"]["current"]  # delta.current 는 value 와 같아 MCP 에서는 뺀다
     assert "7% 이상" in op["why"]  # 경계값 구간이 이유 문장에 그대로
     assert out["disclaimer"] == DISCLAIMER
     assert "disclaimer" in out["presentation_guidance"]
@@ -257,12 +314,108 @@ async def test_diagnose_keeps_missing_as_none_and_not_applicable_with_alternativ
     out = await core.diagnose_company(source, "KB금융")
     by_key = {m["key"]: m for m in out["metrics"]}
     missing = by_key["operating_margin"]
-    assert missing["signal"] == "⚫ 데이터 없음" and missing["value"] is None and missing["value_text"] == "—"
+    assert missing["signal"]["key"] == "unknown" and missing["value"] is None and missing["value_text"] == "—"
     assert "데이터 없음" in missing["why"] and "0으로 채우지" in missing["why"]
     na = by_key["current_ratio"]
-    assert na["signal"] == "⊘ 해당 없음" and na["thresholds"] is None
+    assert na["signal"]["key"] == "not_applicable" and "thresholds" not in na
     assert "대신 볼 것" in na["why"]
+    # ⊘·⚫ 의 note 는 why 가 다시 말한다(사유 + 대신 볼 것) — 같은 말을 두 번 싣지 않는다.
+    assert na["note"] == "" and missing["note"] == ""
+    assert by_key["roe"]["note"] == next(
+        m["note"] for m in fixture("api_c_105560.json")["metrics"] if m["key"] == "roe"
+    )
     assert any("⚫ 데이터 없음:" in f for f in out["summary"])
+
+
+RANK = re.compile(r"상위\s*\d+\s*%|하위\s*\d+\s*%|최상위|최하위")
+
+
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_diagnose_never_ranks_even_from_an_older_site_json(source, code):
+    """픽스처는 옛 사이트 JSON("…중 상위 10%")이다 — MCP 는 그 문장을 옮기지 않고 다시 쓴다."""
+    out = await core.diagnose_company(source, code)
+    text = json.dumps(out, ensure_ascii=False)
+    assert not RANK.search(text), RANK.search(text).group(0)
+    peers = [m["peer"] for m in out["metrics"] if m["peer"]]
+    assert peers and all(p["summary"].startswith("동종업계 ") and "중앙값" in p["summary"] for p in peers)
+
+
+async def test_diagnose_places_the_value_when_the_site_json_has_the_distribution(site):
+    """새 사이트 JSON(q1·q3 가 있는)이면 사이트 분포 띠와 같은 자리 말이 MCP 에도 나온다."""
+    doc = fixture("api_c_005930.json")
+    op = next(m for m in doc["metrics"] if m["key"] == "operating_margin")
+    op["peer"].update(p10=-5.0, q1=0.5, q3=5.0, p90=9.0, position="above")
+    site.routes["api/c/005930.json"].mock(return_value=httpx.Response(200, json=doc))
+    src = SiteSource(BASE, cache_dir=None)
+    try:
+        out = await core.diagnose_company(src, "005930")
+    finally:
+        await src.aclose()
+    peer = next(m for m in out["metrics"] if m["key"] == "operating_margin")["peer"]
+    assert peer["position"] == "above"
+    assert peer["summary"] == "동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위"
+
+
+def _schemas():
+    from fin_checkup.site.pages.openapi import schemas
+
+    def strict(node):
+        if isinstance(node, dict):
+            node = {k: strict(v) for k, v in node.items()}
+            if node.get("type") == "object" and "properties" in node:
+                node.setdefault("additionalProperties", False)
+                node.pop("required", None)  # MCP 는 되풀이하는 기계용 숫자를 뺀다 — 이름·모양만 잰다
+            return node
+        return [strict(v) for v in node] if isinstance(node, list) else node
+
+    return strict(schemas())
+
+
+def _validator(components, name):
+    from jsonschema import Draft202012Validator
+
+    schema = {"$ref": f"#/components/schemas/{name}", "components": {"schemas": components}}
+    return Draft202012Validator(schema)
+
+
+#: MCP 지표 칸에만 있는 필드 — 정적 JSON 에는 없다(이유 문장·해설 링크).
+MCP_ONLY = {"why", "explain_url"}
+
+
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_mcp_metric_has_the_static_json_metric_schema(source, code):
+    """MCP 결과와 정적 JSON 은 한 스키마 — `signal`·`peer`·`delta`·scope 이름과 모양이 같다(MCP 는 부분집합).
+
+    스킬 문서(`signal.emoji`, `peer.summary`, `delta.summary`)가 두 경로에 똑같이 맞는다.
+    예전엔 signal 이 문자열, delta 가 last_year, peer.scope 가 "동종업계" 였다.
+    """
+    components = _schemas()
+    metric = _validator(components, "Metric")
+    signal = _validator(components, "Signal")
+    out = await core.diagnose_company(source, code)
+    assert set(out["metrics"][0]["signal"]) == {"key", "emoji", "label"}
+    for m in out["metrics"]:
+        assert MCP_ONLY <= set(m), m["key"]
+        shared = {k: v for k, v in m.items() if k not in MCP_ONLY}
+        errors = [e.message for e in metric.iter_errors(shared)]
+        assert not errors, (m["key"], errors)
+    compared = await core.compare_companies(source, ["005930", "105560"])
+    for row in compared["metrics"]:
+        for value in row["values"]:
+            assert not [e.message for e in signal.iter_errors(value["signal"])], value
+
+
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_diagnose_result_stays_small(source, code):
+    """에이전트가 매번 읽는 결과다. 중복(why 의 업종·작년 괄호, ⊘ note, site_*)을 다시 붙이면 여기서 막힌다.
+
+    2026-12-21 픽스처 실측(UTF-8): 005930 20,518 → 18,970 바이트, 105560 20,665 → 18,906 바이트.
+    지금 사이트 JSON 에는 summary_ko·agent_guidance 가 더 있어 예전 MCP 는 약 1KB 를 더 되풀이했다.
+    """
+    out = await core.diagnose_company(source, code)
+    size = len(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+    assert size <= MCP_DIAGNOSE_MAX_BYTES, size
+    assert not {"site_summary_ko", "site_agent_guidance"} & set(out)
 
 
 async def test_ambiguous_name_returns_candidates_not_a_guess(source):
@@ -373,7 +526,7 @@ async def test_local_source_builds_the_same_schema_from_the_cache(tmp_path):
         assert out["status"] == "ok" and out["source_mode"] == "local"
         assert out["fiscal_year"] == 2024
         fcf = next(m for m in out["metrics"] if m["key"] == "fcf")
-        assert fcf["signal"] == "⚫ 데이터 없음" and fcf["value"] is None  # CapEx 가 없다 → 0 이 아니라 ⚫
+        assert fcf["signal"]["key"] == "unknown" and fcf["value"] is None  # CapEx 가 없다 → 0 이 아니라 ⚫
         assert out["recent_risk_disclosures"] is None and "로컬 모드" in out["disclosures_note"]
         old = await core.diagnose_company(src, "삼성전자", year=2023)
         assert old["fiscal_year"] == 2023

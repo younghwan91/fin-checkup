@@ -152,7 +152,7 @@ async def test_not_applicable_values_are_left_out_of_the_distribution(tmp_path):
     dist = distribution(debt, kb)
     assert kb[0].checkup.result.by_key("debt_ratio").value is not None, "⊘ 도 계산은 된다"
     assert (dist.count, dist.not_applicable, dist.total) == (0, 1, 1)
-    assert dist.excluded_text == "업종에 맞지 않는 ⊘ 1곳"
+    assert dist.excluded_text == "판정하지 않는 ⊘ 1곳"
 
 
 async def test_mixed_group_shows_the_thresholds_of_every_sector_used(tmp_path):

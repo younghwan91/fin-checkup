@@ -4,17 +4,20 @@
 부채비율을 같은 자로 재는 건 정확하지 않다. 그래서 같은 업종코드(induty_code)
 기업들의 중앙값을 함께 보여준다.
 
-여기서 하는 일은 "같은 업종 N개사 중 몇 번째"까지다. 그 등수로 매수·매도를
-말하지 않는다.
+여기서 하는 일은 분포(중앙값·사분위)와 그 안에서 이 회사 값의 자리까지다. 문장에는 등수·백분위를
+쓰지 않고 "가운데 50% 위·안·아래" 로만 말한다 — 사이트 분포 띠와 같은 말이고, 순위로 읽히지 않는다.
+기계용 숫자 `percentile` 은 정적 JSON 호환을 위해 남긴다.
 """
 
 from __future__ import annotations
 
+import math
 import statistics
 from dataclasses import dataclass
 from enum import Enum
 
 from fin_checkup.metrics.engine import MONEY, Metric
+from fin_checkup.metrics.signals import Signal
 
 #: 이보다 표본이 적으면 중앙값을 내지 않는다. 3개사 평균은 평균이라 부르기 어렵다.
 MIN_PEERS = 5
@@ -36,6 +39,57 @@ class PeerScope(str, Enum):
         return {"industry": "동종업계", "market": "전체 상장사"}[self.value]
 
 
+class PeerPosition(str, Enum):
+    """대조군 가운데 50%(q1~q3)에 견준 이 회사 값의 자리. 값의 크기 쪽이지 좋고 나쁨이 아니다."""
+
+    ABOVE = "above"
+    WITHIN = "within"
+    BELOW = "below"
+
+    @property
+    def text(self) -> str:
+        """화면에 쓰는 말 — 사이트 분포 띠(`charts.PeerStrip.position_text`)와 같다.
+
+        Returns:
+            "가운데 50% 위" · "가운데 50% 안" · "가운데 50% 아래".
+        """
+        return {"above": "가운데 50% 위", "within": "가운데 50% 안", "below": "가운데 50% 아래"}[self.value]
+
+
+def peer_position(value: float | None, q1: float | None, q3: float | None) -> PeerPosition | None:
+    """값이 가운데 50% 위·안·아래 중 어디인가. q1·q3 와 같은 값은 '안'.
+
+    Args:
+        value: 이 회사 값.
+        q1: 대조군 25 백분위수.
+        q3: 대조군 75 백분위수.
+
+    Returns:
+        자리, 셋 중 하나라도 없으면 None.
+    """
+    if value is None or q1 is None or q3 is None:
+        return None
+    if value > q3:
+        return PeerPosition.ABOVE
+    if value < q1:
+        return PeerPosition.BELOW
+    return PeerPosition.WITHIN
+
+
+def _json_number(value: float | None) -> float | None:
+    """JSON 숫자 — 유한하지 않으면 없음(0 으로 채우지 않는다), 소수 여섯째 자리 반올림.
+
+    Args:
+        value: 원래 값.
+
+    Returns:
+        반올림한 값 또는 None.
+    """
+    if value is None or not math.isfinite(value):
+        return None
+    return round(value, 6)
+
+
 @dataclass(frozen=True)
 class PeerStat:
     """한 지표의 대조군 분포."""
@@ -55,6 +109,23 @@ class PeerStat:
     q1: float | None = None
     q3: float | None = None
     p90: float | None = None
+    #: 분포에 놓아 볼 이 회사 값. ⊘·⚫ 이면 None — 자리를 말하지 않는다(분포 띠도 그리지 않는다).
+    value: float | None = None
+
+    def _text(self, value: float) -> str:
+        """값을 화면에 쓰는 모양으로(금액 지표는 통화 단위).
+
+        Args:
+            value: 분포의 한 값.
+
+        Returns:
+            값 문자열.
+        """
+        from fin_checkup.format import format_money
+
+        if self.unit == MONEY:
+            return format_money(value, self.currency)
+        return f"{value:,.2f}{self.unit}"
 
     @property
     def median_text(self) -> str:
@@ -63,44 +134,70 @@ class PeerStat:
         Returns:
             중앙값 문자열.
         """
-        from fin_checkup.format import format_money
-
-        if self.unit == MONEY:
-            return format_money(self.median, self.currency)
-        return f"{self.median:,.2f}{self.unit}"
+        return self._text(self.median)
 
     @property
-    def rank_text(self) -> str | None:
-        """업종 내 위치.
-
-        '상위 0%'는 1등이라는 뜻인데 꼴찌처럼 읽힌다. 양 끝은 말로 쓴다.
+    def position(self) -> PeerPosition | None:
+        """이 회사 값이 가운데 50% 위·안·아래 중 어디인가.
 
         Returns:
-            "상위 N%"·"최상위"·"최하위", 백분위가 없으면 None.
+            자리, 값이나 사분위가 없으면 None.
         """
-        if self.percentile is None:
-            return None
-        # 범위 이름은 summary 앞머리가 이미 말한다. 여기서 '업종'을 또 붙이면
-        # 시장 전체와 견줬을 때 어긋난다.
-        top = 100 - self.percentile
-        if top < 0.5:
-            return "최상위"
-        if top > 99.5:
-            return "최하위"
-        return f"상위 {top:.0f}%"
+        return peer_position(self.value, self.q1, self.q3)
+
+    @property
+    def position_text(self) -> str | None:
+        """"가운데 50% 위" 처럼 자리를 말로. 등수·백분위는 쓰지 않는다 — 순위로 읽힌다.
+
+        Returns:
+            자리 문장 조각, 자리가 없으면 None.
+        """
+        position = self.position
+        return position.text if position else None
 
     @property
     def summary(self) -> str:
-        """무엇과, 몇 곳과 견줬고, 어디쯤인지를 한 줄로.
+        """무엇과, 몇 곳과 견줬고, 이 회사 값이 분포의 어디쯤인지를 한 줄로.
+
+        "동종업계 34개사 중앙값 4.30% · 이 회사는 가운데 50%(2.10% ~ 8.40%) 위". 예전 "상위 N%" 는 순위로
+        읽혔고 화면(분포 띠)과 말이 달랐다(2026-12-14 분석).
 
         Returns:
             대조군 요약 문장.
         """
-        rank = self.rank_text
-        head = f"{self.scope.label} {self.sample_size}개사"
-        if rank:
-            return f"{head} 중 {rank} · 중앙값 {self.median_text}"
-        return f"{head} 중앙값 {self.median_text}"
+        head = f"{self.scope.label} {self.sample_size}개사 중앙값 {self.median_text}"
+        if self.q1 is None or self.q3 is None:
+            return head
+        spread = f"가운데 50%({self._text(self.q1)} ~ {self._text(self.q3)})"
+        position = self.position
+        if position is None:
+            return f"{head} · {spread}"
+        side = {PeerPosition.ABOVE: " 위", PeerPosition.WITHIN: " 안", PeerPosition.BELOW: " 아래"}[position]
+        return f"{head} · 이 회사는 {spread}{side}"
+
+    def to_json(self) -> dict[str, object]:
+        """정적 JSON `metrics[].peer` 와 MCP `metrics[].peer` 의 한 모양 (`docs/api-static.md`).
+
+        앞의 일곱 필드는 schema 1 그대로이고 분포·자리는 그 뒤에 더한다 — 지우거나 뜻을 바꾸지 않는다.
+
+        Returns:
+            대조군 객체.
+        """
+        position = self.position
+        return {
+            "scope": self.scope.value,
+            "scope_label": self.scope.label,
+            "sample_size": self.sample_size,
+            "median": _json_number(self.median),
+            "median_text": self.median_text,
+            "percentile": _json_number(self.percentile),
+            "summary": self.summary,
+            "p10": _json_number(self.p10),
+            "q1": _json_number(self.q1),
+            "q3": _json_number(self.q3),
+            "p90": _json_number(self.p90),
+            "position": position.value if position else None,
+        }
 
 
 @dataclass(frozen=True)
@@ -108,7 +205,7 @@ class SelfDelta:
     """작년의 자기 자신과 견준 결과.
 
     업종·시장 대조군이 "남들과 비교해 어디쯤"이라면 이건 "우리가 나아졌나"다.
-    둘은 서로를 대신하지 못한다 — 업종 전체가 나빠진 해에는 상위 20%여도 작년보다
+    둘은 서로를 대신하지 못한다 — 업종 전체가 나빠진 해에는 업종 가운데 50% 위여도 작년보다
     나쁠 수 있다.
     """
 
@@ -298,11 +395,15 @@ def peer_stats(
         raw = (below + ties / 2) / len(values) * 100
         percentile = raw if higher_is_better else 100 - raw
 
+    # ⊘·⚫ 값은 분포에 놓아 보이지 않는다 — 업종에 맞지 않는 값의 자리는 뜻이 없다.
+    placed = None if metric.signal in (Signal.NOT_APPLICABLE, Signal.UNKNOWN) else metric.value
+
     return PeerStat(
         metric_key=metric.key,
         median=median,
         sample_size=len(values),
         percentile=percentile,
+        value=placed,
         higher_is_better=higher_is_better,
         unit=metric.unit,
         currency=currency,

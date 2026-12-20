@@ -25,10 +25,18 @@ from markupsafe import Markup, escape
 
 from fin_checkup.brand import inline_mark_svg
 from fin_checkup.disclaimer import DISCLAIMER
+from fin_checkup.explain._korean import PARTICLE_PAIRS, fix_particle
 from fin_checkup.metrics.signals import Signal
 
 _MARK = '<span class="fc-mark mark-{key}" aria-hidden="true"></span>'
-_GLYPHS = re.compile("|".join(re.escape(s.emoji) for s in Signal))
+#: 이모지 바로 뒤에 붙은 조사. 쓴 사람은 이모지를 어떻게 읽을지 몰라 아무 조사나 붙였다("🟡과 🔴는") —
+#: 숨긴 이름(주의·위험)을 끼우면 "주의과 위험는" 이 된다. 이름에 맞는 짝으로 바꾼다.
+_PARTICLE = "|".join(
+    f"{a}|{b}" if open_end else f"(?:{a}|{b})(?![가-힣])" for a, b, open_end in PARTICLE_PAIRS
+)
+_GLYPHS = re.compile(
+    "(" + "|".join(re.escape(s.emoji) for s in Signal) + f")({_PARTICLE})?"
+)
 _BY_GLYPH = {s.emoji: s for s in Signal}
 
 
@@ -51,6 +59,7 @@ def signal_marks(text: str) -> Markup:
 
     "🟢 정상" 처럼 바로 뒤에 신호 이름이 있으면 모양만, "🔴로 표시" 처럼 없으면 화면 읽기 프로그램용
     이름을 숨겨 붙인다 — 모양은 aria-hidden 이라 이름이 없으면 듣는 사람에게 뜻이 사라진다.
+    이모지 바로 뒤의 조사는 그 이름의 받침에 맞춘다("🔴로" → 위험으로, "🟡과" → 주의와).
 
     Args:
         text: 신호 이모지가 들어 있을 수 있는 문장.
@@ -69,12 +78,14 @@ def signal_marks(text: str) -> Markup:
         Returns:
             모양 `<span>`. 바로 뒤에 신호 이름이 없으면 숨긴 이름을 덧붙인다.
         """
-        signal = _BY_GLYPH[m.group(0)]
+        signal = _BY_GLYPH[m.group(1)]
         mark = _MARK.format(key=signal.value)
+        particle = m.group(2) or ""
         rest = escaped[m.end() :]
-        if rest.startswith(" " + signal.label):
+        if not particle and rest.startswith(" " + signal.label):
             return mark
-        return mark + f'<span class="fc-visually-hidden">{signal.label}</span>'
+        hidden = f'<span class="fc-visually-hidden">{signal.label}</span>'
+        return mark + hidden + fix_particle(signal.label, particle)
 
     out = _GLYPHS.sub(swap, escaped)
     # "🟢 정상" 의 공백은 모양이 대신하므로 지운다.

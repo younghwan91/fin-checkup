@@ -22,7 +22,7 @@ from fin_checkup.explain._korean import ro
 from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.format import chart_scale, format_metric
 from fin_checkup.metrics.engine import Metric
-from fin_checkup.metrics.peers import PeerStat, SelfDelta
+from fin_checkup.metrics.peers import PeerPosition, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.models import Financials
 from fin_checkup.presentation import band_text, metrics_by_category, recent_changes, summary_chips
@@ -174,17 +174,10 @@ def render_metric(
         tone = {True: " up", False: " down"}.get(delta.improved, "")
         parts.append(f'<div class="fc-delta{tone}">{_esc(delta.summary)}</div>')
 
-    if peer is not None and peer.percentile is not None:
-        parts += [
-            '<div class="fc-peer">',
-            '<div class="fc-peer-track">',
-            f'<div class="fc-peer-fill" style="width:{max(peer.percentile, 2):.0f}%"></div>',
-            "</div>",
-            f'<div class="fc-peer-text">{_esc(peer.summary)}</div>',
-            "</div>",
-        ]
-    elif peer is not None:
-        parts.append(f'<div class="fc-card-note">{_esc(peer.summary)}</div>')
+    # 백분위 채움 막대는 그리지 않는다 — 순위 게이지로 읽힌다.
+    # 사이트 분포 띠와 같은 말(가운데 50% 위·안·아래)만 쓴다.
+    if peer is not None:
+        parts.append(f'<div class="fc-peer-text">{_esc(peer.summary)}</div>')
 
     if metric.note:
         parts.append(f'<div class="fc-card-note">{_esc(metric.note)}</div>')
@@ -225,27 +218,29 @@ def summary_verdict(data: Checkup) -> str:
     """지표가 대조군 대비 어디쯤인지 한 줄로.
 
     종합 점수를 만들지 않는다 — 점수는 우리가 매긴 것이고, 대조군은 사실이다.
-    "상위 몇 %인 지표가 몇 개"까지만 말하고 그 이상 해석하지 않는다.
+    "가운데 50% 위·안·아래인 지표가 몇 개"까지만 말하고 그 이상 해석하지 않는다. 위·아래는 값의
+    자리이지 좋고 나쁨이 아니다(부채비율이 '위' 면 업종보다 높다는 뜻일 뿐). 예전 "상위 25% 안에 N개" 는
+    순위로 읽혔고 사이트 분포 띠와 말이 달랐다.
 
     Args:
         data: 건강검진 결과.
 
     Returns:
-        한 줄 요약. 백분위가 있는 지표가 3개 미만이면 빈 문자열.
+        한 줄 요약. 자리를 말할 수 있는 지표가 3개 미만이면 빈 문자열.
     """
-    ranked = [s for s in data.peers.values() if s.percentile is not None]
-    if len(ranked) < 3:
+    placed = [s for s in data.peers.values() if s.position is not None]
+    if len(placed) < 3:
         return ""
 
-    scope = Counter(s.scope for s in ranked).most_common(1)[0][0]
-    sample = max(s.sample_size for s in ranked)
-    top_quartile = sum(1 for s in ranked if s.percentile >= 75)
-    bottom_quartile = sum(1 for s in ranked if s.percentile <= 25)
+    scope = Counter(s.scope for s in placed).most_common(1)[0][0]
+    sample = max(s.sample_size for s in placed)
+    count = Counter(s.position for s in placed)
 
     return (
         f"{scope.label} {sample}개사와 비교 · "
-        f"견줄 수 있는 {len(ranked)}개 지표 중 "
-        f"상위 25% 안에 {top_quartile}개, 하위 25%에 {bottom_quartile}개"
+        f"견줄 수 있는 {len(placed)}개 지표 중 "
+        f"가운데 50% 위 {count[PeerPosition.ABOVE]}개 · 안 {count[PeerPosition.WITHIN]}개 · "
+        f"아래 {count[PeerPosition.BELOW]}개"
     )
 
 
@@ -476,7 +471,7 @@ def main() -> None:
         label = data.result.sector.label
         st.info(
             f"이 기업은 **{label}**{ro(label)[len(label):]} 분류돼, 업종에 맞지 않는 지표는 "
-            "⊘로 표시하고 판정하지 않습니다. 예를 들어 은행은 예금이 부채로 잡혀 "
+            "⊘으로 표시하고 판정하지 않습니다. 예를 들어 은행은 예금이 부채로 잡혀 "
             "부채비율이 1,000%를 넘는 것이 정상이며, 건전성은 BIS 자기자본비율로 봅니다."
         )
 
