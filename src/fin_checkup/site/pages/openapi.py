@@ -192,7 +192,11 @@ def schemas() -> dict[str, Any]:
                     {"type": "number", "description": "값이 없으면 null(⚫) — 0 으로 채우지 않는다"}
                 ),
                 "unit": {"type": "string", "description": "%·배·회·money (money 의 통화는 currency)"},
-                "value_text": {"type": "string", "description": "화면과 같은 표시 문자열. 값이 없으면 '—'"},
+                "value_text": {
+                    "type": "string",
+                    "description": "화면과 같은 표시 문자열 — '—' 는 쓰지 않는다. ⚫ '데이터 없음', "
+                    "값 없는 ⊘ '판정 안 함', 값 없이 판정된 신호는 사유('적자 지속'·'흑자 전환' 등)",
+                },
                 "signal": _ref("Signal"),
                 "formula": {"type": "string", "description": "계산식 — 신호와 함께 늘 보여 준다"},
                 "thresholds": _nullable(_ref("Thresholds")),
@@ -343,6 +347,13 @@ def schemas() -> dict[str, Any]:
                     _obj({"built_on": STR, "built_at": STR, "bsns_years": {"type": "array", "items": INT}})
                 ),
                 "disclosures": _nullable(_obj({"begin": DATE, "end": DATE, "count": INT})),
+                "checked_on": _nullable(DATE),
+                "stages": _obj(
+                    {
+                        "disclosures": {"type": "string", "enum": ["ok", "failed", "skipped"]},
+                        "images": {"type": "string", "enum": ["ok", "skipped"]},
+                    }
+                ),
                 "git_sha": _nullable(STR),
                 "source_code": SOURCE_CODE,
                 "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
