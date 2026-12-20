@@ -1,6 +1,6 @@
 {
   "name": "fin-checkup",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "No API key needed. Financial checkup of Korean listed companies from DART filings: 17 ratios with value, signal, formula and threshold. Measurements only, not investment advice.",
   "mcpServers": {
     "fin-checkup": {
