@@ -17,6 +17,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from fin_checkup.config import settings
+from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain._korean import ro
 from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.format import chart_scale, format_metric
@@ -40,11 +41,8 @@ from fin_checkup.theme import (
     SURFACE_SUNK,
 )
 
-DISCLAIMER = """
-본 서비스는 소프트웨어 도구이며 투자권유·투자자문을 제공하지 않습니다.
-표시되는 정보는 DART 공시 수치를 공개된 재무비율 공식으로 계산한 객관적 측정 결과입니다.
-데이터 정확성 및 이용에 따른 손익에 운영자는 책임지지 않습니다. (DART 이용약관 제23조와 동일 취지)
-"""
+# 화면에만 붙는 덧붙임. 면책 정본(`DISCLAIMER`)은 바꿔 쓰지 않고 그 뒤에 둔다.
+APP_NOTE = "본 서비스는 소프트웨어 도구입니다. 출처: 금융감독원 전자공시시스템(DART)."
 
 TREND_SERIES: list[tuple[str, str]] = [
     ("revenue", "매출액"),
@@ -388,7 +386,7 @@ def render_landing() -> None:
 def render_footnote() -> None:
     """면책 문구를 그린다."""
     st.markdown(
-        f'<div class="fc-footnote">{_esc(DISCLAIMER.strip())}</div>',
+        f'<div class="fc-footnote">{_esc(DISCLAIMER)}<br>{_esc(APP_NOTE)}</div>',
         unsafe_allow_html=True,
     )
 
