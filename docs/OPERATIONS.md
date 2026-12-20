@@ -470,8 +470,50 @@ gh run watch "$(gh run list --workflow collect.yml --limit 1 --json databaseId -
   릴리스로 시작된 실행은 태그 위에서 돌기 때문에, 태그 규칙이 빠지면 build 는 녹색인데 deploy 만 거부된다
   (2026-11-21 첫 배포가 그렇게 실패했다). 확인: `gh api repos/younghwan91/fin-checkup/environments/github-pages/deployment-branch-policies`.
 - 스냅샷의 지표 값은 배포마다 `cli backfill --years 5` 로 지금 코드 기준으로 다시 계산한다 — 지표 계산을 고친 PR 은
-  스냅샷을 다시 올리지 않아도 다음 배포(매일 07:00 KST)에 반영된다. 회사 페이지가 2,000곳보다 적으면
-  `site check --min-companies` 가 배포를 막는다.
+  스냅샷을 다시 올리지 않아도 다음 배포(매일 07:00 KST)에 반영된다. 기준 사업연도 회사 페이지가 2,000곳보다
+  적거나(`--min-companies`, 직전 연도로 남긴 페이지는 세지 않는다 — 아래 사업연도 전환) 지난 배포의 `build.json` 보다
+  2% 넘게 줄면(`--baseline … --min-ratio 0.98`), 사이트가 900MB 를 넘으면(`--max-mb`, Pages 상한 1GB) `site check` 가
+  배포를 막는다. 줄어든 이유를 확인했으면 수동 실행의 `allow_shrink` 로 넘긴다.
+- 한국어 글꼴 설치가 실패하면 빌드가 실패한다(`site build --require-images`) — 공유 카드 PNG 없이 나가지 않는다.
+- `build.json` 의 `stages` 가 단계별 결과를 싣는다(`disclosures`: ok·failed·skipped, `images`: ok·skipped). `checked_on` 은
+  collect.yml 의 마지막 성공 실행(KST 날짜)으로, 꼬리에 "마지막 확인" 으로 보인다. MCP `data_status` 는 `build_age_days` 를 준다.
+
+### 사업연도 전환 — 3/20 수집 · 4/1 사이트
+
+날짜는 전부 KST, 함수는 `fiscal.py`. 리허설은 시계를 주입한 테스트(`tests/test_site_fiscal_rollover.py`)가 한다 —
+DART 를 부르지 않는다. 2027 년을 예로 든다.
+
+| 날 | 바뀌는 것 |
+|---|---|
+| 3/20 | `collect_years` 가 `[2025, 2024]` → `[2026, 2025]`. 빈 응답 TTL 30일 → 3일(4/30 까지, `miss_ttl_days`) |
+| 4/1 | `site build` 기본 연도(`default_fiscal_year`)와 신선도 기대값이 2025 → 2026 |
+| 5/1 | 빈 응답 TTL 이 30일로 돌아간다 |
+
+**기준연도 보고서가 아직 없는 회사** (지각 제출, 결산월이 12월이 아닌 회사): 캐시에 기준연도(2026) 사업보고서가
+없고 직전 연도(2025)만 있으면 페이지를 지우지 않고 직전 연도로 그린다. 회사 페이지와 `index.md` 에
+"2026 사업보고서 제출 전 — 2025 사업연도 기준" 이 붙고(`CompanyEntry.pending_notice`), 빌드 로그와
+`build.json` 의 `counts.pending` 이 그 수를 센다. 시장·업종 분포, 업종 목록, 지표 예시, 시장 공유 카드처럼
+"2026 사업연도" 라고 적는 집계에는 넣지 않는다(`Site.current_companies`) — 두 해의 숫자를 한 분포에 섞지 않게.
+두 해 전 것까지 끌고 오지는 않는다(그런 회사는 페이지가 없다). 결산월은 따로 보지 않는다 — 캐시에 기준연도
+사업보고서가 있느냐만 본다.
+
+**회사 수 가드와의 관계**: `site check --min-companies 2000` 은 페이지 수에서 `counts.pending` 을 뺀
+기준연도 페이지만 센다. 4/1 에 수집이 밀려 2026 이 2,000곳에 못 미치면 배포가 막히고 지난(2025 기준) 사이트가
+그대로 남는다. 그 빌드를 그냥 내면 페이지는 다 있어도 분포가 몇 곳짜리가 된다. 2025 기준으로 일부러 다시 내려면
+`gh workflow run pages.yml -f year=2025`.
+
+확인 항목:
+
+- **3/15 까지** — `uv run pytest -q tests/test_site_fiscal_rollover.py tests/test_edge_clock_fiscal.py` 가 초록인지.
+  최근 Collect 실행이 초록이고 `stopped` 가 비었는지, secret `DART_API_KEY` 가 있는지. 하루치 DART 예산을 써서
+  실제 리허설을 할지는 오너가 정한다.
+- **3/20** (04:00 KST Collect) — 실행 요약의 `years` 가 `[2026, 2025]`, `miss_ttl_days` 가 3 인지. 첫날은
+  상장사 × CFS·OFS 로 6,000건 안팎을 쓴다 — `calls` 와 `stopped`(`budget`·`time` 이면 다음 날 이어받는다)를 본다.
+  3/21 이후 `fetched` 가 날마다 느는지.
+- **4/1** (07:00 KST Pages) — 빌드 로그의 "회사 N곳 (그중 2026 사업보고서 제출 전 M곳은 직전 연도 기준)",
+  `site check` 결과, 배포된 `build.json` 의 `fiscal_year` 2026·`counts.pending`. `coverage` 로 막혔으면 지난 사이트가
+  남아 있는지 확인하고, 수집이 따라잡을 때까지 두거나 위 명령으로 2025 기준을 낸다. M 은 4월 동안 줄어
+  결산월이 다른 회사·지각 제출 회사만 남아야 한다.
 
 ### secret `DART_API_KEY`
 
@@ -481,7 +523,7 @@ gh run watch "$(gh run list --workflow collect.yml --limit 1 --json databaseId -
 |---|---|
 | 없음 | 그 단계를 건너뛰고(notice) 공시 없이 배포한다 |
 | 있음 | `disclosures fetch --days 7 --max-pages 30` — 최대 150회 호출. collect.yml·로컬 수집과 일별 허용량을 나눠 쓴다 |
-| 있는데 실패 (장애·`020`) | `continue-on-error` — 이번 빌드엔 공시가 빠지고 배포는 계속된다 |
+| 있는데 실패 (장애·`020`) | `continue-on-error` — 이번 빌드엔 공시가 빠지고 배포는 계속된다. 첫 화면에 "공시를 불러오지 못했습니다", `build.json` `stages.disclosures` 는 `failed` |
 
 키는 그 단계의 `env` 로만 넘긴다. 빌드 로그·산출물에 찍히지 않게 하는 것이 DART 약관 제19조의 요구이고,
 `site check` 의 `secret` 규칙이 40자리 16진수·`crtfc_key` 를 산출물 전체에서 찾는다.

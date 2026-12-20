@@ -586,30 +586,123 @@ def check_site(out: Path, sources: bool = True) -> list[Violation]:
     return violations
 
 
+def _pending_pages(out: Path) -> int:
+    """build.json 이 센 '직전 연도로 남긴 회사 페이지' 수. build.json 이 없거나 못 읽으면 0.
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        `counts.pending` (없으면 0).
+    """
+    path = out / "build.json"
+    try:
+        counts = json.loads(path.read_text(encoding="utf-8")).get("counts") or {}
+        return max(0, int(counts.get("pending") or 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0
+
+
 def check_coverage(out: Path, min_companies: int) -> list[Violation]:
-    """회사 페이지가 `min_companies` 곳보다 적으면 위반 — 거의 빈 사이트를 배포하지 않게.
+    """기준 사업연도 숫자로 그린 회사 페이지가 `min_companies` 곳보다 적으면 위반 — 빈 사이트를 내지 않게.
 
     `--year` 가 데이터에 없는 사업연도를 가리키면(예: 2025 를 아직 수집하지 않았는데 기본값 2025 로
     빌드) 빌드는 성공하고 다른 가드도 모두 통과한 채 회사 몇 곳짜리 사이트가 나간다. 가장 최근 해가
     그 몇 곳 덕에 2025 로 보여 신선도 경고도 뜨지 않는다. 0 이면 검사하지 않는다(픽스처 빌드용).
 
+    직전 연도로 남긴 페이지(build.json `counts.pending`, "<기준연도> 사업보고서 제출 전")는 세지 않는다.
+    4/1 전환 날 수집이 멈춰 있으면 페이지 수는 그대로인데 거의 전부가 '제출 전' 이고 시장·업종 분포는
+    몇 곳짜리가 된다 — 그 빌드는 막고 지난 배포를 남긴다(`docs/OPERATIONS.md` 사업연도 전환).
+
     Args:
         out: 빌드 출력 폴더.
-        min_companies: 최소 회사 페이지 수. 0 이하면 검사하지 않는다.
+        min_companies: 기준 사업연도 회사 페이지의 최소 수. 0 이하면 검사하지 않는다.
 
     Returns:
         `coverage` 위반 목록 (많아야 하나).
     """
     if min_companies <= 0 or not out.is_dir():
         return []
-    count = sum(1 for p in (out / "c").glob("*/index.html")) if (out / "c").is_dir() else 0
+    pages = sum(1 for p in (out / "c").glob("*/index.html")) if (out / "c").is_dir() else 0
+    pending = min(_pending_pages(out), pages)
+    count = pages - pending
     if count >= min_companies:
         return []
+    behind = f" (그 밖에 기준연도 사업보고서 제출 전 {pending:,}곳)" if pending else ""
     return [
         Violation(
             "c/",
             "coverage",
-            f"회사 페이지가 {count:,}곳뿐이다 (최소 {min_companies:,}곳)"
-            " — --year 가 데이터에 없는 해인지 확인",
+            f"기준 사업연도 회사 페이지가 {count:,}곳뿐이다{behind} (최소 {min_companies:,}곳)"
+            " — --year 가 데이터에 없는 해인지, 새 사업연도 수집이 멈췄는지 확인",
         )
     ]
+
+
+def _company_count(path: Path) -> int | None:
+    """build.json 의 `counts.companies`. 없거나 읽지 못하면 None.
+
+    Args:
+        path: build.json 경로.
+
+    Returns:
+        회사 수 또는 None.
+    """
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))["counts"]["companies"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def check_shrink(out: Path, baseline: Path, min_ratio: float) -> list[Violation]:
+    """회사 수가 직전 빌드(`baseline` = 지난 배포의 build.json)의 `min_ratio` 배보다 적으면 위반.
+
+    절대 하한(`check_coverage`)만으로는 2,500곳이 2,100곳으로 줄어도 통과한다 — 일부 재무를 못 읽은
+    반쪽 빌드가 그대로 나간다. 직전 빌드가 없거나 읽지 못하면(첫 배포·404) 비교하지 않는다.
+    `min_ratio` 가 0 이하면 검사하지 않는다(줄어든 것을 사람이 확인하고 수동 실행으로 넘길 때).
+
+    Args:
+        out: 빌드 출력 폴더.
+        baseline: 직전 빌드의 build.json.
+        min_ratio: 최소 비율 (예: 0.98).
+
+    Returns:
+        `coverage` 위반 목록 (많아야 하나).
+    """
+    if min_ratio <= 0:
+        return []
+    before = _company_count(baseline)
+    if not before:
+        return []
+    now = _company_count(out / "build.json")
+    if now is None:
+        return [Violation("build.json", "coverage", "build.json 의 counts.companies 를 읽지 못했다")]
+    if now >= before * min_ratio:
+        return []
+    return [
+        Violation(
+            "build.json",
+            "coverage",
+            f"회사가 {now:,}곳으로 직전 빌드 {before:,}곳의 {now / before:.1%} 다 (최소 {min_ratio:.0%})"
+            " — 수집·스냅샷이 반쯤 빠졌는지 확인. 줄어든 게 맞으면 수동 실행에서 allow_shrink",
+        )
+    ]
+
+
+def check_size(out: Path, max_mb: float) -> list[Violation]:
+    """사이트 전체 크기가 `max_mb` MB 를 넘으면 위반 — GitHub Pages 의 1GB 상한에 닿기 전에 멈춘다.
+
+    Args:
+        out: 빌드 출력 폴더.
+        max_mb: 상한 (MB = 1024²바이트). 0 이하면 검사하지 않는다.
+
+    Returns:
+        `size` 위반 목록 (많아야 하나).
+    """
+    if max_mb <= 0 or not out.is_dir():
+        return []
+    total = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    if total <= max_mb * 1024 * 1024:
+        return []
+    return [Violation("", "size", f"사이트가 {total / 1024 / 1024:,.1f}MB 로 상한 {max_mb:,g}MB 를 넘었다")]

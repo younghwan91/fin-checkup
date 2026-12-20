@@ -26,6 +26,8 @@ from fin_checkup.onboarding import REPO_URL
 from fin_checkup.site.buildinfo import BUILD_JSON
 from fin_checkup.site.buildinfo import SCHEMA_VERSION as BUILD_SCHEMA_VERSION
 from fin_checkup.site.context import Site
+from fin_checkup.site.history import HISTORY_PATH, SIGNAL_KEYS
+from fin_checkup.site.history import SCHEMA_VERSION as HISTORY_SCHEMA_VERSION
 from fin_checkup.site.pages.api import SCHEMA_VERSION
 from fin_checkup.site.pages.feeds import MARKET_FEED
 from fin_checkup.site.pages.llms import API_DOC, LLMS, LLMS_FULL
@@ -194,7 +196,11 @@ def schemas() -> dict[str, Any]:
                     {"type": "number", "description": "값이 없으면 null(⚫) — 0 으로 채우지 않는다"}
                 ),
                 "unit": {"type": "string", "description": "%·배·회·money (money 의 통화는 currency)"},
-                "value_text": {"type": "string", "description": "화면과 같은 표시 문자열. 값이 없으면 '—'"},
+                "value_text": {
+                    "type": "string",
+                    "description": "화면과 같은 표시 문자열 — '—' 는 쓰지 않는다. ⚫ '데이터 없음', "
+                    "값 없는 ⊘ '판정 안 함', 값 없이 판정된 신호는 사유('적자 지속'·'흑자 전환' 등)",
+                },
                 "signal": _ref("Signal"),
                 "formula": {"type": "string", "description": "계산식 — 신호와 함께 늘 보여 준다"},
                 "thresholds": _nullable(_ref("Thresholds")),
@@ -345,13 +351,64 @@ def schemas() -> dict[str, Any]:
                     _obj({"built_on": STR, "built_at": STR, "bsns_years": {"type": "array", "items": INT}})
                 ),
                 "disclosures": _nullable(_obj({"begin": DATE, "end": DATE, "count": INT})),
+                "checked_on": _nullable(DATE),
+                "stages": _obj(
+                    {
+                        "disclosures": {"type": "string", "enum": ["ok", "failed", "skipped"]},
+                        "images": {"type": "string", "enum": ["ok", "skipped"]},
+                    }
+                ),
                 "git_sha": _nullable(STR),
                 "source_code": SOURCE_CODE,
-                "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
+                "counts": _obj(
+                    {"companies": INT, "pending": INT, "skipped": INT, "pages": INT, "files": INT}
+                ),
             },
             "빌드 메타 (build.json).",
         ),
+        "MarketHistory": _obj(
+            {
+                "schema_version": {"type": "integer", "const": HISTORY_SCHEMA_VERSION},
+                "disclaimer": {"type": "string", "const": DISCLAIMER},
+                "rows": {
+                    "type": "array",
+                    "items": _obj(
+                        {
+                            "built_on": DATE,
+                            "fiscal_year": INT,
+                            "snapshot": _nullable(
+                                {"type": "string", "description": "스냅샷 manifest 의 built_on, 없으면 null"}
+                            ),
+                            "git_sha": _nullable(STR),
+                            "companies": INT,
+                            "signals": _metric_map(
+                                _obj({k: {"type": "integer", "minimum": 0} for k in SIGNAL_KEYS}),
+                                "지표 → 신호별 회사 수. 값이 없는 회사는 unknown(⚫) 에만 센다",
+                            ),
+                            "median": _metric_map(
+                                _nullable(NUM), "지표 → 값이 있는 회사만의 중앙값. 표본이 모자라면 null"
+                            ),
+                        }
+                    ),
+                },
+            },
+            "시장 전체 집계 이력, 오래된 것부터 — signals·median 이 바뀐 빌드만 한 줄씩"
+            " (api/market/history.json).",
+        ),
     }
+
+
+def _metric_map(value: dict[str, Any], description: str) -> dict[str, Any]:
+    """지표 키 17개 → 같은 모양의 값. 키는 `METRIC_DEFS` 에서.
+
+    Args:
+        value: 지표마다의 값 스키마.
+        description: 스키마 설명.
+
+    Returns:
+        object 스키마 (지표 키 전부 required).
+    """
+    return _obj({d.key: value for d in METRIC_DEFS}, description)
 
 
 def _get(
@@ -479,6 +536,13 @@ def openapi_doc(site: Site) -> dict[str, Any]:
                 _json_body("SearchIndex"),
             ),
             f"/{BUILD_JSON}": _get("getBuildInfo", "Build time, data years, counts", _json_body("BuildInfo")),
+            f"/{HISTORY_PATH}": _get(
+                "getMarketHistory",
+                "Market-wide signal counts and medians per metric, one row per build where they changed",
+                _json_body("MarketHistory"),
+                "Append-only. Counts come from the same distributions as /market/; companies without a value"
+                " are counted only under unknown, never as 0.",
+            ),
             f"/{MARKET_FEED}": _get(
                 "getDisclosureFeed",
                 "Atom feed of recent risk-related DART filings",

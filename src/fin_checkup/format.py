@@ -85,6 +85,24 @@ def _format_usd(value: float, currency: str, compact: bool) -> str:
     return f"{sign}{symbol}{size:,.0f}"
 
 
+def format_value(value: float, unit: str, currency: str = "KRW") -> str:
+    """값 하나를 지표 카드 본문과 같은 모양으로 — 금액은 축약, 그 밖은 소수 둘째 자리 + 단위.
+
+    그림 이름표·분포 요약도 이 함수를 쓴다. 한 카드 안에서 같은 값이 13.07% 와 13.1% 로 갈리지 않게.
+
+    Args:
+        value: 값.
+        unit: `MONEY` 또는 지표 단위(%, 배 …).
+        currency: 금액의 통화.
+
+    Returns:
+        값과 단위를 붙인 문자열.
+    """
+    if unit == MONEY:
+        return format_money(value, currency)
+    return f"{value:,.2f}{unit}"
+
+
 def format_metric(metric: Metric, currency: str = "KRW") -> str:
     """지표 값 한 줄 표시. 값이 없으면 '—'.
 
@@ -97,9 +115,7 @@ def format_metric(metric: Metric, currency: str = "KRW") -> str:
     """
     if metric.value is None:
         return MISSING
-    if metric.unit == MONEY:
-        return format_money(metric.value, currency)
-    return f"{metric.value:,.2f}{metric.unit}"
+    return format_value(metric.value, metric.unit, currency)
 
 
 def chart_scale(values: list[float | None], currency: str = "KRW") -> tuple[float, str]:

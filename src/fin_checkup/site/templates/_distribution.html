@@ -2,6 +2,7 @@
   지표별 분포 카드. 업종 페이지·시장 전체 페이지가 함께 쓴다.
   넘길 값: blocks(sector.MetricBlock 목록), min_peers, show_signals(신호 비율 표시 여부).
   값으로 회사를 고르거나 줄 세우지 않는다 — 여기엔 회사 이름이 없다.
+  끝의 표는 그림(SVG) 안에만 있던 1사분위·중앙값·3사분위를 본문 글자로 — 검색·낭독기·복사가 읽는다. 엔진 순서 그대로.
 #}
 {% from "_signal.html" import mark, badge %}
 <ul class="fc-metrics fc-dist">
@@ -29,7 +30,6 @@
     <p class="fc-note">값이 있는 회사가 {{ d.count }}곳이라({{ min_peers }}곳 미만) 분포를 내지 않습니다.</p>
     {% endif %}
     {% if show_signals %}
-    {% if b.signal_meter %}<div class="fc-glance-meter">{{ b.signal_meter }}</div>{% endif %}
     <ul class="fc-shares" aria-label="{{ d.spec.label }} 신호 비율">
       {% for s in d.signals if s.count %}
       <li class="sig-{{ s.signal.value }}">{{ mark(s.signal.value) }}{{ s.signal.label }} {{ s.percent }}% <small>({{ "{:,}".format(s.count) }}곳)</small></li>
@@ -48,3 +48,19 @@
   </li>
   {% endfor %}
 </ul>
+{% set tabled = blocks | selectattr("dist.enough") | list %}
+{% if tabled %}
+<details class="fc-table-view">
+  <summary>분포를 표로 보기</summary>
+  <div class="fc-table-scroll">
+  <table class="fc-dist-table">
+    <thead><tr><th scope="col">지표</th><th scope="col">곳</th><th scope="col">1사분위</th><th scope="col">중앙값</th><th scope="col">3사분위</th></tr></thead>
+    <tbody>
+    {% for b in tabled %}{% set d = b.dist %}
+      <tr><th scope="row"><a href="#d-{{ d.key }}">{{ d.spec.label }}</a></th><td>{{ "{:,}".format(d.count) }}</td><td>{{ d.text(d.q1) }}</td><td>{{ d.text(d.median) }}</td><td>{{ d.text(d.q3) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% endif %}

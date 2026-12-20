@@ -10,11 +10,11 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fin_checkup.clock import KST
+from fin_checkup.clock import KST, kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, explainers, get_disclosure_explainer, get_explainer, why_color
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
@@ -1059,11 +1059,32 @@ async def recent_risk_disclosures(
 # ── 데이터 상태 ───────────────────────────────────────────────────
 
 
-async def data_status(source: Source) -> dict[str, Any]:
+def _build_age_days(built_on: Any, today: date) -> int | None:
+    """빌드 날짜로부터 지난 날 수. 날짜가 없거나 형식이 틀리면 None.
+
+    Args:
+        built_on: build.json 의 `built_on` (YYYY-MM-DD).
+        today: 기준 날짜 (KST).
+
+    Returns:
+        지난 날 수 또는 None.
+    """
+    try:
+        return (today - date.fromisoformat(str(built_on))).days
+    except ValueError:
+        return None
+
+
+async def data_status(source: Source, today: date | None = None) -> dict[str, Any]:
     """`data_status` 도구의 결과 — 빌드 날짜·사업연도·신선도·공시 수집 기간·회사 수·출처 모드.
+
+    `build_age_days` 는 사이트 빌드(`built_on`)가 오늘(KST)로부터 며칠 전인가 — 매일 07:00 KST 에 다시 빌드하므로
+    평소 0~1 이다. 스냅샷 날짜가 오래돼도 `checked_on`(수집기가 DART 를 마지막으로 확인한 날)이 최근이면
+    새 공시가 없었을 뿐이다.
 
     Args:
         source: 데이터 출처.
+        today: 기준 날짜. None 이면 `kst_today()` (테스트가 시계를 주입한다).
 
     Returns:
         출처의 빌드 정보 중 정해진 키만 옮긴 사전(없는 키는 싣지 않는다).
@@ -1080,12 +1101,18 @@ async def data_status(source: Source) -> dict[str, Any]:
         "fiscal_years_in_data",
         "expected_fiscal_year",
         "fresh",
+        "checked_on",
+        "stages",
         "disclosures",
         "counts",
         "git_sha",
         "db_path",
     )
     status = {k: info[k] for k in keep if k in info}
+    if "built_on" in info:
+        age = _build_age_days(info["built_on"], today or kst_today())
+        if age is not None:
+            status["build_age_days"] = age
     return {
         "status": "ok",
         "source_mode": source.mode,

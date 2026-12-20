@@ -26,6 +26,7 @@ from fin_checkup.metrics.engine import NOT_APPLICABLE_BY_SECTOR, Category, Metri
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.presentation import band_phrase
+from fin_checkup.site.context import SITE_CARD
 from fin_checkup.site.groups import Distribution, distributions
 from fin_checkup.site.images import cards
 from fin_checkup.site.images.cards import (
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
     from fin_checkup.site.context import CompanyEntry
 
 #: `/market/` 공유 카드 · 지표 페이지 공유 카드의 출력 경로.
-MARKET_OG_PATH = "og/market.png"
+MARKET_OG_PATH = SITE_CARD
 OG_WIDTH, OG_HEIGHT = 1200, 630
 OG_MARGIN = 64
 #: 공유 카드의 짧은 면책 — 회사 공유 카드(`og.FOOTER`)와 같은 말.

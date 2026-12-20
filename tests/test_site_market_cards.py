@@ -192,7 +192,8 @@ async def test_market_and_metric_pages_point_at_their_share_cards(built):
         assert _meta(text, "name", "twitter:card") == "summary_large_image", page
         with Image.open(built / png) as image:
             assert image.size == (1200, 630)
-    assert 'property="og:image"' not in (built / "index.html").read_text(encoding="utf-8")
+    landing = (built / "index.html").read_text(encoding="utf-8")
+    assert _meta(landing, "property", "og:image") == BASE + MARKET_OG_PATH, "첫 화면은 사이트 카드"
     assert check_seo(built) == []
 
 

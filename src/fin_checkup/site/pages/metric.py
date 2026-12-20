@@ -19,9 +19,10 @@ from fin_checkup.explain.worked import ROUNDING_NOTE
 from fin_checkup.metrics.engine import NOT_APPLICABLE_BY_SECTOR, Category
 from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import Sector
+from fin_checkup.metrics.signals import Signal
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.examples import RULE_TEXT, Example, example_for
-from fin_checkup.site.groups import peer_group_of, peer_groups, sector_path
+from fin_checkup.site.groups import market_distributions, peer_group_of, peer_groups, red_share, sector_path
 from fin_checkup.site.images.market import metric_og_path
 from fin_checkup.site.registry import Output, company_context, page
 from fin_checkup.site.related import NextRead, next_reads
@@ -133,6 +134,30 @@ def company_metric_dist(entry: CompanyEntry, site: Site) -> dict[str, Any]:
     else:
         link = DistLink(MARKET_PATH, "전체 상장사 분포")
     return {"metric_dist": link}
+
+
+@company_context("red_share")
+def company_red_shares(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """이 회사가 🔴 인 지표마다, 같은 지표가 🔴 인 상장사 수·비율(`/market/` 과 같은 수).
+
+    🔴 하나가 흔한 상태인지 드문 상태인지 읽히게 한다(2026-12-14 분석 보고 5). 순위·백분위가 아니라
+    시장 전체에 대한 사실이다 — 이 회사가 몇 번째인지는 말하지 않는다.
+
+    Args:
+        entry: 페이지를 만들 회사.
+        site: 빌드 중인 사이트.
+
+    Returns:
+        `red_shares` 키 하나 (지표 key → `groups.RedShare`).
+    """
+    market = market_distributions(site)
+    return {
+        "red_shares": {
+            m.key: red_share(market[m.key])
+            for m in entry.checkup.result.metrics
+            if m.signal is Signal.RED and m.key in market
+        }
+    }
 
 
 def thresholds_for(e: MetricExplainer) -> tuple[ThresholdLine, ...]:
