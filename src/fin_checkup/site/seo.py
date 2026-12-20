@@ -12,7 +12,8 @@
 - 절대주소 빌드(robots.txt 에 `Sitemap:` 이 있음)라면 — canonical 이 그 페이지 주소와 같고, JSON-LD
   (`WebPage`, url = canonical)가 읽히며, 회사 페이지의 JSON-LD 는 회사(`about.name`)를 담는다.
   공유 카드 PNG 가 빌드됐으면 그 페이지는 og:image·twitter:image 로 가리킨다 — 회사 `og/<코드>.png`,
-  시장 전체 `og/market.png`, 지표 해설 `og/m/<지표>.png` (`share_image_for`).
+  지표 해설 `og/m/<지표>.png`, 시장 전체·첫 화면·`/agents/`·`/learn/`·섹터는 `og/market.png`
+  (`context.share_image_for` — 페이지가 쓰는 표와 같다).
   정적 JSON 을 안내하는 `agents/index.html` 의 JSON-LD 는 `mainEntity` 로 `Dataset` 을 담고, 그 내려받기
   주소(`distribution[].contentUrl`)는 이 빌드에 있는 파일이다 — Google 데이터세트 검색이 읽는 곳.
 """
@@ -25,7 +26,7 @@ from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
-from fin_checkup.site.context import page_url
+from fin_checkup.site.context import COMPANY_PAGE, page_url, share_image_for
 from fin_checkup.site.guard import Violation
 from fin_checkup.site.sitemap import ROBOTS, SITEMAP
 from fin_checkup.site.verification import FILES as VERIFICATION_FILES
@@ -38,26 +39,6 @@ REQUIRED_META = (
     ("name", "twitter:card"),
     ("name", "twitter:title"),
 )
-_COMPANY_PAGE = re.compile(r"^c/([0-9A-Z]{6})/index\.html$")
-_METRIC_PAGE = re.compile(r"^m/([a-z_]+)/index\.html$")
-
-
-def share_image_for(rel: str) -> str | None:
-    """그 페이지의 공유 카드 PNG 경로 — 회사·시장 전체·지표 해설 페이지만. 나머지는 None.
-
-    Args:
-        rel: 출력 폴더 기준 POSIX 경로.
-
-    Returns:
-        공유 카드 PNG 의 사이트 내 경로, 또는 None.
-    """
-    if m := _COMPANY_PAGE.match(rel):
-        return f"og/{m.group(1)}.png"
-    if rel == "market/index.html":
-        return "og/market.png"
-    if m := _METRIC_PAGE.match(rel):
-        return f"og/m/{m.group(1)}.png"
-    return None
 #: Dataset(`structured.dataset`)을 싣는 페이지.
 DATASET_PAGE = "agents/index.html"
 _LOC = re.compile(r"<loc>([^<]+)</loc>")
@@ -157,7 +138,7 @@ def _check_json_ld(rel: str, scan: _HeadScan, url: str) -> list[Violation]:
     found = []
     if data.get("@type") != "WebPage" or data.get("url") != url:
         found.append(Violation(rel, RULE, f"JSON-LD 가 이 페이지의 WebPage 가 아니다: {data.get('url')}"))
-    if _COMPANY_PAGE.match(rel) and not (data.get("about") or {}).get("name"):
+    if COMPANY_PAGE.match(rel) and not (data.get("about") or {}).get("name"):
         found.append(Violation(rel, RULE, "회사 페이지 JSON-LD 에 회사(about.name)가 없다"))
     return found
 

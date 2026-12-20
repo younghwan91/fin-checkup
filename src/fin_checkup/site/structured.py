@@ -131,7 +131,7 @@ def dataset(
         site_url: 사이트 첫 화면의 절대주소.
         repo_url: 코드 저장소 주소 (`creator`).
         years: 빌드에 들어 있는 사업연도들.
-        built_on: 빌드 날짜 (ISO 문자열, `dateModified`).
+        built_on: 데이터 기준일 (ISO 문자열, `dateModified` — `Site.data_date`).
         company_count: 회사 수.
         sample_code: 예시로 적을 종목코드. 없으면 회사별 파일 안내를 뺀다.
         variables: 지표 이름들 (`variableMeasured`).
