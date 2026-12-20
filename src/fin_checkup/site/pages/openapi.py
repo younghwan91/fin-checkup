@@ -18,7 +18,7 @@ from typing import Any
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain.agents import AGENT_GUIDANCE
 from fin_checkup.metrics.engine import METRIC_DEFS, Category
-from fin_checkup.metrics.peers import PeerScope
+from fin_checkup.metrics.peers import PeerPosition, PeerScope
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import FsDiv, Market, ReportCode
@@ -153,9 +153,25 @@ def schemas() -> dict[str, Any]:
                         "description": "높을수록 그 지표 기준 나은 쪽",
                     }
                 ),
-                "summary": STR,
+                "summary": {
+                    "type": "string",
+                    "description": "한 줄 — '동종업계 N개사 중앙값 X · "
+                    "이 회사는 가운데 50%(q1 ~ q3) 위/안/아래'. 순위·백분위는 문장에 쓰지 않는다",
+                },
+                "p10": _nullable(NUM),
+                "q1": _nullable(NUM),
+                "q3": _nullable(NUM),
+                "p90": _nullable(NUM),
+                "position": _nullable(
+                    _enum(
+                        [p.value for p in PeerPosition],
+                        "이 회사 값이 대조군 가운데 50%(q1~q3) 위(above)·안(within)·아래(below). "
+                        "값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 null",
+                    )
+                ),
             },
-            "대조군 분포. 표본이 5개사 미만이면 metric.peer 가 null.",
+            "대조군 분포. 표본이 5개사 미만이면 metric.peer 가 null. "
+            "p10·q1·q3·p90·position 은 schema 1 에 더한 필드.",
         ),
         "Delta": _obj(
             {

@@ -26,7 +26,7 @@ from markupsafe import Markup
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.format import chart_scale, format_metric, format_money
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, CheckupResult, Metric, checkup
-from fin_checkup.metrics.peers import PeerStat
+from fin_checkup.metrics.peers import PeerStat, peer_position
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
 from fin_checkup.models import Financials
@@ -953,12 +953,8 @@ def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: s
         f"{_esc(val_label)}</text>"
     )
     parts.append("</g></svg>")
-    if value > q3:
-        pos = "가운데 50% 위"
-    elif value < q1:
-        pos = "가운데 50% 아래"
-    else:
-        pos = "가운데 50% 안"
+    # 자리 말은 JSON `peer.position`·MCP·Streamlit 과 같은 함수에서 (q1·q3 가 있으니 None 이 아니다).
+    pos = peer_position(value, q1, q3).text
     return PeerStrip(Markup("".join(parts)), title, spread, mine, pos, band is not None)
 
 

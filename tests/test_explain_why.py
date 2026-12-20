@@ -232,11 +232,15 @@ def test_sector_can_be_given_explicitly():
 
 def test_banded_sentence_is_one_sentence_with_peer_and_delta():
     m = metric("operating_margin", dict(revenue=1000, operating_income=150))
-    peer = PeerStat("operating_margin", median=3.1, sample_size=34, percentile=80.0, unit="%")
+    peer = PeerStat(
+        "operating_margin", median=3.1, sample_size=34, percentile=80.0, unit="%", q1=1.0, q3=6.0, value=15.0
+    )
     delta = SelfDelta("operating_margin", previous=8.0, current=15.0, higher_is_better=True, unit="%")
     text = why_color(m, peer, delta)
+    # 업종 자리는 순위("상위 20%")가 아니라 가운데 50% 위·안·아래 — 사이트 분포 띠와 같은 말.
     assert text == (
-        "영업이익률 15.00%는 7% 이상이라 🟢 정상이에요(동종업계 34개사 중앙값 3.10%·상위 20%, 작년 8.00%)."
+        "영업이익률 15.00%는 7% 이상이라 🟢 정상이에요"
+        "(동종업계 34개사 중앙값 3.10%·가운데 50% 위, 작년 8.00%)."
     )
 
 

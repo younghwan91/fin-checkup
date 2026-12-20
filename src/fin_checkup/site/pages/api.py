@@ -65,25 +65,15 @@ def _signal(signal: Signal) -> dict[str, str]:
 
 
 def _peer(stat: PeerStat | None) -> dict[str, Any] | None:
-    """대조군 통계를 JSON 객체로.
+    """대조군 통계를 JSON 객체로 (MCP `diagnose_company` 와 같은 모양 — `PeerStat.to_json`).
 
     Args:
         stat: 대조군 통계 (없을 수 있다).
 
     Returns:
-        범위·표본 수·중앙값·백분위·요약 문장, 통계가 없으면 None.
+        범위·표본 수·중앙값·백분위·요약 문장 + 분포(p10·q1·q3·p90)·자리(position), 통계가 없으면 None.
     """
-    if stat is None:
-        return None
-    return {
-        "scope": stat.scope.value,
-        "scope_label": stat.scope.label,
-        "sample_size": stat.sample_size,
-        "median": _number(stat.median),
-        "median_text": stat.median_text,
-        "percentile": _number(stat.percentile),
-        "summary": stat.summary,
-    }
+    return None if stat is None else stat.to_json()
 
 
 def _delta(delta: SelfDelta | None) -> dict[str, Any] | None:
