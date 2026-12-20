@@ -45,7 +45,7 @@ def test_zero_owners_equity_is_used_not_skipped_as_falsy():
 
 
 def test_partial_impairment_fires_at_exactly_50_percent():
-    flags = detect_red_flags([fin(capital_stock=1000, total_equity=500)])
+    flags = detect_red_flags([fin(capital_stock=1000, total_equity=500)], market=Market.KOSPI)
     flag = next(f for f in flags if f.key == "partial_capital_impairment")
     assert flag.label == "자본잠식률 50% 이상"
     assert flag.detail == "2024년 자본잠식률이 50.0%다."
