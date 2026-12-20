@@ -50,21 +50,32 @@
     return -1;
   }
 
-  // 맞은 정도 [순위, 맞은 별칭]. 낮을수록 잘 맞았다. 지표·시가총액은 보지 않는다.
+  // 영문 회사명은 영숫자만 남겨 견준다("Samsung Electronics Co.,Ltd" → samsungelectronicscoltd).
+  // 낱말 경계마다의 꼬리도 둔다 — "electronics" 로도 찾게. site/hangul.py eng_tails 와 같다.
+  function engTails(eng) {
+    var words = String(eng || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    var tails = [];
+    for (var i = 0; i < words.length; i++) tails.push(words.slice(i).join(""));
+    return tails;
+  }
+
+  // 맞은 정도 [순위, 맞은 별칭·영문명]. 낮을수록 잘 맞았다. 지표·시가총액은 보지 않는다.
   // mcp/core.py _rank 와 같은 규칙이다(tests/test_site_search.py 가 둘을 견준다).
-  //   0 이름·종목코드·별칭이 그대로 같음
+  //   0 이름·종목코드·별칭·영문명이 그대로 같음
   //   1 이름·종목코드의 앞부분(조합 중인 글자 포함)
-  //   2 별칭의 앞부분
-  //   3 이름 안(글자 경계) · 숫자 3자리 이상이 종목코드 안
+  //   2 별칭·영문명의 앞부분
+  //   3 이름 안(글자 경계) · 영문명의 다른 낱말부터 · 숫자 3자리 이상이 종목코드 안
   //   4 초성 앞부분 · 5 초성 안
-  function rank(item, q, qj) {
+  function rank(item, q, qj, qe) {
     var name = item._n || (item._n = norm(item.name));
     var code = String(item.code).toLowerCase();
     var cho = item.chosung || "";
     var aliases = item._a || (item._a = (item.aliases || []).map(norm));
+    var tails = item._e || (item._e = engTails(item.eng));
     var i;
     if (name === q || code === q) return [0, ""];
     for (i = 0; i < aliases.length; i++) if (aliases[i] === q) return [0, item.aliases[i]];
+    if (qe && tails.length && tails[0] === qe) return [0, item.eng];
     if (name.indexOf(q) === 0 || code.indexOf(q) === 0) return [1, ""];
     var nj = item._j || (item._j = jamo(name));
     var m = jamoMatch(nj, qj);
@@ -72,7 +83,9 @@
     for (i = 0; i < aliases.length; i++) {
       if (aliases[i].indexOf(q) === 0 || jamoMatch(jamo(aliases[i]), qj) === 0) return [2, item.aliases[i]];
     }
+    if (qe && tails.length && tails[0].indexOf(qe) === 0) return [2, item.eng];
     if (m === 1 || name.indexOf(q) > 0) return [3, ""];
+    for (i = 1; qe && i < tails.length; i++) if (tails[i].indexOf(qe) === 0) return [3, item.eng];
     if (/^\d{3,}$/.test(q) && code.indexOf(q) > 0) return [3, ""];
     if (cho.indexOf(q) === 0) return [4, ""];
     if (cho.indexOf(q) > 0) return [5, ""];
@@ -84,9 +97,11 @@
     var q = norm(raw || "");
     if (!q) return [];
     var qj = jamo(q).s;
+    // 영문으로 친 검색어만 영문명과 견준다(한글이 섞이면 영숫자만 남겨도 뜻이 달라진다).
+    var qe = /^[\x00-\x7f]+$/.test(raw) ? engTails(raw)[0] || "" : "";
     var hits = [];
     for (var i = 0; i < items.length; i++) {
-      var r = rank(items[i], q, qj);
+      var r = rank(items[i], q, qj, qe);
       if (r[0] >= 0) hits.push({ rank: r[0], via: r[1], item: items[i] });
     }
     hits.sort(function (a, b) {
@@ -115,7 +130,7 @@
     if (!q) return "";
     if (total === 0) {
       return "\u201c" + q + "\u201d 검색 결과가 없어요. 한국 상장사(코스피·코스닥·코넥스)만 있어요 — "
-        + "종목코드 6자리나 초성(ㅅㅅㅈㅈ)으로도 찾을 수 있어요.";
+        + "종목코드 6자리·초성(ㅅㅅㅈㅈ)·영문 이름으로도 찾을 수 있어요.";
     }
     if (total > shown) return total + "곳 중 " + shown + "곳만 보여요. 이름을 더 입력해 보세요.";
     return "";
@@ -188,7 +203,7 @@
         var name = document.createElement("span");
         name.textContent = item.name;
         if (hit.via) {
-          // 왜 이 회사가 나왔는지 — 공시 이름과 다른 별칭으로 맞았다.
+          // 왜 이 회사가 나왔는지 — 공시 이름과 다른 별칭·영문명으로 맞았다.
           var via = document.createElement("span");
           via.className = "fc-result-via";
           via.textContent = " (" + hit.via + ")";

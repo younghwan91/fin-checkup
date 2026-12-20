@@ -63,6 +63,8 @@ class CorpCode(BaseModel):
     corp_name: str
     stock_code: str = ""
     modify_date: str = ""
+    #: DART 가 적은 영문 회사명(corpCode.xml 의 corp_eng_name). 없으면 빈 문자열 — 지어내지 않는다.
+    corp_eng_name: str = ""
 
     @property
     def is_listed(self) -> bool:

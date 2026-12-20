@@ -121,7 +121,8 @@ def build_server(source: Source) -> MCPServer:
     @server.tool(
         title="회사 찾기 (search companies)",
         description=(
-            "한국 상장사를 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ → 삼성전자)·흔한 별칭(현대차 → 현대자동차)으로 찾는다. "
+            "한국 상장사를 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ → 삼성전자)·흔한 별칭(현대차 → 현대자동차)·"
+            "DART 영문 회사명(Samsung → 삼성전자)으로 찾는다. "
             "결과 순서는 '얼마나 맞았나 → 짧은 이름 → 이름순' 이며 지표 순위가 아니다. total 은 자르기 전 맞은 수 — "
             "count 보다 크면 '외 N곳' 이 있다고 말한다. 진단 전에 회사가 애매할 때 쓴다.\n"
             "Find Korean listed companies by name, 6-digit stock code, or Hangul initial consonants. Ordered by match "

@@ -64,9 +64,11 @@ async def test_search_index_lists_every_company_page(out):
         "sector": "일반",
         "chosung": "ㅅㅅㅈㅈ",
         "aliases": ["삼전"],
+        "eng": "SAMSUNG ELECTRONICS CO,.LTD",
     }
     kb = next(c for c in companies if c["code"] == "105560")
     assert kb["aliases"] == ["케이비금융"], "로마자 약어는 표 없이 한글로 읽는다"
+    assert kb["eng"] == "", "캐시에 영문명이 없으면 빈 값 — 지어내지 않는다"
     for c in companies:
         assert (out / "c" / c["code"] / "index.html").exists()
 
@@ -155,11 +157,21 @@ OTHERS = [
 ]  # fmt: skip
 
 
+#: DART corpCode.xml 의 영문명(일부만 — 없는 회사는 빈 값).
+ENG = {
+    "005930": "SAMSUNG ELECTRONICS CO,.LTD", "006400": "SAMSUNG SDI CO.,LTD.",
+    "009150": "SAMSUNG ELECTRO-MECHANICS CO.,LTD", "005380": "HYUNDAI MOTOR CO",
+    "035420": "NAVER Corporation", "030200": "KT Corporation",
+}  # fmt: skip
+
+
 def _items() -> list[dict]:
     from fin_checkup.site.aliases import search_fields
 
     pairs = sorted(SAMSUNG + OTHERS)
-    return [{"name": n, "code": c, "market": "KOSPI", **search_fields(c, n)} for n, c in pairs]
+    return [
+        {"name": n, "code": c, "market": "KOSPI", **search_fields(c, n, ENG.get(c, ""))} for n, c in pairs
+    ]
 
 
 def node_eval(expr: str, items: list[dict] | None = None):
@@ -219,6 +231,27 @@ def test_js_search_puts_the_common_name_first_and_says_why(query, code, via):
     assert first == [code, via]
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Samsung Electronics", [["005930", 2, "SAMSUNG ELECTRONICS CO,.LTD"]]),
+        ("samsung electronics co.,ltd", [["005930", 0, "SAMSUNG ELECTRONICS CO,.LTD"]]),
+        ("hyundai", [["005380", 2, "HYUNDAI MOTOR CO"]]),
+        ("electronics", [["005930", 3, "SAMSUNG ELECTRONICS CO,.LTD"]]),
+    ],
+)
+def test_js_search_finds_dart_english_names(query, expected):
+    """DART 영문명으로 찾는다 — "Samsung" 0건이던 것. 맞은 영문명을 결과에 보인다."""
+    got = node_eval(f"s.matchAll(items, {json.dumps(query)}).map(h => [h.item.code, h.rank, h.via])")
+    assert got == expected
+
+
+def test_js_english_search_lists_every_samsung_with_an_english_name_in_name_order():
+    codes = node_eval('s.matchAll(items, "samsung").map(h => h.item.code)')
+    # 삼성전기·삼성전자·삼성SDI — 짧은 이름 → 이름순(MCP _search 와 같다), 영문명 없는 회사는 안 나온다.
+    assert codes == ["009150", "005930", "006400"]
+
+
 def test_js_search_finds_a_code_typed_without_leading_zeros():
     assert "005930" in node_eval('s.search(items, "5930", 10).map(x => x.code)')
 
@@ -268,7 +301,7 @@ def test_js_and_mcp_search_agree():
     items = _items()
     queries = [s for seq in IME.values() for s in seq] + [
         "현대차", "한전", "네이버", "엘지전자", "kb", "5930", "전자", "ㅈㅅ", "삼성", "포스코",
-        "없는회사", "카뱅",
+        "없는회사", "카뱅", "Samsung", "samsung electronics", "electronics", "kt", "naver", "HYUNDAI MOTOR",
     ]  # fmt: skip
     each = "q => s.matchAll(items, q).map(h => [h.item.code, h.rank, h.via])"
     js = node_eval(f"{json.dumps(queries, ensure_ascii=False)}.map({each})", items)

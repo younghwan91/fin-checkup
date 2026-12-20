@@ -33,7 +33,7 @@ from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.onboarding import REPO_URL, SETUP_ANYWHERE
-from fin_checkup.site.hangul import jamo_match, normalize_name
+from fin_checkup.site.hangul import eng_tails, jamo_match, normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
 MAX_COMPARE = 4
@@ -117,28 +117,34 @@ class ToolInputError(ValueError):
 # ── 회사 찾기 ─────────────────────────────────────────────────────
 
 
-def _rank(item: dict[str, Any], q: str) -> tuple[int, str]:
+def _rank(item: dict[str, Any], q: str, qe: str = "") -> tuple[int, str]:
     """`static/search.js` 의 rank 와 같은 단계 — 얼마나 맞았나만 본다. 지표로 줄 세우지 않는다.
 
     Args:
-        item: 색인 항목(name·code·chosung·aliases).
+        item: 색인 항목(name·code·chosung·aliases·eng).
         q: 정규화한 검색어.
+        qe: 영문 검색어를 영숫자만 남긴 것(한글이 섞인 검색어면 "").
 
     Returns:
-        (맞은 정도, 맞은 별칭 — 별칭으로 맞지 않았으면 ""). 맞은 정도는 0 이름·종목코드·별칭이 그대로
-        같음 · 1 이름·종목코드의 앞부분(조합 중인 글자 포함) · 2 별칭의 앞부분 · 3 이름 안(글자 경계)·
-        숫자 3자리 이상이 종목코드 안 · 4 초성 앞부분 · 5 초성 안. 안 맞으면 -1.
+        (맞은 정도, 맞은 별칭·영문명 — 그것으로 맞지 않았으면 ""). 맞은 정도는 0 이름·종목코드·별칭·
+        영문명이 그대로 같음 · 1 이름·종목코드의 앞부분(조합 중인 글자 포함) · 2 별칭·영문명의 앞부분 ·
+        3 이름 안(글자 경계)·영문명의 다른 낱말부터·숫자 3자리 이상이 종목코드 안 · 4 초성 앞부분 ·
+        5 초성 안. 안 맞으면 -1.
     """
     name = normalize_name(str(item.get("name", "")))
     code = str(item.get("code", "")).lower()
     cho = str(item.get("chosung") or "")
     raw_aliases = [str(a) for a in item.get("aliases") or []]
     aliases = [normalize_name(a) for a in raw_aliases]
+    eng = str(item.get("eng") or "")
+    tails = eng_tails(eng)
     if name == q or code == q:
         return 0, ""
     for raw, alias in zip(raw_aliases, aliases, strict=True):
         if alias == q:
             return 0, raw
+    if qe and tails and tails[0] == qe:
+        return 0, eng
     if name.startswith(q) or code.startswith(q):
         return 1, ""
     in_name = jamo_match(name, q)
@@ -147,7 +153,13 @@ def _rank(item: dict[str, Any], q: str) -> tuple[int, str]:
     for raw, alias in zip(raw_aliases, aliases, strict=True):
         if alias.startswith(q) or jamo_match(alias, q) == 0:
             return 2, raw
-    if in_name == 1 or q in name[1:] or (q.isdigit() and len(q) >= 3 and q in code[1:]):
+    if qe and tails and tails[0].startswith(qe):
+        return 2, eng
+    if in_name == 1 or q in name[1:]:
+        return 3, ""
+    if qe and any(t.startswith(qe) for t in tails[1:]):
+        return 3, eng
+    if q.isdigit() and len(q) >= 3 and q in code[1:]:
         return 3, ""
     if cho.startswith(q):
         return 4, ""
@@ -172,7 +184,9 @@ def _search(items: list[dict[str, Any]], query: str) -> list[tuple[int, str, dic
     q = normalize_name(query or "")
     if not q:
         return []
-    ranked = [(_rank(item, q), item) for item in items]
+    # 영문으로 친 검색어만 영문명과 견준다 — search.js 와 같다.
+    qe = next(iter(eng_tails(query)), "") if query.isascii() else ""
+    ranked = [(_rank(item, q, qe), item) for item in items]
     hits = [(r, via, item) for (r, via), item in ranked if r >= 0]
     hits.sort(key=lambda h: (h[0], len(normalize_name(str(h[2].get("name", "")))), str(h[2].get("name", ""))))
     return hits
