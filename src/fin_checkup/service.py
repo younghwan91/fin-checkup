@@ -31,7 +31,7 @@ from fin_checkup.metrics.redflags import RedFlag, detect_red_flags
 from fin_checkup.metrics.sector import Sector, peer_group_for, sector_for
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.metrics.units import mark_unit_suspects, pair_scale
-from fin_checkup.models import Company, CorpCode, Financials, FsDiv, RawStatements, ReportCode
+from fin_checkup.models import Company, CorpCode, Financials, FsDiv, Market, RawStatements, ReportCode
 from fin_checkup.quarter import KeyAccountRow
 from fin_checkup.storage import Cache, today_key
 
@@ -433,7 +433,10 @@ class CheckupService:
             corp=corp,
             result=result,
             red_flags=detect_red_flags(
-                history, sector=sector, market=company.market if company else None
+                # DART 회사다 — 시장을 몰라도 국내 회사라 None(미국 기업 표기)이 아니라 OTHER.
+                history,
+                sector=sector,
+                market=company.market if company and company.market is not None else Market.OTHER,
             ),
             history=history,
             from_cache_only=had_cache,

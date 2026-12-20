@@ -156,6 +156,19 @@ def test_us_lines_show_formula_and_thresholds(db, capsys):
     assert "정상 100% 이하" in lines[debt + 1]
 
 
+def test_us_negative_equity_is_not_called_capital_impairment(db, capsys):
+    """자사주 매입으로 자기자본이 음수인 미국 기업에 국내 상장규정 용어를 붙이지 않는다 (#185)."""
+    import httpx
+
+    facts = _bank_facts()
+    us_gaap = facts["facts"]["us-gaap"]
+    us_gaap["StockholdersEquity"]["units"]["USD"][0]["val"] = -5_000e6
+    out = _run_us(db, capsys, httpx.Response(200, json={"sic": "5812"}), facts=facts)
+    flag = next(line for line in out.splitlines() if line.strip().startswith("🔴 자기자본 0 이하"))
+    assert "자본잠식" not in flag
+    assert "완전자본잠식" not in out
+
+
 # ── 모호한 이름은 고르지 않는다 (#184) ───────────────────────────────
 
 
