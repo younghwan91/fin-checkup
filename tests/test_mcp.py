@@ -190,6 +190,38 @@ async def test_search_orders_by_match_then_name_not_by_metric(source):
     assert "지표" in out["note"]
 
 
+async def test_search_finds_an_alias_and_a_composing_name_and_says_which_alias(tmp_path):
+    """별칭(현대차)은 그 회사를 앞에 두고 어떤 별칭으로 맞았는지 알린다. 조합 중인 글자(현댖)도 찾는다."""
+
+    def row(name, code, aliases):
+        brief = {"name": name, "code": code, "market": "KOSPI", "sector": ""}
+        return {**brief, "chosung": "", "aliases": aliases}
+
+    hyundai = [row("현대자동차", "005380", ["현대차"]), row("현대차증권", "001500", [])]
+    index = {"year": 2025, "companies": hyundai}
+    with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        router.get("search-index.json").mock(return_value=httpx.Response(200, json=index))
+        src = SiteSource(BASE, cache_dir=None)
+        try:
+            out = await core.search_companies(src, "현대차")
+            composing = await core.search_companies(src, "현댖")
+            found, candidates = await core.resolve_company(src, "현대차")
+        finally:
+            await src.aclose()
+    hits = [(r["stock_code"], r["matched_alias"]) for r in out["results"]]
+    assert hits == [("005380", "현대차"), ("001500", None)]
+    assert [r["stock_code"] for r in composing["results"]] == ["005380"]
+    assert found is not None and found["code"] == "005380", "별칭이 그대로 같으면 그 회사"
+    assert candidates == []
+
+
+async def test_search_reads_an_old_index_without_aliases(source):
+    """별칭이 생기기 전의 사이트 색인(aliases 없음)도 그대로 읽는다."""
+    out = await core.search_companies(source, "KB금융")
+    assert out["results"][0]["stock_code"] == "105560"
+    assert out["results"][0]["matched_alias"] is None
+
+
 async def test_empty_search_is_an_input_error(source):
     with pytest.raises(core.ToolInputError):
         await core.search_companies(source, "  ")

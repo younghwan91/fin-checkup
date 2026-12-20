@@ -21,7 +21,14 @@ from fin_checkup.config import Settings, settings
 from fin_checkup.fiscal import MISS_TTL_DAYS, MISS_TTL_SEASON_DAYS, miss_ttl_days
 from fin_checkup.mcp import core
 from fin_checkup.mcp.client import LocalSource, SiteSource, source_from_env
-from fin_checkup.mcp.schemas import CompanyBrief, DisclosureView, LastYearView, MetricView, PeerView
+from fin_checkup.mcp.schemas import (
+    CompanyBrief,
+    DisclosureView,
+    LastYearView,
+    MetricView,
+    PeerView,
+    SearchHit,
+)
 from fin_checkup.mcp.settings import DEFAULT_BASE_URL, DEFAULT_TTL_SECONDS, McpSettings
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mcp"
@@ -163,7 +170,7 @@ async def test_typed_dicts_match_the_payloads_key_for_key(site):
         found = await core.search_companies(src, "삼성")
         assert found["results"]
         for row in found["results"]:
-            assert list(row) == keys(CompanyBrief)
+            assert list(row) == keys(SearchHit)
 
         out = await core.diagnose_company(src, "005930")
         assert out["status"] == "ok" and out["metrics"]

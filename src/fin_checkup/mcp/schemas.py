@@ -21,6 +21,12 @@ class CompanyBrief(TypedDict):
     page_url: str
 
 
+class SearchHit(CompanyBrief):
+    """`search_companies` 결과 한 줄 — 회사 한 줄 + 어떤 별칭으로 맞았는지(`core.search_companies`)."""
+
+    matched_alias: str | None
+
+
 class PeerView(TypedDict):
     """동종업계 비교 — 사이트 JSON 의 문장을 그대로."""
 

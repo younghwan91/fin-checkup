@@ -17,7 +17,11 @@
     <input id="fc-q-compare" class="fc-search-input" type="search" name="add"
            placeholder="회사 이름 · 종목코드 · 초성(ㅅㅅㅈㅈ)" autocomplete="off" spellcheck="false"
            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fc-r-compare">
-    <ul class="fc-results" id="fc-r-compare" role="listbox" aria-label="더할 회사" hidden></ul>
+    <div class="fc-results-panel" hidden>
+      <ul class="fc-results" id="fc-r-compare" role="listbox" aria-label="더할 회사" hidden></ul>
+      <p class="fc-search-status" role="status" aria-live="polite"></p>
+      <button class="fc-search-more" type="button" hidden></button>
+    </div>
   </form>
   <p class="fc-compare-status" role="status" aria-live="polite"></p>
   <noscript><p class="fc-notice">비교 표의 회사 칸은 자바스크립트로 채웁니다. 스크립트 없이는 각 회사 페이지에서 같은 지표를 볼 수 있습니다.</p></noscript>
