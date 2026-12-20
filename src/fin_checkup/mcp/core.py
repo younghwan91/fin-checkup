@@ -20,6 +20,7 @@ from fin_checkup.explain import banned, explainers, get_disclosure_explainer, ge
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
 from fin_checkup.mcp.schemas import CompanyBrief, DisclosureView, MetricView
 from fin_checkup.metrics import engine
+from fin_checkup.metrics.basis import THRESHOLD_BASIS_EN, THRESHOLD_BASIS_KO
 from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
@@ -36,7 +37,8 @@ DISCLOSURE_LIMIT = 30
 DISCLOSURE_LIMIT_MAX = 100
 DISCLOSURE_DAYS = 7
 
-SIGNAL_LEGEND = """# fin-checkup 신호 범례 (signal legend)
+SIGNAL_LEGEND = (
+    """# fin-checkup 신호 범례 (signal legend)
 
 신호는 "이 수치가 이 경계 구간에 있다" 는 측정 결과입니다. 투자권유·추천이 아닙니다.
 A signal only says which threshold band a measured value falls in. It is not investment advice.
@@ -47,12 +49,16 @@ A signal only says which threshold band a measured value falls in. It is not inv
 | 🟡 주의 | 경계값의 주의 구간 | value in the 'caution' band |
 | 🔴 위험 | 경계값의 위험 구간 | value in the 'risk' band |
 | ⚪ 측정값 | 업종마다 차이가 커서 경계값 없이 값만 보여 줌 | measured only; no absolute threshold |
-| ⊘ 해당 없음 | 이 업종에는 맞지 않는 지표(예: 은행의 유동비율) — note 의 '대신 볼 것' 참고 | not applicable to this sector; see note for what to look at instead |
-| ⚫ 데이터 없음 | 공시에서 계산에 필요한 계정을 찾지 못함. 0 이 아니다 | data missing in the filing — never treat as zero |
+| ⊘ 해당 없음 | 계산은 되지만 이 회사에는 뜻이 없어 판정하지 않음 — 업종에 맞지 않거나(예: 은행의 유동비율) 적자라 비율이 뜻을 잃는 경우. 이유는 note | not judged: meaningless here (sector does not fit, or a loss year makes the ratio meaningless); the reason is in note |
+| ⚫ 데이터 없음 | 값을 낼 수 없음 — 계정을 찾지 못했거나, 매출액 0·첫 사업연도·자본잠식처럼 계산이 성립하지 않는 경우. 이유는 note. 0 이 아니다 | no value: an account is missing, or the ratio cannot be formed (zero revenue, first year, capital impairment); the reason is in note — never treat as zero |
 
-경계값(thresholds)과 계산식(formula)은 결과의 지표마다 함께 실려 있습니다. 경계값의 근거는
-`src/fin_checkup/metrics/engine.py` 주석(실제 시장 분위수)입니다.
+경계값(thresholds)과 계산식(formula)은 결과의 지표마다 함께 실려 있습니다. """
+    + THRESHOLD_BASIS_KO
+    + """ 근거는 `src/fin_checkup/metrics/engine.py` 주석입니다.
 """
+    + THRESHOLD_BASIS_EN
+    + "\n"
+)
 
 POLICY = (
     """# fin-checkup 이 넘지 않는 선 (red lines for agents)
@@ -63,7 +69,7 @@ fin-checkup 은 공시 수치를 공개된 재무비율 공식으로 계산한 *
 1. 사거나 팔라는 말, 특정 종목을 띄우거나 깎아내리는 말을 하지 않는다. 사용자가 "사도 돼?" 처럼 판단을 물으면
    판단은 하지 않는다고 말하고, 측정값과 읽는 법만 안내한다.
 2. 측정값은 계산식·경계값과 함께 보여 준다. 판단 근거를 감춘 종합 점수·등급·순위·"상위 N" 목록을 만들지 않는다.
-3. ⚫ 데이터 없음은 0 도, 나쁨도 아니다 — "공시에서 찾지 못함" 이라고 전한다. ⊘ 해당 없음은 note 의 '대신 볼 것' 과 함께.
+3. ⚫ 데이터 없음은 0 도, 나쁨도 아니다 — "값을 낼 수 없음" 과 note 의 이유를 전한다. ⊘ 해당 없음은 note 의 이유·'대신 볼 것' 과 함께.
 4. 결과에 없는 값·연도를 지어내거나 추정해 채우지 않는다.
 5. 위험 공시는 "어떤 공시가 떴다는 사실 + DART 원문 링크" 까지만 전한다. 해석·전망을 덧붙이지 않는다.
 6. 끝에 면책 문구(disclaimer)를 그대로 붙이고, 회사 페이지·DART 출처 링크를 함께 준다.
@@ -82,7 +88,8 @@ PRESENTATION_GUIDANCE = (
     "1. 사실만 전한다: 회사·사업연도·보고서 기준, 지표마다 이름·값·신호(🟢정상 🟡주의 🔴위험 ⚪측정값 ⊘해당 없음 ⚫데이터 없음)"
     "·계산식(formula)·경계값(threshold_text). 묶음(category) 순서를 지킨다.\n"
     "2. 'why' 문장은 그 색이 된 이유를 그대로 옮긴다. 동종업계 중앙값(peer)·작년 값(last_year)은 있을 때만 말한다.\n"
-    "3. ⚫ 은 공시에서 계정을 찾지 못한 것 — 0 이나 나쁨으로 바꾸지 않는다. ⊘ 는 이 업종에 맞지 않는 지표 — note 의 '대신 볼 것' 을 함께.\n"
+    "3. ⚫ 은 값을 낼 수 없다는 것(이유는 note — 계정 없음·매출 0·첫 사업연도·자본잠식 등) — 0 이나 나쁨으로 바꾸지 않는다. "
+    "⊘ 는 이 회사에는 뜻이 없어 판정하지 않는 지표(업종·적자 등, 이유는 note) — '대신 볼 것' 이 있으면 함께.\n"
     "4. 결과에 없는 값·연도를 지어내지 않는다. 종합 점수·등급·순위를 만들지 않는다.\n"
     "5. 사고팔라는 말이나 종목 평가를 하지 않는다. 종목 추천이나 투자 판단은 하지 않습니다. "
     "사용자가 판단을 물으면 판단은 하지 않는다고 말하고 측정값과 읽는 법(explain_metric)만 안내한다.\n"

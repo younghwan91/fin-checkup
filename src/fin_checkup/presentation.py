@@ -135,6 +135,6 @@ def sector_notice(data: Checkup) -> str:
     if sector is Sector.GENERAL:
         return ""
     return (
-        f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ⊘로 표시하고 판정하지 않습니다. "
+        f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ⊘으로 표시하고 판정하지 않습니다. "
         "각 지표의 '대신 볼 것'을 참고하세요."
     )

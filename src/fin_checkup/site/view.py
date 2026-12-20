@@ -97,17 +97,19 @@ class MetricGroup:
 
 @dataclass(frozen=True)
 class ChangeRow:
-    """작년 대비 신호가 바뀐 지표 하나."""
+    """작년보다 나빠진 지표 하나 — 등급이 내려갔거나, 같은 등급 안에서 크게 움직였다(`metrics.changes`)."""
 
     label: str
     summary: str
     prior: SignalView
     current: SignalView
+    #: 등급이 내려갔는지. 아니면 같은 등급 안에서 나쁜 방향으로 크게 움직인 것이다.
+    downgraded: bool = False
 
 
 @dataclass(frozen=True)
 class ChangesView:
-    """직전 사업연도 대비 신호가 바뀐 지표들."""
+    """직전 사업연도보다 나빠진 지표들(등급 하락 + 같은 등급 안의 큰 움직임)."""
 
     prior_year: int
     latest_year: int
@@ -193,7 +195,7 @@ def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
 
     Args:
         data: 회사 건강검진 결과.
-        changes: 작년 대비 신호가 바뀐 지표들. 직전 사업연도가 없으면 None.
+        changes: 작년보다 나빠진 지표들. 직전 사업연도가 없으면 None.
 
     Returns:
         요약 문장들 (위험 신호·경계값 밖 지표·작년 대비 변화·⊘/⚫ 지표 수).
@@ -224,9 +226,20 @@ def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
         )
 
     if changes is not None and changes.rows:
+        # 목록에는 등급이 그대로인 큰 움직임도 들어 있다 — 전부 '등급이 바뀐' 이라고 세면 등급 변화가 0 인
+        # 회사(2025 사업연도 552곳)에서 거짓이 된다(2026-12-14 감사). 두 가지를 따로 센다.
         names = ", ".join(r.label for r in changes.rows[:3])
         more = " 외" if len(changes.rows) > 3 else ""
-        points.append(f"작년 대비 신호 등급이 바뀐 지표 {len(changes.rows)}개가 있습니다 ({names}{more}).")
+        down = sum(1 for r in changes.rows if r.downgraded)
+        kinds = []
+        if down:
+            kinds.append(f"등급이 내려간 것 {down}개")
+        if len(changes.rows) - down:
+            kinds.append(f"같은 등급 안에서 크게 움직인 것 {len(changes.rows) - down}개")
+        points.append(
+            f"작년보다 나쁜 방향으로 움직인 지표 {len(changes.rows)}개가 있습니다"
+            f" — {' · '.join(kinds)} ({names}{more})."
+        )
     elif data.deltas:
         better = sum(1 for d in data.deltas.values() if d.improved is True)
         worse = sum(1 for d in data.deltas.values() if d.improved is False)
@@ -241,9 +254,9 @@ def _glance_points(data: Checkup, changes: ChangesView | None) -> list[str]:
     if na_cnt or unk_cnt:
         extra = []
         if na_cnt:
-            extra.append(f"{result.sector.label} 업종 특성상 판정하지 않는 지표 {na_cnt}개")
+            extra.append(f"판정하지 않는 지표(해당 없음) {na_cnt}개")
         if unk_cnt:
-            extra.append(f"공시에서 계정을 찾지 못한 지표 {unk_cnt}개")
+            extra.append(f"값을 낼 수 없는 지표(데이터 없음) {unk_cnt}개")
         points.append(" · ".join(extra) + "가 있습니다.")
 
     return points
@@ -275,6 +288,7 @@ def company_view(data: Checkup) -> CompanyView:
                     summary=c.summary,
                     prior=SignalView.of(c.prior_signal),
                     current=SignalView.of(c.current_signal),
+                    downgraded=c.downgraded,
                 )
                 for c in window.changes
             ],

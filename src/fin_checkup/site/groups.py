@@ -115,7 +115,7 @@ class Distribution:
     missing: int
     #: 값은 없지만 신호는 있는 회사 — 자본잠식처럼 계산할 수 없는 상태 자체로 판정한 경우.
     judged_without_value: int
-    #: 업종에 맞지 않아(⊘) 뺀 회사.
+    #: 판정하지 않아(⊘ — 업종에 맞지 않거나 적자라 비율이 뜻을 잃음) 뺀 회사.
     not_applicable: int
     #: 원화가 아닌 금액이라 뺀 회사.
     other_currency: int
@@ -157,7 +157,7 @@ class Distribution:
         if self.judged_without_value:
             parts.append(f"값 없이 판정된 {self.judged_without_value:,}곳(자본잠식 등)")
         if self.not_applicable:
-            parts.append(f"업종에 맞지 않는 ⊘ {self.not_applicable:,}곳")
+            parts.append(f"판정하지 않는 ⊘ {self.not_applicable:,}곳")
         if self.other_currency:
             parts.append(f"원화가 아닌 금액 {self.other_currency:,}곳")
         return ", ".join(parts)

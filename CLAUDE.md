@@ -66,7 +66,7 @@ uv run streamlit run src/fin_checkup/app.py
 - `docs/OPERATIONS.md` — 프로세스 구조·호출 예산·알림 워커·업종별 판정·계정과 키·장애 대응 (운영 코드 손대기 전에)
 - `docs/REGULATORY.md` — 지켜야 하는 선 (문구·알림·화면을 바꿀 때)
 - `docs/TERMS.md` · `docs/PRIVACY.md` — 약관·방침 초안
-- 지표 경계값의 근거는 `src/fin_checkup/metrics/engine.py` 주석 (실제 시장 분위수로 맞췄다 — 통용 기준으로 바꾸지 않는다)
+- 지표 경계값의 근거는 `src/fin_checkup/metrics/engine.py` 주석 (수익성 4개 지표의 🟢 선만 시장 분위수 p75 에 맞췄고 안정성·성장성 등은 절대 기준이다 — 통용 기준으로 바꾸지 않는다)
 
 ## Branches (git flow)
 

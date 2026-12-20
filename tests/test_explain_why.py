@@ -131,7 +131,7 @@ CASES = [
         None,
         Sector.GENERAL,
         Signal.UNKNOWN,
-        ["⚫", "작년 재무가 없거나"],
+        ["⚫", "견줄 작년 재무가 없어"],
     ),
     ("roe", dict(net_income=10, total_equity=-5), None, Sector.GENERAL, Signal.UNKNOWN, ["⚫", "자본잠식"]),
     (

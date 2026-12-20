@@ -27,7 +27,8 @@ from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, get_explainer, why_color
 from fin_checkup.explain._korean import ro
 from fin_checkup.explain.why import last_year_text
-from fin_checkup.metrics.engine import MISSING_ACCOUNT_NOTE, Category, Metric
+from fin_checkup.metrics.basis import THRESHOLD_BASIS_SHORT_KO
+from fin_checkup.metrics.engine import MISSING_ACCOUNT_NOTE, NO_PRIOR_YEAR_NOTE, Category, Metric
 from fin_checkup.metrics.peers import SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
@@ -65,14 +66,14 @@ SIGNAL_MEANINGS: dict[Signal, str] = {
     Signal.YELLOW: "값이 경계값의 '주의' 구간에 든 지표",
     Signal.RED: "값이 경계값의 '위험' 구간에 든 지표",
     Signal.NEUTRAL: "업종마다 차이가 커서 경계값 없이 값만 보여 주는 지표",
-    Signal.NOT_APPLICABLE: "이 업종에는 뜻이 없어 판정하지 않는 지표 (대신 볼 것을 함께 적어요)",
-    Signal.UNKNOWN: "공시에서 계정을 찾지 못한 지표 (0으로 채우지 않아요)",
+    Signal.NOT_APPLICABLE: "이 회사에는 뜻이 없어 판정하지 않는 지표 (업종·적자 등 — 이유를 함께 적어요)",
+    Signal.UNKNOWN: "값을 낼 수 없는 지표 (계정 없음·매출 0·자본잠식 등 — 0으로 채우지 않아요)",
 }
 
 HOW_TO_READ: tuple[str, ...] = (
     "색은 지표 값이 경계값의 어느 구간에 드는지를 부르는 이름이에요. 장마다 계산식과 경계값을 함께 적었어요.",
-    "경계값은 국내 상장사 실제 분포에 맞춘 것이고, 업종에 따라 다른 기준을 쓰는 지표가 있어요.",
-    "‘해당 없음’은 그 업종에 맞지 않는 지표, ‘데이터 없음’은 공시에서 계정을 찾지 못한 지표예요.",
+    THRESHOLD_BASIS_SHORT_KO + " 업종에 따라 다른 기준을 쓰는 지표가 있어요.",
+    "‘해당 없음’은 이 회사에는 뜻이 없어 판정하지 않는 지표, ‘데이터 없음’은 값을 낼 수 없는 지표예요.",
     "한 사업연도의 숫자만 담았어요. 5개년 추이와 같은 업종 분포는 사이트에서 볼 수 있어요.",
     "점수나 등급을 매기지 않아요. 신호 개수는 개수일 뿐이에요.",
 )
@@ -214,6 +215,7 @@ def _short_why(metric: Metric, sector: Sector, why: str) -> str:
 #: 계정을 못 찾은 ⚫ 의 한 줄 이유. 계산식은 블록에 따로 적혀 있어 뺀다.
 _MISSING_TINY = "공시에서 계산에 필요한 계정을 찾지 못했어요."
 _MISSING_GROWTH_TINY = "작년 재무가 없거나 계산에 필요한 계정을 찾지 못했어요."
+_NO_PRIOR_TINY = "견줄 작년 재무가 없어 증가율을 낼 수 없어요."
 
 
 def _tiny_why(metric: Metric, sector: Sector, short: str, delta: SelfDelta | None, currency: str) -> str:
@@ -233,6 +235,8 @@ def _tiny_why(metric: Metric, sector: Sector, short: str, delta: SelfDelta | Non
         return short
     if delta is not None:
         return f"작년 {last_year_text(delta, currency)}"
+    if metric.signal is Signal.UNKNOWN and metric.note == NO_PRIOR_YEAR_NOTE:
+        return _NO_PRIOR_TINY
     if metric.signal is Signal.UNKNOWN and metric.note in ("", MISSING_ACCOUNT_NOTE):
         growth = get_explainer(metric.key).category is Category.GROWTH
         return _MISSING_GROWTH_TINY if growth else _MISSING_TINY

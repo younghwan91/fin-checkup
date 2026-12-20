@@ -168,13 +168,13 @@ Override = Callable[
 #: 경계값의 근거 (2026-08, 2024 사업연도 상장사 880사 실측 · scripts/analyze_universe.py)
 #:
 #: **수익성**은 절대적 건강 기준이 없다. 영업이익률 5%가 좋은지는 업종에 따라 다르다.
-#: 처음 쓰던 절대 기준(10/5)으로 재보니 상장사 64.5%가 🔴였다 — 과반이 위험이면
+#: 처음 쓰던 절대 기준(10/5)으로 재보니 상장사 64.5%가 🔴이었다 — 과반이 위험이면
 #: 신호등에 정보가 없다. 그래서 **시장 상위 25%(p75)를 🟢, 흑자/적자를 🟡/🔴 경계**로
 #: 잡았다. "적자면 위험"은 업종과 무관하게 참이라 warn=0은 절대 기준으로 남긴다.
 #:
 #: **안정성**은 반대다. 부채비율 200%나 이자보상배율 1은 "갚을 수 있는가"라는 절대적
 #: 의미가 있어 시장 분포에 맞추지 않는다. 실측 분포도 합리적이었다(부채비율 🔴 12.6%).
-#: 이자보상배율이 🔴 49%로 나왔던 데엔 분모 탓도 있었다 — 상장사 94%가 이자비용 단독 계정이
+#: 이자보상배율이 🔴 49%로 나왔던 데엔 분모 탓도 있었다 — 상장사 대부분(96%)이 이자비용 단독 계정이
 #: 없어 금융원가(외환손실 포함)로 계산되고 있었다. 이자 지급액을 먼저 쓰도록 고친 뒤(2026-11)
 #: 2024 상장사 판정분 2,417곳 중 🔴 1,018곳(42%), 그중 843곳이 영업적자다. 경계는 그대로다.
 #:
@@ -186,7 +186,7 @@ Override = Callable[
 #: 금융업(은행·보험·금융지주)에 적용할 수 없는 지표와 그 이유.
 #:
 #: 계산은 되지만 뜻이 없다. 은행에 유동비율을 들이대는 건 자를 잘못 대는 것이고,
-#: 그 결과 🔴가 뜨면 건전한 은행을 위험하다고 말하는 셈이 된다.
+#: 그 결과 🔴이 뜨면 건전한 은행을 위험하다고 말하는 셈이 된다.
 FINANCIAL_NOT_APPLICABLE: dict[str, str] = {
     "debt_ratio": (
         "예금·보험부채가 부채로 잡혀 1,000%를 넘는 게 정상이다. "
@@ -237,11 +237,22 @@ REAL_ESTATE_NOT_APPLICABLE: dict[str, str] = {
     "inventory_turnover": "재고자산이 분양용 토지·건물이라 회전 주기가 사업 단위(수년)다.",
 }
 
-#: 계정을 못 찾아 ⚫가 될 때의 기본 메모. 해설(explain.why)이 다른 ⚫ 사유와 가르는 데 쓴다.
+#: 계정을 못 찾아 ⚫이 될 때의 기본 메모. 해설(explain.why)이 다른 ⚫ 사유와 가르는 데 쓴다.
 MISSING_ACCOUNT_NOTE = "공시에서 필요한 계정을 찾지 못했다."
 #: 분모 계정은 공시에 있는데 값이 0 인 해. '계정을 못 찾았다' 와 다른 사실이다(⚫ 는 그대로).
 ZERO_TOTAL_ASSETS_NOTE = "총자산이 0이라 비율을 낼 수 없다."
 ZERO_CURRENT_LIABILITIES_NOTE = "유동부채가 0이라 비율을 낼 수 없다."
+#: 자본잠식(자기자본 0 이하)이라 ROE 를 ⚫ 로 둘 때.
+IMPAIRED_ROE_NOTE = "자본잠식 상태여서 ROE는 의미를 갖지 않는다."
+#: 전년 값이 정확히 0 이라 증가율을 낼 수 없을 때(⚫).
+PRIOR_ZERO_NOTE = "전년 값이 0이라 증가율을 낼 수 없다."
+#: 적자라 영업현금흐름/순이익을 ⊘ 로 둘 때 — 업종 사유가 아니다(요약문이 '업종에 맞지 않아' 라고 쓰면 거짓).
+LOSS_RATIO_NOTE = "적자 구간에서는 이 비율이 뜻을 잃는다. 영업활동현금흐름 자체를 볼 것."
+#: 회전율 분모(재고자산·매출채권)가 0 으로 공시돼 ⊘ 로 둘 때, 계정 이름 뒤에 붙는 말.
+ZERO_TURNOVER_BASE_NOTE = "이(가) 0 으로 공시돼 회전율을 계산하지 않는다."
+#: 성장성 지표인데 견줄 작년 재무가 없다(첫 사업연도·신규 상장).
+#: 계정을 못 찾은 것과 다른 사실이다(⚫ 는 그대로).
+NO_PRIOR_YEAR_NOTE = "견줄 작년 재무가 없어 증가율을 낼 수 없다."
 
 NOT_APPLICABLE_BY_SECTOR: dict[Sector, dict[str, str]] = {
     Sector.FINANCIAL: FINANCIAL_NOT_APPLICABLE,
@@ -313,7 +324,7 @@ def _roe_override(cur: Financials, _p: Financials | None, _v: float | None) -> t
         덮어쓸 (신호, 비고), 없으면 None.
     """
     if cur.total_equity is not None and cur.total_equity <= 0:
-        return Signal.UNKNOWN, "자본잠식 상태여서 ROE는 의미를 갖지 않는다."
+        return Signal.UNKNOWN, IMPAIRED_ROE_NOTE
     return None
 
 
@@ -485,9 +496,7 @@ def _ocf_ratio_override(
         덮어쓸 (신호, 비고), 없으면 None.
     """
     if cur.net_income is not None and cur.net_income <= 0:
-        return Signal.NOT_APPLICABLE, (
-            "적자 구간에서는 이 비율이 뜻을 잃는다. 영업활동현금흐름 자체를 볼 것."
-        )
+        return Signal.NOT_APPLICABLE, LOSS_RATIO_NOTE
     return None
 
 
@@ -502,7 +511,7 @@ def _turnaround(
 
     증가율 퍼센트는 뜻을 잃지만(적자 -100 → -50이 '50% 개선'이 아니다), **적자에서
     흑자로 돌아섰는지**는 그 자체로 중요한 정보다. 실측에서 상장사의 40%가 여기
-    해당해 ⚫로 묻히고 있었다.
+    해당해 ⚫으로 묻히고 있었다.
 
     Args:
         current: 올해 값.
@@ -520,7 +529,7 @@ def _turnaround(
             return Signal.RED, "전년 흑자에서 적자로 돌아섰다."
         return None
     if prior == 0:
-        return Signal.UNKNOWN, "전년 값이 0이라 증가율을 낼 수 없다."
+        return Signal.UNKNOWN, PRIOR_ZERO_NOTE
     if current > 0:
         return Signal.GREEN, "전년 적자에서 흑자로 돌아섰다."
     if current == 0:
@@ -671,7 +680,7 @@ def _zero_denominator_is_not_applicable(field: str, what: str, tiny_note: str = 
         """
         # 분자(매출액)가 없으면 그건 계정 누락(⚫)이다. 분모 0 을 탓하면 정규화 결함이 가려진다.
         if value is None and cur.revenue is not None and getattr(cur, field) == 0:
-            return Signal.NOT_APPLICABLE, f"{what}이(가) 0 으로 공시돼 회전율을 계산하지 않는다."
+            return Signal.NOT_APPLICABLE, f"{what}{ZERO_TURNOVER_BASE_NOTE}"
         forced = _turnover_note(cur, _p, value)
         if forced is not None and tiny_note and value is not None and value > DAYS_PER_YEAR:
             return forced[0], _with(forced[1], tiny_note)
@@ -781,7 +790,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
         lambda c, p: (_pct(c.net_income, c.total_assets), ""),
         Band(good=5, warn=0),  # p75=5.2
         # 은행은 자산 규모가 커서 ROA 1%면 우량하다. 일반 기업 기준(5%)을 들이대면
-        # 모든 은행이 🔴가 된다. 감독당국·업계가 쓰는 통상 기준으로 갈아 끼운다.
+        # 모든 은행이 🔴이 된다. 감독당국·업계가 쓰는 통상 기준으로 갈아 끼운다.
         sector_bands={
             Sector.FINANCIAL: Band(good=1.0, warn=0.5),
             Sector.BANKING: Band(good=1.0, warn=0.5),
@@ -985,6 +994,8 @@ def checkup(
             zero = spec.zero_denominator
             if zero is not None and getattr(current, zero[0]) == 0:
                 note = zero[1]
+            elif prior is None and spec.category is Category.GROWTH:
+                note = NO_PRIOR_YEAR_NOTE
             else:
                 note = MISSING_ACCOUNT_NOTE
 

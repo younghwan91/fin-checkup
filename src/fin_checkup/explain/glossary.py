@@ -184,7 +184,8 @@ GLOSSARY: tuple[GlossaryTerm, ...] = (
     _T(
         "interest-expense",
         "이자비용",
-        "빌린 돈에 대해 1년 동안 낸 이자예요. 따로 적혀 있지 않으면 이 도구는 금융원가로 대신 계산해요.",
+        "빌린 돈에 대해 1년 동안 낸 이자예요. 손익계산서에 따로 적혀 있지 않으면 이 도구는 현금흐름표의 "
+        "이자 지급액으로 계산하고, 그것도 없으면 금융원가로 계산만 하고 색은 매기지 않아요.",
         metrics=("interest_coverage",),
         see_also=("finance-cost",),
     ),
