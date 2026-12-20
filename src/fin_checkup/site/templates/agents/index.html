@@ -7,6 +7,7 @@
 {% from "_signal.html" import badge %}
 {% block title %}AI 에이전트에서 쓰기 — ChatGPT·Claude·Perplexity · fin-checkup{% endblock %}
 {% block description %}ChatGPT·Claude·Perplexity 같은 AI 에이전트가 fin-checkup 의 재무 측정값을 계산식·경계값·면책 문구와 함께 전하게 하는 법 — 붙여 넣는 프롬프트, llms.txt, OpenAPI, MCP 서버.{% endblock %}
+{% block star_ask %}{% include "_star_ask.html" %}{% endblock %}
 {% block main %}
 <article class="fc-learn">
   <h1>AI 에이전트에서 쓰기</h1>
@@ -64,8 +65,8 @@ curl -s {{ public_base }}openapi.json | jq '.paths | keys'</code></pre>
   <section class="fc-section" id="tools" aria-labelledby="tools-title">
     <h2 id="tools-title">MCP 서버 · 플러그인</h2>
     <ul>
-      <li><a href="{{ mcp_doc }}">MCP 서버 fin-checkup-mcp</a> — Claude Desktop·Claude Code·Cursor 등에서 도구로 (docs/agents.md)</li>
-      <li><a href="{{ skill_doc }}">Claude Code 플러그인 · Agent Skills</a> — 진단·비교 스킬 (docs/agents-skill.md)</li>
+      <li><a href="{{ mcp_doc }}" referrerpolicy="origin">MCP 서버 fin-checkup-mcp</a> — Claude Desktop·Claude Code·Cursor 등에서 도구로 (docs/agents.md)</li>
+      <li><a href="{{ skill_doc }}" referrerpolicy="origin">Claude Code 플러그인 · Agent Skills</a> — 진단·비교 스킬 (docs/agents-skill.md)</li>
     </ul>
   </section>
 </article>
