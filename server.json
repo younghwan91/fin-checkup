@@ -3,7 +3,7 @@
   "name": "io.github.younghwan91/fin-checkup",
   "title": "fin-checkup — Korean stock financials (DART, no API key)",
   "description": "Korean stock financials from DART, no API key: 17 ratios with signal, formula and threshold",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "websiteUrl": "https://younghwan91.github.io/fin-checkup/",
   "repository": {
     "url": "https://github.com/younghwan91/fin-checkup",
@@ -12,8 +12,8 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/younghwan91/fin-checkup/releases/download/v0.2.0/fin-checkup.mcpb",
-      "version": "0.2.0",
+      "identifier": "https://github.com/younghwan91/fin-checkup/releases/download/v0.3.0/fin-checkup.mcpb",
+      "version": "0.3.0",
       "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "transport": {
         "type": "stdio"

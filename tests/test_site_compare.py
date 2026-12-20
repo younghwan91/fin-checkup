@@ -67,9 +67,9 @@ async def test_company_json_carries_display_texts_the_compare_table_needs(out):
     doc = json.loads((out / "api" / "c" / "005930.json").read_text(encoding="utf-8"))
     by_key = {m["key"]: m for m in doc["metrics"]}
     assert by_key["debt_ratio"]["value_text"] == "66.67%"
-    # 값이 없으면 화면과 같은 '—' — 0 으로 채우지 않는다.
+    # 값이 없으면 화면과 같은 '데이터 없음' — 0 으로 채우지 않고, 0 으로 읽히는 '—' 도 쓰지 않는다.
     assert by_key["fcf"]["value"] is None
-    assert by_key["fcf"]["value_text"] == "—"
+    assert by_key["fcf"]["value_text"] == "데이터 없음"
 
 
 def test_compare_script_never_sorts_or_builds_html_from_strings():

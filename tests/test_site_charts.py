@@ -245,7 +245,7 @@ def test_peer_strip_is_labelled_as_a_distribution_not_a_rank():
     text = str(strip.svg) + strip.spread_text + strip.value_text
     for ranking in ("상위", "하위", "등", "순위", "최상위", "91"):
         assert ranking not in text, ranking
-    assert "가운데 50% 1% ~ 8%" in strip.spread_text and "중앙값 4%" in strip.spread_text
+    assert "가운데 50% 1.00% ~ 8.00%" in strip.spread_text and "중앙값 4.00%" in strip.spread_text
     market = peer_strip(metric(), stat(scope=PeerScope.MARKET, n=880), "KRW", "p")
     assert market.title == "전체 상장사 880개사 분포"
 
@@ -291,7 +291,7 @@ def test_far_outlier_is_pinned_to_the_edge_not_squashing_the_distribution():
     assert marker is not None
     box = root.find(f".//{SVG}rect[@class='fc-ch-box']")
     assert float(box.get("width")) > 30, "분포 상자가 한 점으로 짜부라지지 않는다"
-    assert "이 회사 900%" in root.find(f".//{SVG}g[@class='fc-ch-mine']/{SVG}title").text
+    assert "이 회사 900.00%" in root.find(f".//{SVG}g[@class='fc-ch-mine']/{SVG}title").text
 
 
 def test_money_metric_strip_uses_korean_units():
@@ -477,22 +477,22 @@ def _digest(svg) -> str:
 
 
 PEER_CASES = {
-    "bands": (metric(), stat(), "541a64592583a686"),
+    "bands": (metric(), stat(), "22972e65a8b62459"),
     "label-row-2": (
         metric("debt_ratio", 50.0, band=DEBT_BAND),
         stat(median=50.0, p10=20.0, q1=35.0, q3=70.0, p90=100.0),
-        "65170a5d3a77818b",
+        "7c8cdf83d0768a7d",
     ),
-    "outlier-arrow": (metric(value=900.0), stat(), "3bc073d0620fbd98"),
+    "outlier-arrow": (metric(value=900.0), stat(), "ff495282b4217837"),
     "close-edges": (
         metric("interest_coverage", 90.0, band=Band(good=3, warn=1), unit="배"),
         stat(median=1.5, p10=-10.0, q1=-2.0, q3=12.0, p90=100.0),
-        "5a91d044c90cf24a",
+        "234c8521b123bd94",
     ),
     "no-band": (
         metric("asset_turnover", 0.8, signal=Signal.NEUTRAL, band=None, unit="회"),
         stat(median=0.7, p10=0.2, q1=0.5, q3=1.0, p90=1.5),
-        "874e944ba6224b93",
+        "14a91583738b629f",
     ),
     "money": (
         metric("fcf", 3.2e11, band=Band(good=0, warn=0), unit=MONEY),
@@ -510,12 +510,12 @@ def test_peer_strip_svg_is_byte_stable(m, s, digest):
 
 DIST = dict(count=120, p10=20.0, q1=35.0, median=50.0, q3=70.0, p90=100.0, unit="%", chart_id="d")
 DIST_CASES = {
-    "bands": (dict(DIST, label="부채비율", band=DEBT_BAND), "c9014a7c253af943"),
+    "bands": (dict(DIST, label="부채비율", band=DEBT_BAND), "29adaed9ccd8a6a6"),
     "given-texts": (
         dict(DIST, label="부채비율", band=DEBT_BAND, q1_text="a", median_text="b", q3_text="c"),
-        "2d4d914d3a214ebc",
+        "d4b1e16ac7ab11a7",
     ),
-    "no-band": (dict(DIST, label="회전율", band=None), "20d6d3440414a872"),
+    "no-band": (dict(DIST, label="회전율", band=None), "3c841f60c57002fa"),
 }
 
 
@@ -536,3 +536,72 @@ def test_signal_order_is_judged_colours_first_and_shared():
         Signal.GREEN, Signal.YELLOW, Signal.RED, Signal.NEUTRAL, Signal.NOT_APPLICABLE, Signal.UNKNOWN,
     )
     assert mcp_order is site_order is BADGE_ORDER is SIGNAL_ORDER
+
+
+# ── 같은 값은 같은 정밀도 (2026-12-14 분석 보고 4) ──────────────────
+# 카드 머리는 13.07%, 분포 띠 이름표·범례는 13.1% 였다 — 한 카드 안에서 같은 값이 두 모양으로 보였다.
+
+
+def test_strip_writes_values_with_the_body_precision():
+    strip = peer_strip(metric(value=13.0749), stat(median=4.3333, q1=1.25, q3=8.5), "KRW", "p")
+    assert strip.value_text == "이 회사 13.07%"
+    assert "가운데 50% 1.25% ~ 8.50%" in strip.spread_text and "중앙값 4.33%" in strip.spread_text
+    assert strip_texts(strip.svg, "fc-ch-mine-label") == ["13.07%"]
+
+
+def test_market_strip_labels_use_the_body_precision():
+    svg = dist_strip_svg(
+        label="영업이익률", count=900, p10=-3.0, q1=1.25, median=4.3333, q3=8.5, p90=15.0,
+        unit="%", band=MARGIN_BAND, chart_id="d",
+    )
+    assert "중앙값 4.33%" in str(svg) and "4.3%" not in str(svg).replace("4.33%", "")
+
+
+# ── 추이 그림의 경계값 점선 (분석 보고 5) ───────────────────────────
+# 비율 칸에 경계값 선이 없어 신호가 왜 바뀌었는지 그림에서 보이지 않았다.
+
+
+def ratio_series(values, band):
+    s = series(values, label="영업이익률", unit="%")
+    return dataclasses.replace(s, key="operating_margin", band=band)
+
+
+def dashed(svg):
+    return [ln for ln in parse(svg).iter(f"{SVG}line") if ln.get("class") == "fc-ch-band-line"]
+
+
+def test_ratio_trend_draws_the_engine_band_as_dashed_lines():
+    svg = trend_svg(ratio_series([3.0, 5.0, 9.0, 12.0, 4.0], MARGIN_BAND), "t")
+    lines = dashed(svg)
+    assert len(lines) == 2, "정상 7% · 주의 0% 두 줄"
+    titles = [t.text for ln in lines for t in ln.iter(f"{SVG}title")]
+    assert titles == ["경계값 0%", "경계값 7%"]
+
+
+def test_far_band_is_not_forced_into_the_trend_scale():
+    """값이 0.1~0.3 인데 경계값 300 을 넣으면 막대가 한 줄로 짜부라진다 — 멀면 그리지 않고 캡션이 말한다."""
+    svg = trend_svg(ratio_series([0.1, 0.2, 0.3, 0.25, 0.2], Band(good=300, warn=200)), "t")
+    assert dashed(svg) == []
+
+
+def test_amount_trend_and_neutral_metrics_have_no_band_lines():
+    assert dashed(trend_svg(series([1e12, 2e12, 3e12]), "t")) == []
+    assert dashed(trend_svg(ratio_series([1.0, 2.0], None), "t")) == []
+
+
+async def test_company_trend_panels_carry_band_lines_and_say_so(checkups):
+    from fin_checkup.site.charts import trend_panels
+
+    panels = {p.series.key: p for p in trend_panels(checkups[SAMSUNG.stock_code])}
+    assert panels["operating_margin"].band_note == "점선: 경계값 0%·7%"
+    assert dashed(panels["operating_margin"].svg)
+    assert panels["revenue"].band_note == "" and not dashed(panels["revenue"].svg)
+
+
+def test_ratio_trend_latest_label_matches_the_card_precision():
+    """추이 그림의 최신 값 4.4% 와 카드의 4.44% — 같은 값은 같은 모양으로."""
+    texts = [
+        t.text for t in parse(trend_svg(ratio_series([3.0, 4.4449], MARGIN_BAND), "t")).iter(f"{SVG}text")
+        if t.get("class") == "fc-ch-value"
+    ]
+    assert texts == ["4.44%"]
