@@ -336,3 +336,50 @@ def test_exact_name_still_resolves_when_others_contain_it(client, cache, api_key
     added = client.post("/watchlist/삼성전자", headers=auth(api_key))
     assert added.status_code == 201
     assert [w["stock_code"] for w in added.json()] == ["005930"]
+
+
+# ── DART 일별 한도·미래 연도 (#183) ───────────────────────────────
+
+
+@pytest.fixture
+def keyed_client(cache, tmp_path):
+    """DART 인증키가 있는 서버. DART 요청은 전부 respx 가 받는다(실제 API 를 부르지 않는다)."""
+    settings = Settings(
+        dart_api_key="k", dart_min_delay=0.0, dart_daily_quota=100,
+        fin_checkup_db_path=tmp_path / "api.duckdb",
+    )
+    app = create_app(settings=settings, cache=cache, run_worker=False)
+    with respx.mock(base_url="https://opendart.fss.or.kr/api", assert_all_called=False) as mock:
+        route = mock.route().mock(
+            return_value=httpx.Response(200, json={"status": "013", "message": "조회된 데이타가 없습니다."})
+        )
+        with TestClient(app) as c:
+            key = c.post("/accounts", json={"email": "quota@example.com"}).json()["api_key"]
+            yield c, key, route
+
+
+def test_checkup_fetches_from_dart_when_quota_has_room(keyed_client):
+    c, key, route = keyed_client
+    body = c.get("/checkup/005930", params={"year": 2024}, headers=auth(key)).json()
+    assert route.call_count > 0, "2020·2021 년이 캐시에 없으니 DART 에 물어야 한다"
+    assert body["cache_only_reason"] is None
+
+
+def test_checkup_uses_cache_only_near_the_daily_quota(keyed_client, cache):
+    from fin_checkup.storage import today_key
+
+    c, key, route = keyed_client
+    cache.record_dart_call("list.json", today_key(), count=100)
+    resp = c.get("/checkup/005930", params={"year": 2024}, headers=auth(key))
+    assert resp.status_code == 200
+    assert route.call_count == 0
+    assert "한도" in resp.json()["cache_only_reason"]
+    assert resp.json()["bsns_year"] == 2024, "캐시에 있는 해는 그대로 보여 준다"
+
+
+def test_checkup_does_not_ask_dart_for_impossible_years(keyed_client):
+    c, key, route = keyed_client
+    resp = c.get("/checkup/005930", params={"year": 2100}, headers=auth(key))
+    assert route.call_count == 0
+    assert resp.status_code == 404
+    assert "아직 나올 수 없어" in resp.json()["detail"]

@@ -38,6 +38,18 @@ from fin_checkup.storage import Cache
 logger = logging.getLogger(__name__)
 
 
+def checkup_worst_calls(years: int) -> int:
+    """`/checkup` 하나가 쓸 수 있는 최대 DART 호출 수: 연도마다 연결·개별 2번 + 기업개황 1.
+
+    Args:
+        years: 이력으로 볼 연도 수.
+
+    Returns:
+        최대 호출 수.
+    """
+    return years * 2 + 1
+
+
 @dataclass
 class AppState:
     """앱 수명 동안 공유하는 캐시·서비스·설정과 알림 워커 핸들."""
@@ -287,6 +299,31 @@ def create_app(
             for c in state.service.search(q, limit=limit)
         ]
 
+    def _cache_only_reason(service: CheckupService, end_year: int, years: int) -> str | None:
+        """이 진단이 DART 를 부르면 안 되는 이유. 불러도 되면 None.
+
+        `/checkup` 은 알림 워커·수집과 같은 일별 한도를 쓴다. 아직 올 수 없는 사업연도는 늘 빈 응답이라
+        호출만 쓰고, 한도 근처에서 부르면 같은 프로세스의 알림 워커가 그날 `020` 으로 멈춘다(#183).
+
+        Args:
+            service: 오늘 호출량을 읽을 서비스.
+            end_year: 마지막 사업연도.
+            years: 이력으로 볼 연도 수.
+
+        Returns:
+            캐시만 보는 이유(응답·404 문구에 그대로 싣는다), 또는 None.
+        """
+        latest = default_fiscal_year() + 1
+        if end_year > latest:
+            return f"{end_year}년 사업보고서는 아직 나올 수 없어 DART 에 묻지 않고 캐시만 봤습니다."
+        used, quota = service.dart_budget()
+        if used + checkup_worst_calls(years) > quota:
+            return (
+                f"오늘 DART 호출을 {used:,}건 써서 일별 한도({quota:,}건)에 가까워 캐시만 봤습니다. "
+                "한도는 자정(KST)에 다시 찹니다."
+            )
+        return None
+
     @app.get("/checkup/{query}", response_model=CheckupOut, tags=["조회"])
     async def checkup(
         query: str,
@@ -299,12 +336,18 @@ def create_app(
     ):
         corp = _resolve_or_raise(state, query)
         end_year = year if year is not None else default_fiscal_year()
-        data = await state.service.run(corp, end_year=end_year, years=years)
+        reason = _cache_only_reason(state.service, end_year, years)
+        data = await state.service.run(
+            corp, end_year=end_year, years=years, allow_fetch=reason is None
+        )
         if data is None:
-            raise HTTPException(
-                status_code=404, detail=f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
-            )
-        return CheckupOut.of(data)
+            detail = f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
+            if reason:
+                detail += f" ({reason})"
+            raise HTTPException(status_code=404, detail=detail)
+        out = CheckupOut.of(data)
+        out.cache_only_reason = reason
+        return out
 
     @app.get("/watchlist", response_model=list[WatchItem], tags=["관심종목"])
     def list_watch(user_id: str = Depends(get_user_id), state: AppState = Depends(get_state)):

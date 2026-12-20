@@ -109,6 +109,8 @@ class CheckupOut(BaseModel):
     red_flags: list[RedFlagOut] = Field(default_factory=list)
     history: list[YearlyFigure] = Field(default_factory=list)
     counts: dict[str, int] = Field(default_factory=dict)
+    #: DART 에서 새로 받지 않고 캐시만 본 이유. None 이면 필요한 만큼 DART 에서 받았다.
+    cache_only_reason: str | None = None
     disclaimer: str = DISCLAIMER
 
     @classmethod
