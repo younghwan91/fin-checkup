@@ -145,6 +145,7 @@ def test_bundle_holds_only_the_allowlist(staged):
         "pyproject.toml",
         "uv.lock",
         "README.md",
+        "README.pypi.md",
         "LICENSE",
         "src",
     }

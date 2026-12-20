@@ -135,3 +135,34 @@ jobs:
 
       - name: 번들 실행 확인 (stdio)
         run: uv run python scripts/release.py smoke fin-checkup.mcpb
+
+  # 배포판(wheel·sdist)을 만들어 PyPI 렌더러와 같은 검사를 하고, 잠금 없이 새 가상환경에 깔아 띄운다.
+  # 다른 잡은 전부 uv.lock 으로 돈다(--frozen). 사용자는 uvx 로 잠금 없이 깔기 때문에, 그 경로는 여기서만 본다.
+  # (매일 세 OS 에서 문서 명령 그대로 도는 것은 canary.yml.) 모양 가드는 tests/test_packaging.py.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      # 표준 라이브러리만 쓴다 — 의존성 설치 전에 돈다.
+      - name: README.pypi.md 동기화
+        run: python scripts/pypi_readme.py --check
+
+      - name: 빌드
+        run: uv build --no-sources --out-dir dist
+
+      - name: twine check
+        run: uvx twine check --strict dist/*
+
+      - name: 잠금 없는 설치 스모크
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/fresh"
+          uv pip install --python "$RUNNER_TEMP/fresh" "fin-checkup[mcp] @ $(ls "$PWD"/dist/*.whl)"
+          "$RUNNER_TEMP/fresh/bin/fin-checkup" --help
+          "$RUNNER_TEMP/fresh/bin/python" scripts/mcp_smoke.py -- "$RUNNER_TEMP/fresh/bin/fin-checkup-mcp"
