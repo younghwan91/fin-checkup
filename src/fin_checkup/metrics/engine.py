@@ -14,7 +14,7 @@ from enum import Enum
 
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SEVERITY, Band, Signal
-from fin_checkup.metrics.units import PRIOR_UNIT_SUSPECT_NOTE
+from fin_checkup.metrics.units import PRIOR_UNIT_CHECK_NOTE, PRIOR_UNIT_SUSPECT_NOTE
 from fin_checkup.models import CapexSource, Financials, InterestSource, ReceivableSource
 
 #: 금액 지표의 unit. 실제 통화(원/달러)는 CheckupResult.currency에서 결정된다.
@@ -936,6 +936,10 @@ def checkup(
     Returns:
         지표 목록을 담은 진단 결과.
     """
+    # 점프 비고(`unit_check`): 성장성이 작년 보고서(전기 열이 아니라)와 견줄 때만 두 보고서의 단위가 섞인다.
+    crosses_jump = (
+        current.comparative is None and prior is not None and bool(current.unit_check or prior.unit_check)
+    )
     prior = comparison_base(current, prior)
     not_applicable = NOT_APPLICABLE_BY_SECTOR.get(sector, {})
     metrics: list[Metric] = []
@@ -998,6 +1002,15 @@ def checkup(
                 note = NO_PRIOR_YEAR_NOTE
             else:
                 note = MISSING_ACCOUNT_NOTE
+
+        # 점프 비고는 판정을 바꾸지 않는다 — 금액 지표와, 단위가 섞인 증가율에 한 줄 덧붙일 뿐이다.
+        check_note = ""
+        if current.unit_check and spec.unit == MONEY:
+            check_note = current.unit_check
+        elif crosses_jump and spec.category is Category.GROWTH and value is not None:
+            check_note = PRIOR_UNIT_CHECK_NOTE
+        if check_note:
+            note = f"{note} · {check_note}" if note else check_note
 
         metrics.append(
             Metric(
