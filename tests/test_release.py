@@ -387,10 +387,9 @@ def test_listing_descriptions_say_no_api_key_is_needed():
 
 def test_version_is_single_sourced():
     """버전 문자열은 `fin_checkup.__version__` 한 곳에서 — API 문서·MCP UA 가 0.1 에 멈춰 있었다."""
-    from fin_checkup.api.app import create_app
     from fin_checkup.mcp.client import USER_AGENT
 
-    assert create_app(run_worker=False).version == __version__
+    # API 앱 버전은 fastapi 가 있는 tests/test_api.py 에서 본다(mcpb 작업은 mcp 엑스트라만 설치한다).
     assert USER_AGENT.startswith(f"fin-checkup-mcp/{__version__} ")
 
     # 코드에 버전을 손으로 다시 적지 않는다(`__init__.py` 만 예외).
