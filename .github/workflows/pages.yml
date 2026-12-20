@@ -19,7 +19,7 @@ on:
         required: false
         default: ""
       allow_shrink:
-        description: "회사 수가 직전 배포보다 2% 넘게 줄어도 배포 (줄어든 이유를 확인했을 때만)"
+        description: "회사 수가 직전 배포보다 2% 넘게 줄어도, 시장 집계 이력(history.json) 줄이 줄어도 배포 — 회사 수 비율과 이력 가드를 건너뜀 (줄어든 이유를 확인했을 때만)"
         type: boolean
         default: false
   release:
@@ -197,6 +197,19 @@ jobs:
       - name: 링크 검사
         if: steps.snapshot.outputs.found == 'true'
         run: uv run python -m fin_checkup.cli site links site-out --base-url "$SITE_URL"
+
+      # 시장 집계 이력(api/market/history.json, site/history.py)은 붙이기만 한다. 빌드는 라이브 이력을 받아
+      # 오늘 줄을 붙이고, 404 가 아닌 실패면 빌드 단계에서 멈춘다. 여기선 따로 받은 라이브 이력보다 줄이 줄었으면
+      # 배포하지 않는다. 일부러 지웠다면 수동 실행의 allow_shrink 로 넘긴다(회사 수 98% 가드와 같은 입력).
+      - name: 시장 집계 이력 가드
+        if: steps.snapshot.outputs.found == 'true' && inputs.allow_shrink != true
+        run: |
+          mkdir -p _previous
+          if curl -fsSL --max-time 30 "${SITE_URL}api/market/history.json" -o _previous/history.json; then
+            uv run python -m fin_checkup.site.history check site-out _previous/history.json
+          else
+            echo "::notice::지난 배포의 history.json 을 받지 못했다 — 이력 줄 수는 비교하지 않는다."
+          fi
 
       - uses: actions/upload-artifact@v7
         if: steps.indexnow.outputs.payload == 'true'

@@ -84,6 +84,7 @@ async def test_every_path_is_a_get_on_a_file_the_build_wrote(out):
         "/c/{code}/index.md",
         "/search-index.json",
         "/build.json",
+        "/api/market/history.json",
     } <= set(doc["paths"])
     for path, item in doc["paths"].items():
         assert set(item) == {"get"}, path
@@ -101,7 +102,12 @@ async def test_company_json_validates_strictly(out, corp):
 
 @pytest.mark.parametrize(
     ("name", "rel"),
-    [("CompanyIndex", "api/index.json"), ("SearchIndex", "search-index.json"), ("BuildInfo", "build.json")],
+    [
+        ("CompanyIndex", "api/index.json"),
+        ("SearchIndex", "search-index.json"),
+        ("BuildInfo", "build.json"),
+        ("MarketHistory", "api/market/history.json"),
+    ],
 )
 async def test_other_json_files_validate_strictly(out, name, rel):
     assert errors(validator(spec(out), name), load(out, rel)) == []

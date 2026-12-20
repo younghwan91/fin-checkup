@@ -39,6 +39,10 @@ class CompanyEntry:
 
     corp: CorpCode
     checkup: Checkup
+    #: 기준 사업연도의 사업보고서가 아직 캐시에 없어 직전 사업연도로 그린 페이지면 그 기준 사업연도.
+    #: 지각 제출·12월 결산이 아닌 회사가 4/1 전환 뒤 사라지지 않게 (`build.collect_companies`).
+    #: 기준연도 집계(시장·업종 분포)에는 들지 않는다 — `Site.current_companies`.
+    pending_year: int | None = None
 
     @property
     def stock_code(self) -> str:
@@ -57,6 +61,18 @@ class CompanyEntry:
             `corp.corp_name`.
         """
         return self.corp.corp_name
+
+    @property
+    def pending_notice(self) -> str:
+        """직전 연도로 남긴 페이지의 안내 한 줄 — 회사 페이지·마크다운·JSON 이 같은 문장을 쓴다.
+
+        Returns:
+            "<기준연도> 사업보고서 제출 전 — <직전 연도> 사업연도 기준". 기준연도 숫자면 빈 문자열.
+        """
+        if self.pending_year is None:
+            return ""
+        shown = self.checkup.history[-1].bsns_year
+        return f"{self.pending_year} 사업보고서 제출 전 — {shown} 사업연도 기준"
 
     @property
     def path(self) -> str:
@@ -187,6 +203,8 @@ class Site:
     #: 회사별 가장 최근 분기 주요계정 (`quarter.latest_quarters`, corp_code 열쇠).
     #: 없는 회사는 그 섹션이 생기지 않는다.
     quarters: dict[str, LatestQuarter] = field(default_factory=dict)
+    #: 지난 배포의 시장 집계 이력 줄들 (`site/history.py`). `/market/` 이 오늘 줄을 붙여 다시 싣는다.
+    market_history: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """`base_url` 끝에 '/' 가 없으면 붙인다."""
@@ -201,6 +219,17 @@ class Site:
             공시 시즌 안내 값.
         """
         return season_view(self.year, self.built_on)
+
+    @cached_property
+    def current_companies(self) -> list[CompanyEntry]:
+        """기준 사업연도 숫자로 그린 회사 — "<기준연도> 사업연도" 라고 적는 집계(시장·업종 분포)의 모집단.
+
+        직전 연도로 남긴 페이지(`CompanyEntry.pending_year`)를 섞으면 두 해의 숫자가 한 분포에 들어간다.
+
+        Returns:
+            `pending_year` 가 None 인 회사, `companies` 순서 그대로.
+        """
+        return [e for e in self.companies if e.pending_year is None]
 
     @cached_property
     def data_date(self) -> date:
