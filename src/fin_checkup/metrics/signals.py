@@ -5,7 +5,11 @@ from enum import Enum
 
 
 class Signal(str, Enum):
-    """건강검진 결과지의 신호등."""
+    """건강검진 결과지의 신호등.
+
+    적은 순서가 곧 보여 주는 순서(`SIGNAL_ORDER`)다 — 판정 색(🟢🟡🔴) 먼저, 그다음 판정하지 않은 것(⚪⊘⚫).
+    나쁜 쪽부터 줄 세우지 않는다.
+    """
 
     GREEN = "green"
     YELLOW = "yellow"
@@ -59,6 +63,9 @@ SEVERITY: dict[Signal, int] = {
     Signal.NOT_APPLICABLE: 0,
     Signal.UNKNOWN: 0,
 }
+
+#: 신호를 늘어놓는 순서 = `Signal` 을 적은 순서. 화면 범례·MCP 개수·배지가 모두 이것을 쓴다.
+SIGNAL_ORDER = tuple(Signal)
 
 
 @dataclass(frozen=True)

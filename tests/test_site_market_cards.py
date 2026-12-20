@@ -22,9 +22,9 @@ from fin_checkup.config import settings
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned
 from fin_checkup.metrics.engine import METRIC_DEFS, Category
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.build import build_site, collect_companies
-from fin_checkup.site.groups import SIGNAL_ORDER, distribution
+from fin_checkup.site.groups import distribution
 from fin_checkup.site.images.cards import SOURCE_NAME, BannedPhraseError
 from fin_checkup.site.images.fonts import resolve_fonts
 from fin_checkup.site.images.market import (

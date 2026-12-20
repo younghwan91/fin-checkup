@@ -23,7 +23,7 @@ from fin_checkup.metrics import engine
 from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
-from fin_checkup.metrics.signals import Band, Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.site.hangul import normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
@@ -35,15 +35,6 @@ SEARCH_LIMIT_MAX = 50
 DISCLOSURE_LIMIT = 30
 DISCLOSURE_LIMIT_MAX = 100
 DISCLOSURE_DAYS = 7
-#: 신호를 보여 주는 순서. 나쁜 쪽부터 줄 세우지 않는다 — 신호등 순서 그대로.
-SIGNAL_ORDER = (
-    Signal.GREEN,
-    Signal.YELLOW,
-    Signal.RED,
-    Signal.NEUTRAL,
-    Signal.NOT_APPLICABLE,
-    Signal.UNKNOWN,
-)
 
 SIGNAL_LEGEND = """# fin-checkup 신호 범례 (signal legend)
 
