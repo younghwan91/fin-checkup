@@ -47,8 +47,13 @@ async def test_every_metric_has_formula_thresholds_signal_shares_and_explainer_l
         assert spec.formula in block, spec.key
         assert "경계값" in block
         assert f'href="../m/{spec.key}/"' in block
-        for emoji in "🟢🟡🔴⚪⊘⚫":  # 화면에선 CSS 모양 — unmark 로 되돌려 본다 (test_site_signal_marks)
-            assert emoji in block, (spec.key, emoji)
+        shares = re.search(r'<ul class="fc-shares".*?</ul>', block, re.S).group(0)
+        # 0곳인 신호는 적지 않는다("측정값 0.0% (0곳)" 은 잡음). 여섯 신호의 뜻은 페이지 위 범례에 늘 있다.
+        assert "(0곳)" not in shares, spec.key
+        assert re.search("[🟢🟡🔴⚪⊘⚫]", shares), spec.key  # CSS 모양 — unmark 로 되돌려 본다
+    legend = re.search(r'<ul class="fc-shares fc-overview-legend".*?</ul>', page, re.S).group(0)
+    for emoji in "🟢🟡🔴⚪⊘⚫":
+        assert emoji in legend, emoji
 
 
 async def test_distribution_and_shares_cover_every_company(page):

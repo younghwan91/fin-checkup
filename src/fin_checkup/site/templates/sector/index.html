@@ -9,7 +9,8 @@
   {% if sector_heatmap is defined and sector_heatmap %}
   <section class="fc-section" id="sector-heatmap" aria-labelledby="sector-hm-title">
     <h2 id="sector-hm-title">섹터 × 임계치 지표 위험 비중 히트맵</h2>
-    <p class="fc-hint">임계치가 있는 14개 지표에서 각 섹터의 위험(🔴) 구간 비중(%)입니다. 절대 임계치가 없는 회전율 3개(⚪ 측정값)는 제외했습니다.</p>
+    <p class="fc-hint">임계치가 있는 14개 지표에서 각 섹터의 위험(🔴) 구간 비중(%)입니다. 분모는 판정된(🟢🟡🔴) 회사뿐이고, 업종에 맞지 않거나(⊘) 값이 없는(⚫) 회사는 넣지 않습니다. 절대 임계치가 없는 회전율 3개(⚪ 측정값)는 제외했습니다.</p>
+    <p class="fc-hint">색이 진할수록 위험 비중이 큽니다(신호 색이 아닌 한 가지 색의 농도). 판정된 회사가 {{ small_sample }}곳 미만인 칸은 비율로 칠하지 않고 빗금 위에 '위험 수/판정 수'로 적습니다. 그림은 줄이지 않고 옆으로 밀어 봅니다.</p>
     <div class="fc-table-scroll">{{ sector_heatmap }}</div>
   </section>
   {% endif %}

@@ -36,7 +36,7 @@
         <li class="sig-{{ s.key }}">{{ mark(s.key) }}{{ s.label }}</li>
         {% endfor %}
       </ul>
-      {{ signal_overview }}
+      <div class="fc-table-scroll">{{ signal_overview }}</div>
     </div>
     {% endif %}
     {% with show_signals=True %}{% include "_distribution.html" %}{% endwith %}
