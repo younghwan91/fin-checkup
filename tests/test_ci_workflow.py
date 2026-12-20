@@ -52,3 +52,15 @@ def test_browser_unavailable_skips_locally(monkeypatch) -> None:
     monkeypatch.delenv("CI", raising=False)
     with pytest.raises(pytest.skip.Exception):
         unavailable("Chromium 없음")
+
+
+def test_site_font_stack_names_the_korean_font_ci_installs() -> None:
+    """CI 는 fonts-noto-cjk(Noto Sans CJK KR)를 깔지만, `playwright install --with-deps` 가 함께 까는
+    WenQuanYi Zen Hei(중국어 글꼴)가 fontconfig 의 한글 대체 글꼴로 뽑혔다. 글꼴 목록에 Noto Sans CJK KR 이
+    없으면 브라우저 테스트가 한국어 글꼴이 아닌 넓은 대체 글꼴로 재서 카드가 600px 을 넘었다(612~640px).
+    Noto CJK 가 깔린 리눅스 방문자도 같은 대체 글꼴을 본다."""
+    css = (ROOT / "src" / "fin_checkup" / "site" / "static" / "site.css").read_text(encoding="utf-8")
+    body = css[css.index("body {") :]
+    stack = body[body.index("font-family:") : body.index(";", body.index("font-family:"))]
+    assert '"Noto Sans CJK KR"' in stack
+    assert stack.index('"Noto Sans CJK KR"') < stack.index("system-ui")
