@@ -617,6 +617,7 @@ class CheckupService:
             prior_statements = self.cache.get_statements_bulk(chunk, bsns_year - 1)
             # 다음 해 보고서의 전기 열과 견줘 단위 오류(×1000) 의심 연도를 대조군에서 뺀다.
             next_statements = self.cache.get_statements_bulk(chunk, bsns_year + 1)
+            chunk_values: dict[str, dict[str, float]] = {}
             for code, raw in statements.items():
                 company = self.cache.get_company(code)
                 known = self._marked_year(
@@ -635,9 +636,11 @@ class CheckupService:
                     if m.value is not None and _comparable(m, fin.currency)
                 }
                 # 값이 하나도 없어도 저장한다 — 지난 계산의 행을 지워야 한다(단위 오류 의심 연도는 전부 ⚫).
-                self.cache.save_metric_values(code, bsns_year, values)
+                chunk_values[code] = values
                 if values:
                     done += 1
+            # 묶음(`batch` 곳)마다 한 번에 쓴다 (`save_metric_values_bulk`).
+            self.cache.save_metric_values_bulk(bsns_year, chunk_values)
         return done
 
 
