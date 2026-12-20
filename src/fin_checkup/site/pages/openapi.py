@@ -18,7 +18,7 @@ from typing import Any
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain.agents import AGENT_GUIDANCE
 from fin_checkup.metrics.engine import METRIC_DEFS, Category
-from fin_checkup.metrics.peers import PeerScope
+from fin_checkup.metrics.peers import PeerPosition, PeerScope
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import FsDiv, Market, ReportCode
@@ -33,6 +33,7 @@ from fin_checkup.site.pages.feeds import MARKET_FEED
 from fin_checkup.site.pages.llms import API_DOC, LLMS, LLMS_FULL
 from fin_checkup.site.pages.search_index import PATH as SEARCH_INDEX
 from fin_checkup.site.registry import Output, page
+from fin_checkup.site.structured import DART_TERMS
 
 PATH = "openapi.json"
 CODE_PATTERN = "^[0-9A-Z]{6}$"
@@ -134,8 +135,9 @@ def schemas() -> dict[str, Any]:
             "key": _enum(
                 [s.value for s in Signal],
                 "green 정상 · yellow 주의 · red 위험 · neutral 측정값(절대 기준 없음) · "
-                "not_applicable 해당 없음(⊘, 업종에 맞지 않음 — note 에 대신 볼 것) · "
-                "unknown 데이터 없음(⚫, 0 이 아니다)",
+                "not_applicable 해당 없음(⊘, 이 회사에는 뜻이 없어 판정하지 않음 — 업종·적자 등, "
+                "이유와 대신 볼 것은 note) · "
+                "unknown 데이터 없음(⚫, 값을 낼 수 없음 — 이유는 note. 0 이 아니다)",
             ),
             "emoji": _enum([s.emoji for s in Signal]),
             "label": _enum([s.label for s in Signal]),
@@ -162,9 +164,25 @@ def schemas() -> dict[str, Any]:
                         "description": "높을수록 그 지표 기준 나은 쪽",
                     }
                 ),
-                "summary": STR,
+                "summary": {
+                    "type": "string",
+                    "description": "한 줄 — '동종업계 N개사 중앙값 X · "
+                    "이 회사는 가운데 50%(q1 ~ q3) 위/안/아래'. 순위·백분위는 문장에 쓰지 않는다",
+                },
+                "p10": _nullable(NUM),
+                "q1": _nullable(NUM),
+                "q3": _nullable(NUM),
+                "p90": _nullable(NUM),
+                "position": _nullable(
+                    _enum(
+                        [p.value for p in PeerPosition],
+                        "이 회사 값이 대조군 가운데 50%(q1~q3) 위(above)·안(within)·아래(below). "
+                        "값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 null",
+                    )
+                ),
             },
-            "대조군 분포. 표본이 5개사 미만이면 metric.peer 가 null.",
+            "대조군 분포. 표본이 5개사 미만이면 metric.peer 가 null. "
+            "p10·q1·q3·p90·position 은 schema 1 에 더한 필드.",
         ),
         "Delta": _obj(
             {
@@ -206,7 +224,7 @@ def schemas() -> dict[str, Any]:
                     "type": "string",
                     "description": "경계값 한 줄 — 신호와 함께 늘 보여 준다",
                 },
-                "note": {"type": "string", "description": "⊘ 면 대신 볼 것, ⚫ 면 무엇이 없었는지"},
+                "note": {"type": "string", "description": "⊘ 면 대신 볼 것, ⚫ 면 왜 값이 없는지"},
                 "peer": _nullable(_ref("Peer")),
                 "delta": _nullable(_ref("Delta")),
             }
@@ -329,6 +347,17 @@ def schemas() -> dict[str, Any]:
                             "market": {"type": "string", "description": "모르면 빈 문자열"},
                             "sector": STR,
                             "chosung": {"type": "string", "description": "이름의 초성 (ㅅㅅㅈㅈ)"},
+                            "aliases": {
+                                "type": "array",
+                                "items": STR,
+                                "description": "공시 이름과 다르게 부르는 이름 — KRX 종목 약명·한글 표기·"
+                                "줄임말 표와 로마자 약어 읽기(LG → 엘지). 없으면 빈 목록",
+                            },
+                            "eng": {
+                                "type": "string",
+                                "description": "DART 의 영문 회사명 (corpCode.xml corp_eng_name). "
+                                "모르면 빈 문자열",
+                            },
                         }
                     ),
                 },
@@ -492,7 +521,12 @@ def openapi_doc(site: Site) -> dict[str, Any]:
             "version": f"{SCHEMA_VERSION}.{site.built_on:%Y%m%d}",
             "summary": "Korean listed companies' financial ratios with signal, formula and thresholds.",
             "description": DESCRIPTION,
-            "license": {"name": "MIT", "identifier": "MIT"},
+            # 데이터에 MIT 를 붙이지 않는다 — MIT 는 코드의 라이선스다
+            # (docs/api-static.md, structured.py 의 Dataset 과 같은 말).
+            "license": {
+                "name": "Source data: OpenDART terms of use (MIT covers the fin-checkup code, not this data)",
+                "url": DART_TERMS,
+            },
             "x-disclaimer": DISCLAIMER,
             "x-agent-guidance": AGENT_GUIDANCE,
         },

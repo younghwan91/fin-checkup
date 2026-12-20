@@ -278,7 +278,7 @@ class DartLiveSource:
         Raises:
             SourceError: 개인 캐시를 열지 못할 때.
         """
-        from fin_checkup.site.hangul import chosung
+        from fin_checkup.site.aliases import search_fields
 
         if not self.db_path.is_file():
             return []
@@ -294,7 +294,7 @@ class DartLiveSource:
                 "code": c.stock_code,
                 "market": None,
                 "sector": None,
-                "chosung": chosung(c.corp_name).lower(),
+                **search_fields(c.stock_code, c.corp_name, c.corp_eng_name),
                 "on_site": False,
             }
             for c in corps

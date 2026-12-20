@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from fin_checkup.explain._korean import ro
 from fin_checkup.metrics.engine import CheckupResult, Metric
 from fin_checkup.metrics.signals import SEVERITY, Signal
 
@@ -34,13 +35,21 @@ class Change:
 
     @property
     def summary(self) -> str:
-        """나빠진 모양을 한 문장으로(등급 하락 또는 나쁜 방향 변화율).
+        """나빠진 모양을 한 문장으로(등급 하락, 비율 지표는 %p 차이, 그 밖은 나쁜 방향 변화율).
 
         Returns:
             요약 문장.
         """
         if self.downgraded:
-            return f"{self.prior_signal.label} → {self.current_signal.label}로 내려갔다."
+            return f"{self.prior_signal.label} → {ro(self.current_signal.label)} 내려갔다."
+        if self.unit == "%" and self.prior_value is not None and self.current_value is not None:
+            # 비율·증가율은 %p 로 적는다. 상대 변화율은 398.3%→33.2% 를 "92%", -1.94%→-8.49% 를 "338%" 로 적어
+            # 무엇이 얼마나 움직였는지 거꾸로 읽히게 한다(2026-12-14 감사). 고르는 기준(상대 30%)은 그대로다.
+            gap = abs(self.current_value - self.prior_value)
+            return (
+                f"전기 {self.prior_value:,.2f}% → 당기 {self.current_value:,.2f}%, "
+                f"나쁜 방향으로 {gap:,.2f}%p 움직였다."
+            )
         return f"전기 대비 {abs(self.move_pct or 0):.0f}% 나쁜 방향으로 움직였다."
 
 

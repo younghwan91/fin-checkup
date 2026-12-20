@@ -54,7 +54,12 @@ def seed(path, secret: str) -> None:
     with Cache(path) as cache:
         cache.save_corp_codes(
             [
-                CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930"),
+                CorpCode(
+                    corp_code="00126380",
+                    corp_name="삼성전자",
+                    stock_code="005930",
+                    corp_eng_name="SAMSUNG ELECTRONICS",
+                ),
                 CorpCode(corp_code="00164779", corp_name="SK하이닉스", stock_code="000660"),
                 CorpCode(corp_code="99999999", corp_name="비상장회사", stock_code=""),
             ]
@@ -326,3 +331,32 @@ def test_cli_reports_snapshot_errors_without_a_traceback(source, tmp_path, monke
     export_snapshot(source, out)
     assert main(["snapshot", "import", str(out), "--db", str(source)]) == 1
     assert "이미 있습니다" in capsys.readouterr().out
+
+
+def test_english_names_travel_through_the_snapshot(source, tmp_path):
+    out = tmp_path / "snap"
+    export_snapshot(source, out)
+    rebuilt = tmp_path / "rebuilt.duckdb"
+    import_snapshot(out, rebuilt)
+    with Cache(rebuilt) as cache:
+        assert cache.find_by_stock_code("005930").corp_eng_name == "SAMSUNG ELECTRONICS"
+        assert cache.find_by_stock_code("000660").corp_eng_name == ""
+
+
+def test_a_snapshot_from_before_english_names_still_imports(source, tmp_path):
+    """영문명 열이 없는 옛 `data-*` 스냅샷도 들여온다 — 영문명은 빈 값으로(지어내지 않는다)."""
+    out = tmp_path / "snap"
+    export_snapshot(source, out)
+    parquet = out / "corp_codes.parquet"
+    con = duckdb.connect()
+    old = tmp_path / "old.parquet"
+    con.execute(
+        f"COPY (SELECT * EXCLUDE (corp_eng_name) FROM read_parquet('{parquet}')) TO '{old}' (FORMAT parquet)"
+    )
+    con.close()
+    (tmp_path / "old.parquet").replace(parquet)
+    rebuilt = tmp_path / "rebuilt.duckdb"
+    import_snapshot(out, rebuilt)
+    with Cache(rebuilt) as cache:
+        found = cache.find_by_stock_code("005930")
+        assert found is not None and found.corp_eng_name == ""

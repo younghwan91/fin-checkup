@@ -21,6 +21,7 @@ from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned
 from fin_checkup.explain.metrics import MetricExplainer, explainers
 from fin_checkup.explain.redflags import red_flag_explainers
+from fin_checkup.metrics.basis import THRESHOLD_BASIS_EN
 from fin_checkup.metrics.engine import METRIC_DEFS, Category
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
@@ -55,10 +56,13 @@ SIGNAL_GUIDANCE: dict[Signal, str] = {
         "measured, but there is no absolute threshold; describe it with the peer median, not as good or bad."
     ),
     Signal.NOT_APPLICABLE: (
-        "does not fit this sector, so it is not judged; pass on `note`, which says what to look at instead."
+        "computable but meaningless here (the sector does not fit, or a loss year makes the ratio"
+        " meaningless), so it is not judged; pass on `note`, which gives the reason and what to look at"
+        " instead."
     ),
     Signal.UNKNOWN: (
-        "the account needed was not found in the filing; say the data is not available. It is never 0."
+        "no value could be formed (an account is missing, or zero revenue, a first year or capital"
+        " impairment); say the data is not available and pass on `note` for the reason. It is never 0."
     ),
 }
 
@@ -168,11 +172,12 @@ def _rules(site: Site, doc: _Doc) -> list[str]:
         " lists)."
         ' If asked "사도 돼?" / "should I buy?", say the site gives no investment judgment and offer the'
         f' measurements instead. The site\'s own wording: "{NO_ADVICE_KO}"',
-        '3. ⚫ 데이터 없음 (`unknown`): the account needed was not found in the filing. Say "data not'
-        ' available"; never treat it as 0 or as a bad sign.',
-        "4. ⊘ 해당 없음 (`not_applicable`): the metric does not fit this sector (for example debt ratio"
-        " for a"
-        " bank). Say so and pass on `note`, which names what to look at instead.",
+        "3. ⚫ 데이터 없음 (`unknown`): no value could be formed — an account is missing, or the ratio cannot"
+        " be formed (zero revenue, first fiscal year, capital impairment); `note` says which."
+        ' Say "data not available"; never treat it as 0 or as a bad sign.',
+        "4. ⊘ 해당 없음 (`not_applicable`): computable but meaningless for this company — the metric"
+        " does not fit its sector (for example debt ratio for a bank) or a loss year makes the ratio"
+        " meaningless. Say so and pass on `note`, which gives the reason and what to look at instead.",
         "5. ⚪ 측정값 (`neutral`): measured with no absolute threshold. Describe it against the peer median"
         " (`peer.median_text`) when present, not as good or bad.",
         "6. End every answer with this disclaimer, verbatim (it is also the `disclaimer` field of every"
@@ -213,7 +218,8 @@ def _recipe(site: Site, doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
         f"2. GET `api/c/<code>.json`, e.g. [{name} {code}]({doc.url(f'api/c/{code}.json')})."
         " Use `fiscal_year`, `company` (`name`, `market`, `sector_label`, `page`), `metrics[]` (`label`,"
         " `category`, `value_text`, `signal`, `formula`, `threshold_text`, `note`, `peer.median_text`,"
-        " `peer.percentile`, `delta.summary`), `red_flags[]`, `summary_ko` (plain facts paragraph),"
+        " `peer.summary`, `peer.position`, `delta.summary`), `red_flags[]`,"
+        " `summary_ko` (plain facts paragraph),"
         " `agent_guidance` and `disclaimer`."
         f" Field reference: [api-static.md]({API_DOC})."
         " If you read Markdown more easily, GET `c/<code>/index.md` instead"
@@ -264,8 +270,10 @@ def _compare(doc: _Doc, examples: list[CompanyEntry]) -> list[str]:
         " side by"
         " side metric by metric with value, signal, formula and threshold. Do not declare a winner and"
         " do not"
-        " order companies by a metric. `peer.percentile` (0–100, higher means better on that metric) is a"
-        " position inside the company's own peer group (`peer.scope_label`, `peer.sample_size`);"
+        " order companies by a metric. `peer.position` (`above`/`within`/`below` the middle 50% of the"
+        " peer group) is a place inside the company's own peer group"
+        " (`peer.scope_label`, `peer.sample_size`),"
+        " not a rank — do not turn `peer.percentile` into \"top N%\";"
         " companies in"
         " different peer groups are measured against different groups. When sectors differ"
         " (`sector_label`),"
@@ -285,8 +293,7 @@ def _signals() -> list[str]:
         lines.append(f"| {s.emoji} {s.label} | `{s.value}` | {MEANINGS[s]} | {SIGNAL_GUIDANCE[s]} |")
     lines += [
         "",
-        "Thresholds come from real market percentiles (see each metric's basis in llms-full.txt), so 🔴"
-        " means"
+        THRESHOLD_BASIS_EN + " See each metric's basis in llms-full.txt. 🔴 means"
         ' "in the risk band of this threshold", not a verdict on the company.',
     ]
     return lines

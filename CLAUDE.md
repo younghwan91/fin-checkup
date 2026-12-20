@@ -68,10 +68,11 @@ python scripts/pypi_readme.py              # README.md·버전을 바꾸면 READ
 - `docs/REGULATORY.md` — 지켜야 하는 선 (문구·알림·화면을 바꿀 때)
 - `docs/METHODOLOGY.md` — 경계값의 종류·검증 수치·알려진 한계. `scripts/methodology.py` 가 스냅샷으로 다시 그린다(손으로 고치지 않는다)
 - `docs/TERMS.md` · `docs/PRIVACY.md` — 약관·방침 초안
-- 지표 경계값의 근거는 `src/fin_checkup/metrics/engine.py` 주석 (실제 시장 분위수로 맞췄다 — 통용 기준으로 바꾸지 않는다)
+- 지표 경계값의 근거는 `src/fin_checkup/metrics/engine.py` 주석 (수익성 4개 지표의 🟢 선만 시장 분위수 p75 에 맞췄고 안정성·성장성 등은 절대 기준이다 — 통용 기준으로 바꾸지 않는다)
 
 ## Branches (git flow)
 
 - Work PRs (`feat/`, `fix/`, `docs/`, `chore/`) target `develop` and squash-merge.
 - `main` takes only `release/x.y.z` (merge commit, then tag `vx.y.z`) and `hotfix/` (then merge `main` back into `develop`).
 - Both branches are protected by rulesets ("main via PR", "develop via PR"), with strict status checks; direct pushes are rejected.
+- Release train: user-visible changes (`site/`·`mcp/`·`plugins/`·`mcpb/`·`README*`) ship within 7 days — `scripts/release.py status` shows the lag, `release-due.yml` fails past 7d, `release.py cut X.Y.Z` (try `--dry-run`) runs the release as the owner. The main→develop sync PR is a merge commit, never squash.

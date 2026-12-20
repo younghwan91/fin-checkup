@@ -1,0 +1,39 @@
+name: Release due
+
+# 사용자에게 보이는 변경(사이트·MCP 서버·플러그인·확장·README)이 develop 에 들어온 뒤 7일 넘게 릴리스되지 않으면
+# 빨갛게 된다 — v0.2.0 뒤 17일·115커밋이 밀려 사이트 링크와 .mcpb 수정이 사용자에게 가지 않았다(R7).
+# 실패하면 GitHub 가 오너에게 메일을 보낸다. 공개 이슈는 만들지 않는다(방문자에게 소음이다). 읽기만 한다.
+#
+# 릴리스 자체는 사람(오너 자격)이 `uv run python scripts/release.py cut X.Y.Z` 로 한다 — Actions 토큰이 민 태그는
+# release.yml 을 띄우지 않는다. 예약 실행은 기본 브랜치(main)의 이 파일로 돈다.
+
+on:
+  schedule:
+    - cron: "30 0 * * *" # 매일 09:30 KST
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 태그·develop·main 이 다 있어야 잰다.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: 의존성 설치 (lock 고정)
+        run: uv sync --frozen
+
+      - name: 보이는 변경이 7일 넘게 밀렸나
+        run: |
+          set -o pipefail
+          uv run python scripts/release.py status --fail-if-older-than 7d | tee -a "$GITHUB_STEP_SUMMARY"

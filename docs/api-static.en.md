@@ -49,7 +49,7 @@ One item of `metrics[]`:
 | `thresholds` | `good` · `warn` · `higher_is_better`. `null` when there is no absolute threshold (⚪) or the metric does not fit the sector (⊘) |
 | `threshold_text` | The thresholds in one line (the same sentence as on screen) |
 | `note` | For ⊘, what to look at instead; for ⚫, what was missing; otherwise other notes on the rating |
-| `peer` | Comparison-group distribution: `scope` (`industry` same industry / `market` all listed companies) · `sample_size` · `median` · `median_text` (display string) · `percentile` (0–100, higher is the better side for that metric) · `summary`. `null` when fewer than 5 companies |
+| `peer` | Comparison-group distribution: `scope` (`industry` same industry / `market` all listed companies) · `sample_size` · `median` · `median_text` (display string) · `percentile` (0–100, higher is the better side for that metric — kept for compatibility as a machine number; sentences no longer use it) · `summary` (`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90` (10th/25th/75th/90th percentiles, the values the company page draws) · `position` (`above`·`within`·`below` — where this company's value sits against the middle 50% (`q1`–`q3`); a place, not good or bad; `null` for ⊘·⚫). `null` when fewer than 5 companies. `p10`–`position` were added in 2026-12 (same schema version) |
 | `delta` | Change from last year: `previous` · `current` · `improved` (`null` when unchanged) · `summary`. `null` when there is no last-year value or the metric is ⊘ |
 
 The rating rules and the reasoning behind the thresholds are in `src/fin_checkup/metrics/engine.py`; the generating code is `src/fin_checkup/site/pages/api.py`.
