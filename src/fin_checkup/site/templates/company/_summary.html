@@ -1,22 +1,24 @@
-{% from "_signal.html" import mark, badge %}
+{#
+  페이지 맨 위 — 이름·기준, T8 한 줄(상태별 개수뿐, 점수·등급 없음), 위험 공시 배너(중대한 유형만), 범례.
+  범례는 모양과 이모지를 나란히(README·MCP 는 이모지를 쓴다) + 화살표 뜻. 검색으로 바로 온 사람도 여기서 읽는 법을 본다.
+#}
+{% from "_signal.html" import mark %}
 <header class="fc-summary" id="summary">
   <div class="fc-summary-title"><span class="fc-co-avatar" aria-hidden="true">{{ c.name[0] }}</span><h1>{{ c.name }} <span class="fc-code">{{ c.stock_code }}</span>{% if c.market %} <span class="fc-code">{{ c.market }}</span>{% endif %}</h1></div>
-  <p class="fc-basis">{{ c.year }}년 {{ c.report_label }}{% if period_months == 6 %} (회계기간 6개월){% endif %} · {{ c.statement_label }} · {{ c.sector_label }} 기준</p>
+  <p class="fc-basis">{{ c.year }}년 {{ c.report_label }}{% if period_months == 6 %} (회계기간 6개월){% endif %} · {{ c.statement_label }} · {{ c.sector_label }} 기준{% if peer_group %} · 섹터 <a href="{{ url(peer_group.path) }}">{{ peer_group.info.name }}</a> (KSIC {{ peer_group.info.code }} · {{ peer_group.count }}곳){% endif %}</p>
   {% if entry.pending_notice %}
   <p class="fc-notice">{{ entry.pending_notice }}. 이 회사의 {{ entry.pending_year }} 사업보고서가 아직 이 사이트에 들어오지 않아 직전 사업연도 숫자를 보여 드립니다. 새 보고서가 공시되어 수집되면 그 숫자로 바뀝니다. 시장·업종 분포에는 {{ entry.pending_year }} 사업연도 회사만 넣습니다.</p>
   {% endif %}
   {% if period_months == 6 %}
   <p class="fc-notice">이 회사는 6개월마다 결산합니다. 매출·이익·현금흐름과 증가율·회전율·ROE·ROA는 1년이 아니라 6개월 값이고, 경계값은 1년 기준 그대로 적용했습니다 — 다른 회사와 견줄 때 감안하세요.</p>
   {% endif %}
-  {% if peer_group %}
-  <p class="fc-basis">섹터 <a href="{{ url(peer_group.path) }}">{{ peer_group.info.name }}</a> (KSIC {{ peer_group.info.code }} · {{ peer_group.count }}곳)</p>
+  <p class="fc-t8" id="glance">{{ company_headline_text }}</p>
+  {% include "company/_risk_banner.html" %}
+  {% if c.red_flags %}
+  <p class="fc-flagline"><b>재무제표 위험 신호 {{ c.red_flags | length }}개</b> — {% for flag in c.red_flags %}<span class="sig-red">{{ mark("red") }}<span class="fc-visually-hidden">위험 신호: </span>{{ flag.label }}</span>{% if not loop.last %} · {% endif %}{% endfor %} · <a href="#red-flags">설명</a></p>
   {% endif %}
-  <ul class="fc-chips" aria-label="신호 개수">
-  {% for chip in c.chips %}
-    <li class="fc-chip sig-{{ chip.signal.key }}">{{ mark(chip.signal.key) }}{{ chip.signal.label }} <b>{{ chip.count }}</b></li>
-  {% endfor %}
-  </ul>
   {% if c.sector_notice %}
   <p class="fc-notice">{{ c.sector_notice }}</p>
   {% endif %}
+  <p class="fc-keyline" aria-label="모양 읽는 법">{% for s in legend %}<span>{{ mark(s.key) }}<small class="fc-sig-glyph">{{ s.emoji }}</small> {{ s.label }}</span>{% endfor %}<span class="fc-keyline-n">↑ = 이상 · ↓ = 이하 (정상 7%↑ = 7% 이상) · <a href="{{ url('learn/') }}#legend">읽는 법</a></span></p>
 </header>

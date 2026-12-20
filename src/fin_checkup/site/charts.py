@@ -266,6 +266,47 @@ def _following_comparative(by_year: dict[int, Financials], year: int) -> Financi
     return following.comparative
 
 
+def _amount_points(
+    field: str, by_year: dict[int, Financials], span: range, currency: str
+) -> tuple[TrendPoint, ...]:
+    """금액 계정 하나의 해마다 칸 — 없는 해는 이유와 함께(0 으로 채우지 않는다), 재작성이면 다음 해 보고서 값.
+
+    Args:
+        field: `Financials` 의 금액 필드 이름.
+        by_year: 사업연도 → 그해 재무.
+        span: 그릴 사업연도들.
+        currency: 최신 연도의 통화(다른 통화인 해는 축에서 뺀다).
+
+    Returns:
+        해마다 한 칸.
+    """
+    points = []
+    for year in span:
+        fin = by_year.get(year)
+        value = getattr(fin, field) if fin is not None else None
+        if fin is None:
+            points.append(_gap_point(year, Gap.NO_YEAR))
+        elif fin.unit_suspect:
+            points.append(_gap_point(year, Gap.UNIT_SUSPECT))
+        elif value is None:
+            points.append(_gap_point(year, Gap.NO_ACCOUNT))
+        elif fin.unit_check or fin.currency != currency:
+            # 값은 있지만 다른 해와 같은 축에 둘 수 없다 — 표에는 그해 보고서 그대로(그해 통화로) 적는다.
+            gap = Gap.UNIT_CHECK if fin.unit_check else Gap.OTHER_CURRENCY
+            text = f"{format_money(value, fin.currency)} ({gap.mark} {gap.label})"
+            points.append(TrendPoint(year=year, value=None, text=text, gap=gap))
+        else:
+            later_fin = _following_comparative(by_year, year)
+            later = getattr(later_fin, field) if later_fin is not None else None
+            restated = later if is_restated(value, later) else None
+            text = format_money(value, currency)
+            later_text = format_money(restated, currency) if restated is not None else ""
+            if later_text == text:  # 1~5% 차이는 축약하면 같은 글자다 — 원 단위로 적는다
+                later_text = format_money(restated, currency, compact=False)
+            points.append(TrendPoint(year, value, text, restated=restated, restated_text=later_text))
+    return tuple(points)
+
+
 def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
     """최근 `years` 개 사업연도(최신 연도 포함)의 금액·비율 추이.
 
@@ -285,33 +326,10 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
     span = range(latest.bsns_year - years + 1, latest.bsns_year + 1)
     sector = data.result.sector
 
-    series: list[TrendSeries] = []
-    for field, label in AMOUNT_SERIES:
-        points = []
-        for year in span:
-            fin = by_year.get(year)
-            value = getattr(fin, field) if fin is not None else None
-            if fin is None:
-                points.append(_gap_point(year, Gap.NO_YEAR))
-            elif fin.unit_suspect:
-                points.append(_gap_point(year, Gap.UNIT_SUSPECT))
-            elif value is None:
-                points.append(_gap_point(year, Gap.NO_ACCOUNT))
-            elif fin.unit_check or fin.currency != currency:
-                # 값은 있지만 다른 해와 같은 축에 둘 수 없다 — 표에는 그해 보고서 그대로(그해 통화로) 적는다.
-                gap = Gap.UNIT_CHECK if fin.unit_check else Gap.OTHER_CURRENCY
-                text = f"{format_money(value, fin.currency)} ({gap.mark} {gap.label})"
-                points.append(TrendPoint(year=year, value=None, text=text, gap=gap))
-            else:
-                later_fin = _following_comparative(by_year, year)
-                later = getattr(later_fin, field) if later_fin is not None else None
-                restated = later if is_restated(value, later) else None
-                text = format_money(value, currency)
-                later_text = format_money(restated, currency) if restated is not None else ""
-                if later_text == text:  # 1~5% 차이는 축약하면 같은 글자다 — 원 단위로 적는다
-                    later_text = format_money(restated, currency, compact=False)
-                points.append(TrendPoint(year, value, text, restated=restated, restated_text=later_text))
-        series.append(TrendSeries(field, label, MONEY, currency, tuple(points)))
+    series: list[TrendSeries] = [
+        TrendSeries(field, label, MONEY, currency, _amount_points(field, by_year, span, currency))
+        for field, label in AMOUNT_SERIES
+    ]
 
     yearly = {year: checkup(fin, by_year.get(year - 1), sector=sector) for year, fin in by_year.items()}
     #: 다음 해 보고서의 전기 열로 잰 결과. 해마다 한 번만 잰다 — 지표마다 재면 같은 계산이 지표 수만큼 돈다.
@@ -676,6 +694,91 @@ def years_of(panels: Sequence[TrendPanel]) -> list[int]:
         첫 패널의 연도들. 패널이 없으면 빈 목록.
     """
     return [p.year for p in panels[0].series.points] if panels else []
+
+
+# ── 금액 5년 띠 (회사 페이지 오른쪽 기둥) ─────────────────────────
+
+#: 금액 띠에 싣는 계정 — 손익 셋과 재무상태 둘. 영업활동현금흐름은 지표 타일(5년 선)이 싣는다.
+AMOUNT_STRIP: tuple[tuple[str, str], ...] = (
+    ("revenue", "매출액"),
+    ("operating_income", "영업이익"),
+    ("net_income", "당기순이익"),
+    ("total_assets", "자산총계"),
+    ("total_liabilities", "부채총계"),
+)
+_AMT_W, _AMT_H, _AMT_BAR, _AMT_STEP = 150, 34, 20, 29
+
+
+@dataclass(frozen=True)
+class AmountRow:
+    """금액 띠 한 줄 — 계정 이름, 최근 연도 글자, 5년 막대."""
+
+    key: str
+    label: str
+    #: 최근 연도 값 글자. 값이 없으면 그 이유("데이터 없음") — 0 으로 적지 않는다.
+    latest_text: str
+    latest_missing: bool
+    svg: Markup
+
+
+def _amount_svg(label: str, points: Sequence[TrendPoint]) -> Markup:
+    """막대 다섯 개 — 높이는 이 줄의 최댓값(절댓값) 기준, 값이 없는 해는 점선 빈 칸.
+
+    Args:
+        label: 계정 이름(그림 이름).
+        points: 해마다 한 칸(오래된 해부터).
+
+    Returns:
+        SVG.
+    """
+    values = [p.value for p in points if p.value is not None]
+    top = max((abs(v) for v in values), default=1.0) or 1.0
+    base = _AMT_H - 3.0 if all(v >= 0 for v in values) else _AMT_H / 2
+    desc = ", ".join(f"{p.year}년 {p.text}" for p in points)
+    parts = [
+        f'<svg class="fc-amt-svg" viewBox="0 0 {_AMT_W} {_AMT_H}" width="{_AMT_W}" height="{_AMT_H}" '
+        f'role="img" aria-label="{_esc(label)} {len(points)}년: {_esc(desc)}">',
+        f'<line class="fc-amt-base" x1="0" x2="{_AMT_W}" y1="{base:.1f}" y2="{base:.1f}"/>',
+    ]
+    for i, point in enumerate(points):
+        x = 4 + i * _AMT_STEP
+        if point.value is None:
+            parts.append(
+                f'<rect class="fc-amt-gap" x="{x}" y="{base - 10:.1f}" width="{_AMT_BAR}" height="10" rx="2">'
+                f"<title>{_esc(point.year)}년 {_esc(point.text)}</title></rect>"
+            )
+            continue
+        h = max(abs(point.value) / top * (base - 3), 1.0)
+        y = base - h if point.value >= 0 else base
+        cls = "fc-amt-bar is-latest" if i == len(points) - 1 else "fc-amt-bar"
+        parts.append(
+            f'<rect class="{cls}" x="{x}" y="{y:.1f}" width="{_AMT_BAR}" height="{h:.1f}" rx="1.5"/>'
+        )
+    parts.append("</svg>")
+    return Markup("".join(parts))
+
+
+def amount_strip(data: Checkup, years: int = 5) -> list[AmountRow]:
+    """재무제표 금액 5년 — 매출·영업이익·순이익·자산·부채. 값이 없는 해는 0 이 아니라 빈 칸.
+
+    Args:
+        data: 회사 진단 결과 (`history` 가 비어 있지 않아야 한다).
+        years: 막대 수.
+
+    Returns:
+        `AMOUNT_STRIP` 순서의 줄.
+    """
+    latest = data.history[-1]
+    by_year: dict[int, Financials] = {f.bsns_year: f for f in data.history}
+    span = range(latest.bsns_year - years + 1, latest.bsns_year + 1)
+    rows = []
+    for field, label in AMOUNT_STRIP:
+        points = _amount_points(field, by_year, span, latest.currency)
+        last = points[-1]
+        missing = last.value is None and last.gap is not None and last.gap.mark == "⚫"
+        text = last.gap.label if missing and last.gap is not None else last.text
+        rows.append(AmountRow(field, label, text, missing, _amount_svg(label, points)))
+    return rows
 
 
 # ── 동종업계 분포 위 이 회사의 위치 ──────────────────────────────

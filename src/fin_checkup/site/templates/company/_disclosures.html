@@ -4,9 +4,7 @@
 #}
 {% set d = recent_disclosures %}
 {% if d %}
-<section class="fc-section" id="disclosures" aria-labelledby="disclosures-title">
-  <h2 id="disclosures-title">최근 위험 공시</h2>
+<h3>최근 위험 공시</h3>
   <p class="fc-hint">{{ d.begin.isoformat() }} ~ {{ d.end.isoformat() }} DART 공시 가운데 제목으로 위험 공시 유형에 분류된 것입니다. 무엇이 담겼는지는 DART 원문에서 확인해 주세요.</p>
   {% include "_disclosure_list.html" %}
-</section>
 {% endif %}

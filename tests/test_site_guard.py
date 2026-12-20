@@ -266,6 +266,20 @@ def test_signals_are_never_color_only():
     assert rules("x.html", page(color_only)) == ["a11y"]
 
 
+def test_chart_shapes_are_named_by_the_chart_title_and_desc():
+    """자·5년 선의 색 도형은 글자를 품을 수 없다 — 그 그림의 title·desc 가 신호 이름을 말하면 된다."""
+    named = (
+        '<svg role="img" aria-labelledby="t d"><title id="t">영업이익률 4.44% — 주의</title>'
+        '<desc id="d">정상 7% 이상 · 주의 0% 이상 · 그 미만은 위험</desc>'
+        '<rect class="fc-ru-zone sig-red"/><rect class="fc-ru-zone sig-yellow"/></svg>'
+    )
+    assert rules("x.html", page(named)) == []
+    unnamed = '<svg role="img"><title>영업이익률</title><rect class="fc-ru-zone sig-green"/></svg>'
+    assert rules("x.html", page(unnamed)) == ["a11y"], "그림이 정상을 말하지 않으면 초록은 색만이다"
+    decorative = '<svg aria-hidden="true"><rect class="sig-red"/></svg>'
+    assert rules("x.html", page(decorative)) == ["a11y"], "이름 없는 그림은 봐주지 않는다"
+
+
 
 def test_heading_text_has_no_hidden_decoration():
     """h1 안의 aria-hidden 글자는 화면 낭독기는 건너뛰지만 검색 결과·복사·textContent 에는 붙는다.

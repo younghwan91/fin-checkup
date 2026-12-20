@@ -518,9 +518,6 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 }
 .fc-hint { color: var(--ink-muted); font-size: .85rem; margin: .2rem 0 .6rem; }
 
-/* 한눈에 보기 — 지표 17개 요약표 (company/_glance.html). 카드 순서·신호 그대로, 이름을 누르면 그 카드로. */
-.fc-glance h2 { margin-top: 0; }
-.fc-glance-sub { font-size: .85rem; font-weight: 500; color: var(--ink-muted); }
 .fc-overview-wrap { margin: .9rem 0 1.2rem; }
 /* 시장·업종 신호 구성 막대(charts.signal_overview_svg)의 칸 색. */
 .fc-ch-meter-seg { fill: var(--sig); stroke: var(--sig-edge, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -562,34 +559,7 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-hm-none .fc-hm-glyph { fill: var(--ink-muted); font-weight: 500; }
 .fc-hm-na .fc-hm-rect { fill: var(--tint-not_applicable); }
 .fc-hm-na .fc-hm-glyph { fill: var(--ink-muted); }
-.fc-glance-takeaway {
-  margin: 0 0 .85rem; padding: .7rem .95rem .7rem 1.8rem;
-  background: var(--surface-sunk); border: 1px solid var(--border); border-radius: var(--radius-md);
-  font-size: .9rem; line-height: 1.5; display: grid; gap: .25rem;
-}
 .fc-summary { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .9rem; line-height: 1.3; }
-.fc-sum-grp th {
-  text-align: left; font-size: .78rem; font-weight: 600; color: var(--ink-muted);
-  padding: .55rem 0 .1rem; border-bottom: 1px solid var(--border);
-}
-.fc-sum-top th { text-align: left; vertical-align: top; font-weight: 600; padding: .3rem 0 0; width: 100%; }
-.fc-sum-top th a { color: var(--ink); text-decoration: none; }
-.fc-sum-top th a:hover { text-decoration: underline; }
-.fc-sum-formula { color: var(--ink); }
-.fc-sum-val { text-align: right; vertical-align: top; white-space: nowrap; padding: .3rem 0 0 .5rem; width: 1%; }
-.fc-sum-v { font-weight: 700; }
-.fc-sum-v.muted { font-weight: 600; font-size: .84rem; color: var(--ink-muted); }
-.fc-sum-v.is-na { font-weight: 400; font-size: .9rem; }
-.fc-sum-note { font-size: .72rem; color: var(--ink-muted); margin-right: .35rem; }
-.fc-sum-sub td { padding: 0 0 .3rem; font-size: .72rem; line-height: 1.25; color: var(--ink-muted); border-bottom: 1px solid var(--border); }
-.fc-sum-sub td > span + span::before { content: " · "; }
-.fc-sum-histcell { vertical-align: top; padding: .3rem 0 0 .4rem; text-align: right; width: 1%; white-space: nowrap; }
-.fc-sum-hist { white-space: nowrap; }
-.fc-sum-hist .fc-mark { width: .62em; height: .62em; margin-right: .18em; }
-.fc-sum-hist .mark-yellow { width: .7em; }
-.fc-sum-hist .mark-neutral { width: .74em; height: .3em; }
-.fc-sum-flags { margin: .7rem 0 .2rem; font-size: .88rem; }
-.fc-sum-flags a { color: var(--ink); }
 .fc-value-note { margin-left: .35rem; font-size: .78rem; color: var(--ink-muted); white-space: nowrap; }
 
 .fc-metrics { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
@@ -638,7 +608,6 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
   margin: .45rem 0 .2rem; padding: .35rem .6rem; font-size: .86rem; line-height: 1.45;
   background: var(--tint); border-radius: var(--radius-sm); color: var(--ink);
 }
-.fc-red-share { margin: .2rem 0 .3rem; font-size: .8rem; color: var(--ink-muted); }
 .fc-desc { margin: .3rem 0 .35rem; font-size: .88rem; color: var(--ink-muted); }
 .fc-basis-list {
   display: grid; grid-template-columns: auto 1fr; gap: .15rem .7rem;
@@ -836,31 +805,6 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
   }
 }
 
-/* 회사 지표 카드 줄 맞춤 — 두 열로 놓인 카드는 이름·값 / 설명 / 계산식 / 경계값 / 작년 대비 / 분포 / 링크 /
-   비고가 같은 높이에서 시작한다(설명이 두 줄인 카드 옆 카드의 계산식이 한 줄 위에서 시작하던 것).
-   카드마다 8줄을 부모 격자에서 빌려 쓰고(subgrid), 계산식·경계값·작년 대비 dl 은 그 가운데 3줄을 다시 빌린다.
-   항목이 없는 카드(작년 대비·분포·비고)는 그 줄이 비고 순서는 그대로. subgrid 가 없는 브라우저·휴대폰(한 열)은
-   위의 기본 배치 그대로 쌓는다 — 페이지가 길어지지 않는다. */
-@supports (grid-template-rows: subgrid) {
-  @media (min-width: 40rem) {
-    .fc-metric-grid { row-gap: 0; }
-    .fc-metric-grid > .fc-metric {
-      display: grid; grid-row: span 9; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr);
-      row-gap: 0; align-content: start; margin-bottom: .6rem;
-    }
-    .fc-metric-grid .fc-metric-head { grid-row: 1; }
-    .fc-metric-grid .fc-why { grid-row: 2; }
-    .fc-metric-grid .fc-desc { grid-row: 3; }
-    .fc-metric-grid .fc-basis-list {
-      grid-row: 4 / span 3; grid-template-rows: subgrid; grid-template-columns: 4.6em minmax(0, 1fr); row-gap: 0;
-    }
-    .fc-metric-grid .fc-basis-list > :nth-child(n+3) { padding-top: .15rem; }
-    .fc-metric-grid .fc-peer { grid-row: 7; }
-    .fc-metric-grid .fc-metric-links { grid-row: 8; }
-    .fc-metric-grid .fc-note { grid-row: 9; }
-  }
-}
-
 @media print {
   .fc-header .fc-search, .fc-skip { display: none; }
   body { background: #fff; }
@@ -996,3 +940,135 @@ a.fc-button:hover { text-decoration: none; }
 }
 /* 4곳이면 표가 넓다 — 이 페이지만 본문 폭을 넓힌다 (좁은 화면은 표 안에서 가로 스크롤). */
 .fc-wrap:has(> .fc-compare-page) { max-width: 82rem; }
+
+/* ── 회사 페이지 보드 (viz R2: 질문 패널 + 큰 신호 타일, templates/company/_board.html) ─────────────
+   패널은 늘 같은 바탕·회색 테두리 — 색은 타일에만 있다(패널에 판정·개수·색 없음).
+   판정 타일: 신호색 섞은 바탕 + 왼쪽 6px 색 막대. ⊘ 점선·회색 바탕, ⚫ 점 테두리·흰 바탕. 글자 최소 11px. */
+.fc-wrap-wide { max-width: 70rem; padding: 0 .75rem; }
+.fc-t8 { font-size: .92rem; font-weight: 650; margin: .35rem 0; }
+.fc-banner, .fc-flagline {
+  display: flex; gap: .5rem; align-items: flex-start; margin: .4rem 0; padding: .4rem .65rem;
+  background: var(--surface); border: 1px solid var(--ink-muted); border-radius: var(--radius-md);
+  font-size: .85rem; line-height: 1.45;
+}
+.fc-flagline { display: block; }
+.fc-banner-i {
+  flex: none; width: 1.15rem; height: 1.15rem; margin-top: .1rem; border: 1.5px solid var(--ink); border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; font: 700 .72rem/1 Georgia, serif;
+}
+.fc-keyline { display: flex; flex-wrap: wrap; gap: .1rem .65rem; margin: .4rem 0 0; font-size: .8rem; color: var(--ink-muted); }
+.fc-keyline > span { display: inline-flex; align-items: center; white-space: nowrap; }
+.fc-keyline .fc-keyline-n { flex-basis: 100%; font-size: .74rem; white-space: normal; }
+.fc-keyline .fc-sig-glyph { font-size: inherit; margin: 0 .25em 0 .1em; }
+.fc-co-grid { display: grid; gap: 1rem; margin-top: .6rem; }
+.fc-co-grid > * { min-width: 0; }
+@media (min-width: 62.5rem) { .fc-co-grid { grid-template-columns: minmax(0, 1fr) 20.5rem; align-items: start; } }
+.fc-board { display: grid; gap: .75rem; }
+.fc-pnl { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: .55rem .35rem; }
+.fc-pq { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin: 0 .1rem .5rem .3rem; }
+.fc-pq h2 { font-size: 1.3rem; margin: 0; }
+.fc-pc { margin: 0; font-size: .78rem; color: var(--ink-muted); }
+.fc-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+@media (min-width: 47.5rem) { .fc-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fc-tile {
+  display: flex; flex-direction: column; gap: .05rem; padding: .45rem .55rem .5rem; border-radius: var(--radius-md);
+  color: var(--ink); text-decoration: none; border: 1px solid var(--border); border-left: 6px solid var(--sig);
+  background: color-mix(in srgb, var(--sig) 9%, var(--surface));
+}
+.fc-tile:hover { border-color: var(--ink-muted); border-left-color: var(--sig); }
+.fc-t-sig { display: flex; align-items: center; font-size: 1.2rem; line-height: 1; }
+.fc-t-sig .fc-mark { margin-right: .25em; }
+.fc-t-st { font-size: .8rem; font-weight: 700; }
+.fc-t-val { font-size: 1.35rem; font-weight: 800; line-height: 1.2; margin-top: .15rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fc-t-val.is-none, .fc-t-val.is-grey, .fc-t-val.is-reason { font-size: .95rem; font-weight: 650; }
+.fc-t-val.is-none, .fc-t-val.is-grey { color: var(--ink-muted); }
+.fc-t-th { display: flex; flex-wrap: wrap; column-gap: .45rem; font-size: .74rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.fc-t-why { color: var(--link); font-weight: 700; }
+.fc-t-nm { margin-top: auto; padding-top: .2rem; font-size: .88rem; font-weight: 700; line-height: 1.25; }
+.fc-t-ez { font-size: .72rem; line-height: 1.3; color: var(--ink-muted); }
+.fc-tile.sig-not_applicable { border: 1.5px dashed var(--sig-not_applicable-edge); background: var(--surface-sunk); color: var(--ink-muted); }
+.fc-tile.sig-unknown { border: 1.5px dotted var(--sig-unknown); background: var(--surface); }
+.fc-tile.is-group { grid-column: 1 / -1; }
+.fc-tile.is-group .fc-t-nm { font-size: .78rem; font-weight: 600; }
+.fc-tile.is-open { outline: 3px solid var(--ink); outline-offset: -1px; }
+.fc-dets { margin-top: .45rem; }
+.fc-mdet { border-top: 1px dashed var(--border); }
+.fc-mdet > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .3rem; padding: .4rem .15rem; font-size: .85rem; }
+.fc-mdet > summary::-webkit-details-marker { display: none; }
+.fc-mdet .fc-ez, .fc-ez { color: var(--ink-muted); font-size: .76rem; }
+.fc-x { margin-left: auto; flex: none; width: .5rem; height: .5rem; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: rotate(45deg); }
+.fc-mdet[open] > summary .fc-x { transform: rotate(-135deg); }
+.js .fc-mdet:not([open]) { display: none; }
+.js .fc-mdet[open] { border: 2px solid var(--ink); border-radius: var(--radius-md); margin-top: .4rem; }
+.js .fc-mdet[open] > summary { padding: .4rem .55rem; }
+.fc-det, .fc-nab { padding: .1rem .1rem .65rem; scroll-margin-top: 5rem; }
+.fc-hl { font-weight: 700; margin: .2rem 0 .45rem; line-height: 1.45; }
+.fc-hl-sub { margin: .15rem 0; font-size: .86rem; line-height: 1.5; }
+.fc-hl-sub.is-peer { display: none; }
+.fc-det-fig { display: grid; gap: .35rem; margin: .2rem 0 .4rem; }
+@media (min-width: 47.5rem) { .fc-det-fig { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); } }
+.fc-fig { margin: 0; }
+.fc-fig figcaption { font-size: .74rem; font-weight: 600; color: var(--ink-muted); margin: 0 0 .1rem; }
+.fc-det svg { display: block; max-width: 100%; height: auto; }
+.fc-det .fc-basis-list { margin-top: .45rem; }
+.fc-det-links { margin: .45rem 0 0; font-size: .82rem; }
+.fc-ref { color: var(--ink-muted); }
+.fc-alt { font-size: .84rem; margin: .2rem 0 .4rem; }
+.fc-alt ul { margin: .15rem 0 0; padding-left: 1.1rem; }
+.fc-na-list { list-style: none; margin: 0; padding: 0; }
+.fc-na-list > li { border-top: 1px solid var(--border); padding: .4rem 0; }
+.fc-na-why { margin: 0 0 .25rem; font-size: .84rem; }
+.fc-na-list .fc-det { padding: .15rem 0; }
+.fc-na-who { margin: .1rem 0; font-size: .84rem; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+/* 연 상세의 타일에 굵은 테두리 — :has 를 못 쓰는 브라우저는 board.js 의 is-open 이, 그것도 없으면 테두리만 빠진다 */
+.fc-pnl:has([data-k="operating_margin"][open]) [href="#m-operating_margin"],
+.fc-pnl:has([data-k="net_margin"][open]) [href="#m-net_margin"],
+.fc-pnl:has([data-k="roe"][open]) [href="#m-roe"],
+.fc-pnl:has([data-k="roa"][open]) [href="#m-roa"],
+.fc-pnl:has([data-k="debt_ratio"][open]) [href="#m-debt_ratio"],
+.fc-pnl:has([data-k="current_ratio"][open]) [href="#m-current_ratio"],
+.fc-pnl:has([data-k="interest_coverage"][open]) [href="#m-interest_coverage"],
+.fc-pnl:has([data-k="equity_ratio"][open]) [href="#m-equity_ratio"],
+.fc-pnl:has([data-k="revenue_growth"][open]) [href="#m-revenue_growth"],
+.fc-pnl:has([data-k="operating_income_growth"][open]) [href="#m-operating_income_growth"],
+.fc-pnl:has([data-k="net_income_growth"][open]) [href="#m-net_income_growth"],
+.fc-pnl:has([data-k="operating_cash_flow"][open]) [href="#m-operating_cash_flow"],
+.fc-pnl:has([data-k="ocf_to_net_income"][open]) [href="#m-ocf_to_net_income"],
+.fc-pnl:has([data-k="fcf"][open]) [href="#m-fcf"],
+.fc-pnl:has([data-k="asset_turnover"][open]) [href="#m-asset_turnover"],
+.fc-pnl:has([data-k="inventory_turnover"][open]) [href="#m-inventory_turnover"],
+.fc-pnl:has([data-k="receivable_turnover"][open]) [href="#m-receivable_turnover"],
+.fc-pnl:has(.fc-nagrp[open]) .fc-tile.is-group { outline: 3px solid var(--ink); outline-offset: -1px; }
+/* 오른쪽 기둥: 금액 5년 띠 · 더 보기 · 버튼 */
+.fc-amounts { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: .65rem .75rem; }
+.fc-amounts h2 { font-size: 1rem; margin: 0; }
+.fc-amt { list-style: none; margin: .3rem 0 0; padding: 0; }
+.fc-amt li { display: grid; grid-template-columns: 4.9rem 1fr auto; align-items: center; gap: .4rem; border-top: 1px solid var(--border); padding: .15rem 0; font-size: .82rem; }
+.fc-amt-n { font-weight: 700; }
+.fc-amt-v { font-variant-numeric: tabular-nums; }
+.fc-amt-svg { width: 7.5rem; height: auto; }
+.fc-amt-base { stroke: var(--border-strong); stroke-width: 1; }
+.fc-amt-bar { fill: var(--sig-neutral); }
+.fc-amt-bar.is-latest { fill: var(--ink); }
+.fc-amt-gap { fill: none; stroke: var(--sig-unknown); stroke-width: 1; stroke-dasharray: 3 2; }
+.fc-more { margin-top: .9rem; }
+.fc-more h2 { font-size: 1rem; margin: 0 0 .2rem; }
+.fc-fold { border-bottom: 1px solid var(--border); }
+.fc-fold > summary { cursor: pointer; padding: .5rem .1rem; font-size: .88rem; font-weight: 650; }
+.fc-fold-b { padding: 0 .1rem .6rem; font-size: .88rem; scroll-margin-top: 5rem; }
+.fc-fold-b h3 { margin: .7rem 0 .3rem; }
+.fc-co-side .fc-actions { margin-top: .8rem; }
+.fc-hm { border-collapse: collapse; font-size: .8rem; }
+.fc-hm th, .fc-hm td { padding: .15rem .3rem; border-bottom: 1px solid var(--border); text-align: left; }
+.fc-hm td { text-align: center; }
+.fc-hm th[scope="row"] { font-weight: 600; white-space: nowrap; }
+/* 휴대폰: 업종 문장(T5)은 빼고 자에 맡긴다(PLAN §3). 상세 그림(viewBox 340)이 390px 화면에서 340px 넘게
+   펼쳐지도록 여백을 줄인다 — 그래야 그림 글자가 11px 아래로 줄지 않는다. */
+/* 휴대폰이 기본: 동종업계 문장은 빼고(상세의 자가 같은 범위를 그린다) 여백을 줄여 340 폭 그림이 340px 이상으로 그려지게. */
+@media (min-width: 40rem) {
+  .fc-hl-sub.is-peer { display: block; }
+  .fc-wrap-wide { padding: 0 1.1rem; }
+  .fc-pnl { padding: .65rem; }
+  .fc-pq { margin-left: .1rem; }
+  .fc-det, .fc-nab { padding-left: .55rem; padding-right: .55rem; }
+}

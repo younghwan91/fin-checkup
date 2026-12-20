@@ -701,6 +701,33 @@ class Cache:
             grouped.setdefault(key, []).append(float(value))
         return grouped
 
+    def metric_values_by_corp(
+        self, corp_codes: list[str], bsns_year: int
+    ) -> dict[str, list[tuple[str, float]]]:
+        """`peer_metric_values` 와 같은 값을 회사 이름표와 함께.
+
+        빌드 한 번에 묶음마다 한 번 읽고 회사마다 자기만 뺀다.
+
+        Args:
+            corp_codes: 묶음 회원 corp_code 목록.
+            bsns_year: 사업연도.
+
+        Returns:
+            지표 키 → (corp_code, 값) 목록. 묶음이 비었으면 빈 dict.
+        """
+        if not corp_codes:
+            return {}
+        placeholders = ", ".join(["?"] * len(corp_codes))
+        rows = self.conn.execute(
+            f"SELECT metric_key, corp_code, value FROM metric_values "
+            f"WHERE bsns_year = ? AND corp_code IN ({placeholders})",
+            [bsns_year, *corp_codes],
+        ).fetchall()
+        grouped: dict[str, list[tuple[str, float]]] = {}
+        for key, code, value in rows:
+            grouped.setdefault(key, []).append((code, float(value)))
+        return grouped
+
     def metric_values_count(self, bsns_year: int) -> int:
         """지표 값이 계산돼 있는 회사 수.
 

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from fin_checkup.site.buildinfo import SnapshotInfo
     from fin_checkup.site.disclosures import DisclosureFeed
     from fin_checkup.site.incremental import BuildCache
+    from fin_checkup.site.peer_values import PeerValueIndex
 
 
 @dataclass(frozen=True)
@@ -205,6 +206,9 @@ class Site:
     quarters: dict[str, LatestQuarter] = field(default_factory=dict)
     #: 지난 배포의 시장 집계 이력 줄들 (`site/history.py`). `/market/` 이 오늘 줄을 붙여 다시 싣는다.
     market_history: list[dict[str, Any]] = field(default_factory=list)
+    #: 대조군 값 목록 (`site/peer_values.py`) — 회사 페이지 신호 자의 점. 빌드가 캐시에서 한 번 읽는다.
+    #: None 이면 자는 `PeerStat` 의 사분위만 그린다.
+    peer_values: PeerValueIndex | None = None
 
     def __post_init__(self) -> None:
         """`base_url` 끝에 '/' 가 없으면 붙인다."""

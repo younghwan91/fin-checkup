@@ -1,5 +1,6 @@
 {#
-  공통 레이아웃. 블록: title · description · head · header_search · main · scripts.
+  공통 레이아웃. 블록: title · description · head · header_search · main_class · main · scripts.
+  main_class 는 <main> 에 덧붙일 클래스(회사 페이지의 넓은 판 ` fc-wrap-wide`).
   랜드마크(header·nav·main·footer)·건너뛰기 링크·lang="ko" 는 가드(site/guard.py `a11y`)가 모든 페이지에서 본다.
   title·description 은 검색 결과와 공유 미리보기(og:·twitter:)·JSON-LD 에 그대로 쓰인다 — 페이지마다 다르게.
   jsonld 는 컨텍스트 값(선택) — WebPage 에 보탤 schema.org 속성 dict (회사 페이지는 pages/company.py).
@@ -82,7 +83,7 @@
     </div>
   </div>
 </header>
-<main id="main" class="fc-wrap">
+<main id="main" class="fc-wrap{% block main_class %}{% endblock %}">
 {% block main %}{% endblock %}
 </main>
 <footer class="fc-footer">

@@ -41,6 +41,7 @@ from fin_checkup.site.context import OG_IMAGE_PAGE, CompanyEntry, Site, safe_out
 from fin_checkup.site.disclosures import DisclosureFeed, as_feed
 from fin_checkup.site.images.fonts import INSTALL_HINT, FontSet, resolve_fonts
 from fin_checkup.site.incremental import BuildCache
+from fin_checkup.site.peer_values import build_peer_index
 from fin_checkup.site.registry import Output, load_pages
 from fin_checkup.site.render import make_env
 from fin_checkup.site.sitemap import crawl_outputs, is_indexable
@@ -412,6 +413,7 @@ async def build_site(
     built_at = built_at or kst_now()
     build_cache = BuildCache(incremental_dir) if incremental_dir is not None else None
     entries, skipped = await collect_companies(cache, year, limit, progress, jobs, build_cache)
+    peer_values = build_peer_index(_offline_service(cache), cache, [e.checkup for e in entries])
     loaded = time.perf_counter()
 
     pages = dict(load_pages())
@@ -436,6 +438,7 @@ async def build_site(
         build_cache=build_cache,
         quarters=latest_quarters(cache.key_account_rows([e.corp.corp_code for e in entries])),
         market_history=list(market_history or []),
+        peer_values=peer_values,
     )
     _prepare_out(out)
     files = 0

@@ -17,6 +17,7 @@ from fin_checkup.metrics.signals import Band, Signal
 from fin_checkup.models import Financials, FsDiv, ReportCode
 from fin_checkup.presentation import (
     Headline,
+    band_marks,
     company_headline,
     metric_headline,
     position_phrase,
@@ -96,9 +97,13 @@ def test_red_says_which_side_of_the_risk_line():
     assert metric_headline(debt).lead == "부채비율 250.00%는 위험 경계 200% 위입니다."
 
 
-def test_times_metric_keeps_its_unit_and_money_metric_has_no_redundant_gap():
+def test_times_metric_has_no_gap_number_and_money_metric_has_no_redundant_gap():
+    # "3배보다 89.82배 높습니다" 는 곱셈(3 × 89.82)으로 읽힌다 — 배·회 지표는 차이 숫자를 쓰지 않는다.
     icr = metric("interest_coverage", 92.82, band=Band(good=3, warn=1), unit="배", label="이자보상배율")
-    assert metric_headline(icr).lead == "이자보상배율 92.82배는 정상 경계 3배보다 89.82배 높습니다."
+    assert metric_headline(icr).lead == "이자보상배율 92.82배는 정상 경계 3배 이상입니다."
+    low_band = Band(good=1, warn=2, higher_is_better=False)
+    low_is_good = metric("x_times", 0.5, band=low_band, unit="회", label="X")
+    assert metric_headline(low_is_good).lead == "X 0.50회는 정상 경계 1회 이하입니다."
     ocf = metric("operating_cash_flow", 85.3e12, band=ZERO, unit=MONEY, label="영업활동현금흐름")
     assert metric_headline(ocf).lead == "영업활동현금흐름 85.3조원은 정상 경계 0원 이상입니다."
     out = metric("operating_cash_flow", -2.1e9, Signal.RED, band=ZERO, unit=MONEY, label="영업활동현금흐름")
@@ -200,6 +205,30 @@ def test_last_year_sentence_uses_percent_points_and_no_judgement():
     assert "좋아" not in h.details[0] and "나빠" not in h.details[0]
     down = metric_headline(metric(value=-75.23, signal=Signal.RED), delta=delta(metric(value=-75.23), -16.61))
     assert down.details == ("작년 -16.61%에서 -75.23%로 58.62%p 낮아졌습니다.",)
+
+
+def test_last_year_sentence_for_times_metric_has_no_gap_number():
+    icr = metric("interest_coverage", 92.82, band=Band(good=3, warn=1), unit="배", label="이자보상배율")
+    expected = ("작년 60.50배에서 92.82배로 높아졌습니다.",)
+    assert metric_headline(icr, delta=delta(icr, 60.5)).details == expected
+    turn = metric("asset_turnover", 0.59, Signal.NEUTRAL, band=None, unit="회", label="총자산회전율")
+    expected = ("작년 0.62회에서 0.59회로 낮아졌습니다.",)
+    assert metric_headline(turn, delta=delta(turn, 0.62)).details == expected
+
+
+def test_last_year_signal_change_is_stated_without_judgement():
+    m = metric()
+    h = metric_headline(m, delta=delta(m, 5.0), previous_signal=Signal.YELLOW)
+    assert h.details == ("작년 5.00%에서 13.07%로 8.07%p 높아졌습니다. 신호는 주의 → 정상으로 바뀌었습니다.",)
+    assert h.detail_templates == ("T4",)
+    same = metric_headline(m, delta=delta(m, 10.88), previous_signal=Signal.GREEN)
+    assert same.details == ("작년 10.88%에서 13.07%로 2.19%p 높아졌습니다.",)
+    # 작년 값이 없어도 신호가 바뀐 사실은 말한다. ⚫·⊘·⚪ 였던 해와는 견주지 않는다.
+    assert metric_headline(m, previous_signal=Signal.RED).details == ("신호는 위험 → 정상으로 바뀌었습니다.",)
+    for prev in (Signal.UNKNOWN, Signal.NOT_APPLICABLE, Signal.NEUTRAL, None):
+        assert metric_headline(m, previous_signal=prev).details == ()
+    for sentence in h.details:
+        assert banned.find(sentence) == [], sentence
 
 
 def test_last_year_sentence_for_money_and_unchanged():
@@ -325,3 +354,24 @@ def test_no_recommendation_words_in_any_template():
     for h in cases:
         for sentence in (*h.sentences, h.basis):
             assert banned.find(sentence) == [], sentence
+
+
+# ── 타일 경계값 ──────────────────────────────────────────────────────
+
+
+def test_band_marks_put_the_threshold_numbers_on_the_tile():
+    assert band_marks(metric()) == ("정상 7%↑", "주의 0%↑")
+    debt = metric("debt_ratio", 29.94, band=DEBT, label="부채비율")
+    assert band_marks(debt) == ("정상 100%↓", "주의 200%↓")
+    times = metric("x", 1.89, band=Band(good=1, warn=0.5), unit="배")
+    assert band_marks(times) == ("정상 1배↑", "주의 0.5배↑")
+    ocf = metric("operating_cash_flow", 85.3e12, band=ZERO, unit=MONEY, label="영업활동현금흐름")
+    assert band_marks(ocf) == ("정상 0원↑", "주의 구간 없음")
+
+
+def test_band_marks_only_for_judged_metrics():
+    assert band_marks(metric(signal=Signal.NEUTRAL)) == ()
+    assert band_marks(metric(value=None, signal=Signal.UNKNOWN)) == ()
+    assert band_marks(metric(signal=Signal.NOT_APPLICABLE)) == ()
+    assert band_marks(metric(proxy=True)) == ()
+    assert band_marks(metric(value=None, signal=Signal.RED)) == ("정상 7%↑", "주의 0%↑")
