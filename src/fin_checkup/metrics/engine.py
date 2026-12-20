@@ -239,6 +239,9 @@ REAL_ESTATE_NOT_APPLICABLE: dict[str, str] = {
 
 #: 계정을 못 찾아 ⚫가 될 때의 기본 메모. 해설(explain.why)이 다른 ⚫ 사유와 가르는 데 쓴다.
 MISSING_ACCOUNT_NOTE = "공시에서 필요한 계정을 찾지 못했다."
+#: 분모 계정은 공시에 있는데 값이 0 인 해. '계정을 못 찾았다' 와 다른 사실이다(⚫ 는 그대로).
+ZERO_TOTAL_ASSETS_NOTE = "총자산이 0이라 비율을 낼 수 없다."
+ZERO_CURRENT_LIABILITIES_NOTE = "유동부채가 0이라 비율을 낼 수 없다."
 
 NOT_APPLICABLE_BY_SECTOR: dict[Sector, dict[str, str]] = {
     Sector.FINANCIAL: FINANCIAL_NOT_APPLICABLE,
@@ -266,6 +269,8 @@ class MetricDef:
     sector_bands: dict[Sector, Band] | None = None
     #: 이 재무로는 대체 계정으로 계산되는가 (→ Metric.proxy).
     is_proxy: Callable[[Financials], bool] | None = None
+    #: 분모 (Financials 필드, 0 일 때의 비고). 계정은 있는데 0 이면 '못 찾았다' 대신 이 비고(⚫ 그대로).
+    zero_denominator: tuple[str, str] | None = None
 
     def band_for(self, sector: Sector) -> Band | None:
         """그 업종에 쓰는 경계값.
@@ -486,6 +491,10 @@ def _ocf_ratio_override(
     return None
 
 
+#: 전년 적자 → 올해 손익이 정확히 0. 흑자 전환도 적자 지속도 아니다.
+BREAK_EVEN_NOTE = "전년 적자에서 손익 0이 됐다 — 흑자로 돌아서지는 않았다."
+
+
 def _turnaround(
     current: float | None, prior: float | None
 ) -> tuple[Signal, str] | None:
@@ -514,6 +523,11 @@ def _turnaround(
         return Signal.UNKNOWN, "전년 값이 0이라 증가율을 낼 수 없다."
     if current > 0:
         return Signal.GREEN, "전년 적자에서 흑자로 돌아섰다."
+    if current == 0:
+        # 0 은 손실이 아니다 — '적자가 이어진다' 고 적으면 사실과 다르다. 흑자도 아니라 🔴 는 그대로.
+        return Signal.RED, BREAK_EVEN_NOTE
+    if current == prior:
+        return Signal.RED, "적자가 이어지고 손실 폭은 같다."
     if current > prior:
         return Signal.RED, "적자가 이어지고 있다(손실 폭은 줄었다)."
     return Signal.RED, "적자가 이어지고 손실 폭이 커졌다."
@@ -772,6 +786,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
             Sector.FINANCIAL: Band(good=1.0, warn=0.5),
             Sector.BANKING: Band(good=1.0, warn=0.5),
         },
+        zero_denominator=("total_assets", ZERO_TOTAL_ASSETS_NOTE),
     ),
     # ── ② 안정성 ────────────────────────────────────────────────
     MetricDef(
@@ -788,6 +803,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
         "유동자산 ÷ 유동부채 × 100",
         lambda c, p: (_pct(c.current_assets, c.current_liabilities), ""),
         Band(good=150, warn=100),
+        zero_denominator=("current_liabilities", ZERO_CURRENT_LIABILITIES_NOTE),
     ),
     MetricDef(
         "interest_coverage", "이자보상배율", Category.STABILITY, "배",
@@ -802,6 +818,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
         "자기자본 ÷ 총자산 × 100",
         lambda c, p: (_pct(c.total_equity, c.total_assets), ""),
         Band(good=50, warn=30),
+        zero_denominator=("total_assets", ZERO_TOTAL_ASSETS_NOTE),
     ),
     # ── ③ 성장성 ────────────────────────────────────────────────
     MetricDef(
@@ -854,6 +871,7 @@ METRIC_DEFS: tuple[MetricDef, ...] = (
         "매출액 ÷ 총자산",
         lambda c, p: (_ratio(c.revenue, c.total_assets), ""),
         None, _turnover_note,
+        zero_denominator=("total_assets", ZERO_TOTAL_ASSETS_NOTE),
     ),
     MetricDef(
         "inventory_turnover", "재고자산회전율", Category.EFFICIENCY, "회",
@@ -964,7 +982,11 @@ def checkup(
                 signal, note = forced
 
         if signal is Signal.UNKNOWN and not note:
-            note = MISSING_ACCOUNT_NOTE
+            zero = spec.zero_denominator
+            if zero is not None and getattr(current, zero[0]) == 0:
+                note = zero[1]
+            else:
+                note = MISSING_ACCOUNT_NOTE
 
         metrics.append(
             Metric(
