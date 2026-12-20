@@ -1,6 +1,8 @@
 """업종 묶음과 분포 — 업종 페이지(`/s/`)·같은 업종 회사·시장 전체 분포(`/market/`)가 같이 쓴다.
 
-**모집단은 이 빌드에 페이지가 생기는 회사(`site.companies`)다.** 업종 페이지의 "N개사" 가 그 페이지의
+**모집단은 이 빌드에 기준 사업연도 숫자로 페이지가 생기는 회사(`site.current_companies`)다** —
+직전 연도로 남긴 페이지(`CompanyEntry.pending_year`)는 두 해의 숫자가 섞이지 않게 뺀다.
+업종 페이지의 "N개사" 가 그 페이지의
 회사 목록 길이와 같아야 사용자가 셀 수 있다. 전 상장사 빌드에서는 회사 페이지의 대조군
 (`service.peer_comparison`, 캐시의 같은 업종 회사 — 자기 자신 제외)과 같은 모집단이다. 예외는
 `metrics.sector.SPLIT_PEER_GROUPS`(KSIC 64) — 업종 페이지는 묶음 전체를 보여 주지만, 회사 페이지 대조군은
@@ -85,7 +87,7 @@ def peer_groups(site: Site) -> dict[str, list[CompanyEntry]]:
     if _GROUPS_MEMO is not None and _GROUPS_MEMO[0] is site:
         return _GROUPS_MEMO[1]
     grouped: dict[str, list[CompanyEntry]] = {}
-    for entry in site.companies:
+    for entry in site.current_companies:
         code = peer_group_of(entry)
         if code:
             grouped.setdefault(code, []).append(entry)
@@ -117,7 +119,7 @@ class Distribution:
     missing: int
     #: 값은 없지만 신호는 있는 회사 — 자본잠식처럼 계산할 수 없는 상태 자체로 판정한 경우.
     judged_without_value: int
-    #: 업종에 맞지 않아(⊘) 뺀 회사.
+    #: 판정하지 않아(⊘ — 업종에 맞지 않거나 적자라 비율이 뜻을 잃음) 뺀 회사.
     not_applicable: int
     #: 원화가 아닌 금액이라 뺀 회사.
     other_currency: int
@@ -159,7 +161,7 @@ class Distribution:
         if self.judged_without_value:
             parts.append(f"값 없이 판정된 {self.judged_without_value:,}곳(자본잠식 등)")
         if self.not_applicable:
-            parts.append(f"업종에 맞지 않는 ⊘ {self.not_applicable:,}곳")
+            parts.append(f"판정하지 않는 ⊘ {self.not_applicable:,}곳")
         if self.other_currency:
             parts.append(f"원화가 아닌 금액 {self.other_currency:,}곳")
         return ", ".join(parts)
@@ -237,6 +239,71 @@ def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
         p10=p10,
         p90=p90,
     )
+
+
+_MARKET_MEMO: tuple[Site, dict[str, Distribution]] | None = None
+
+
+def market_distributions(site: Site) -> dict[str, Distribution]:
+    """지표 key → 시장 전체(이 빌드의 모든 회사) 분포. `/market/` 페이지와 같은 모집단·같은 계산.
+
+    회사 페이지마다 부르므로 같은 빌드(같은 Site 객체)에서는 한 번만 계산한다.
+
+    Args:
+        site: 빌드 공유 상태.
+
+    Returns:
+        지표 key → 분포.
+    """
+    global _MARKET_MEMO
+    if _MARKET_MEMO is not None and _MARKET_MEMO[0] is site:
+        return _MARKET_MEMO[1]
+    result = {d.key: d for d in distributions(site.companies)}
+    _MARKET_MEMO = (site, result)
+    return result
+
+
+@dataclass(frozen=True)
+class RedShare:
+    """한 지표가 🔴 인 상장사 수 — 이 회사의 🔴 가 흔한지 드문지. 순위가 아니라 시장 전체의 사실."""
+
+    #: 🔴 인 회사 수.
+    count: int
+    #: 모집단 회사 수 (`/market/` 의 분모와 같다 — ⊘·⚫ 회사도 센다).
+    total: int
+    #: count / total × 100, 소수 첫째 자리 (`/market/` 에 적힌 수 그대로).
+    percent: float
+
+    @property
+    def text(self) -> str:
+        """카드 한 줄.
+
+        Returns:
+            "이 지표가 위험인 곳: 상장사 2,642곳 중 1,573곳(59.5%)".
+        """
+        return f"이 지표가 위험인 곳: 상장사 {self.total:,}곳 중 {self.count:,}곳({self.percent}%)"
+
+    @property
+    def short(self) -> str:
+        """요약표 한 줄.
+
+        Returns:
+            "상장사의 59.5%가 위험".
+        """
+        return f"상장사의 {self.percent}%가 위험"
+
+
+def red_share(dist: Distribution) -> RedShare:
+    """분포의 🔴 비율.
+
+    Args:
+        dist: 시장 전체 분포.
+
+    Returns:
+        🔴 회사 수·모집단·비율.
+    """
+    red = next(s for s in dist.signals if s.signal is Signal.RED)
+    return RedShare(red.count, dist.total, red.percent)
 
 
 def distributions(entries: list[CompanyEntry]) -> list[Distribution]:

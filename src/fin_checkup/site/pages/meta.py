@@ -53,7 +53,7 @@ def company_json_ld(entry: CompanyEntry, site: Site) -> dict[str, Any]:
                 "name": entry.name,
                 "tickerSymbol": f"KRX:{entry.stock_code}",
             },
-            "dateModified": site.built_on.isoformat(),
+            "dateModified": site.data_date.isoformat(),
             "primaryImageOfPage": site.og_image_url(entry.stock_code),
             "breadcrumb": structured.breadcrumb(crumbs),
         }

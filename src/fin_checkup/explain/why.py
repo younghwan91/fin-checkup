@@ -17,20 +17,28 @@ from fin_checkup.metrics.engine import (
     BASIS_NOTES,
     CAPEX_ITEMIZED_NOTE,
     CAPEX_WITH_INTANGIBLES_NOTE,
+    IMPAIRED_ROE_NOTE,
     INTEREST_PAID_NOTE,
+    LOSS_RATIO_NOTE,
     MISSING_ACCOUNT_NOTE,
     MONEY,
+    NO_PRIOR_YEAR_NOTE,
+    PRIOR_ZERO_NOTE,
     RECEIVABLE_AGGREGATE_NOTE,
     TINY_INVENTORY_NOTE,
     TINY_RECEIVABLE_NOTE,
     TINY_REVENUE_NOTE,
+    ZERO_CURRENT_LIABILITIES_NOTE,
+    ZERO_REVENUE_NOTE,
+    ZERO_TOTAL_ASSETS_NOTE,
+    ZERO_TURNOVER_BASE_NOTE,
     Category,
     Metric,
 )
 from fin_checkup.metrics.peers import PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
-from fin_checkup.metrics.units import UNIT_SUSPECT_MARKER
+from fin_checkup.metrics.units import PRIOR_UNIT_SUSPECT_NOTE, UNIT_SUSPECT_MARKER
 
 _NO_ZERO_FILL = "없는 값을 0으로 채우지 않고 비워 둬요."
 
@@ -182,6 +190,8 @@ def _missing_reason(metric: Metric) -> str:
         데이터가 없는 이유 문장.
     """
     explainer = get_explainer(metric.key)
+    if metric.note == NO_PRIOR_YEAR_NOTE:
+        return "견줄 작년 재무가 없어 증가율을 낼 수 없어요(첫 사업연도이거나 작년 보고서가 없어요). " + _NO_ZERO_FILL
     if UNIT_SUSPECT_MARKER in metric.note:
         # 자본잠식 같은 규칙 문장으로 바꿔 적으면 이유가 거짓이 된다.
         return metric.note.rstrip(".") + ". 원문에서 단위를 확인해 주세요."
@@ -214,7 +224,7 @@ def last_year_text(delta: SelfDelta, currency: str = "KRW") -> str:
 
 
 def _context(peer: PeerStat | None, delta: SelfDelta | None, currency: str) -> str:
-    """괄호 속 맥락 — 업종 중앙값·순위와 작년 값.
+    """괄호 속 맥락 — 업종 중앙값·가운데 50% 에 견준 자리와 작년 값. 순위·백분위는 쓰지 않는다.
 
     Args:
         peer: 업종(또는 전체) 분포. None 이면 뺀다.
@@ -227,9 +237,51 @@ def _context(peer: PeerStat | None, delta: SelfDelta | None, currency: str) -> s
     parts: list[str] = []
     if peer is not None:
         text = f"{peer.scope.label} {peer.sample_size}개사 중앙값 {peer.median_text}"
-        if peer.rank_text:
-            text += f"·{peer.rank_text}"
+        if peer.position_text:
+            text += f"·{peer.position_text}"
         parts.append(text)
     if delta is not None:
         parts.append(f"작년 {last_year_text(delta, currency)}")
     return f"({', '.join(parts)})" if parts else ""
+
+
+#: ⚫ 의 짧은 이유(엔진 메모 → 명사구). 요약 문단·회사 화면이 '계정을 찾지 못함' 하나로 뭉뚱그리면
+#: 매출 0·첫 사업연도·자본잠식 칸(2025 사업연도 201칸)이 틀린 이유를 말한다 (2026-12-14 감사).
+_MISSING_SHORT: dict[str, str] = {
+    MISSING_ACCOUNT_NOTE: "계정을 찾지 못함",
+    NO_PRIOR_YEAR_NOTE: "견줄 작년 재무 없음",
+    PRIOR_ZERO_NOTE: "전년 값이 0",
+    IMPAIRED_ROE_NOTE: "자본잠식",
+    ZERO_REVENUE_NOTE: "매출액이 0",
+    ZERO_TOTAL_ASSETS_NOTE: "총자산이 0",
+    ZERO_CURRENT_LIABILITIES_NOTE: "유동부채가 0",
+}
+
+
+def short_reason(metric: Metric) -> str:
+    """⚫·⊘ 지표가 그 신호인 이유를 명사구 하나로 — 엔진 메모에서 읽는다. 지어내지 않는다.
+
+    Args:
+        metric: ⚫ 또는 ⊘ 신호를 받은 지표.
+
+    Returns:
+        "자본잠식", "금융업 업종에 맞지 않음", "적자라 비율이 뜻을 잃음" 같은 짧은 이유.
+        ⚫·⊘ 가 아니면 빈 문자열.
+    """
+    note = metric.note
+    if metric.signal is Signal.NOT_APPLICABLE:
+        sector = _sector_from_note(note)
+        if sector is not None:
+            return f"{sector.label} 업종에 맞지 않음"
+        if note == LOSS_RATIO_NOTE:
+            return "적자라 비율이 뜻을 잃음"
+        if note.endswith(ZERO_TURNOVER_BASE_NOTE):
+            return "분모 계정이 0으로 공시됨"
+        return "판정 기준이 뜻을 잃음"
+    if metric.signal is not Signal.UNKNOWN:
+        return ""
+    if note == PRIOR_UNIT_SUSPECT_NOTE:
+        return "작년 보고서 금액 단위 확인 필요"
+    if UNIT_SUSPECT_MARKER in note:
+        return "보고서 금액 단위 확인 필요"
+    return _MISSING_SHORT.get(note or MISSING_ACCOUNT_NOTE, "값을 낼 수 없음")

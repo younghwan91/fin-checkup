@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from hub_seed import html_pages, seed_site_cache
 
+from fin_checkup.explain._korean import PARTICLE_PAIRS
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.site.build import build_site
 from fin_checkup.storage import Cache
@@ -121,7 +122,7 @@ def test_plain_text_contexts_keep_emoji(out):
         (
             "바로 🔴로 표시해요",
             '바로 <span class="fc-mark mark-red" aria-hidden="true"></span>'
-            '<span class="fc-visually-hidden">위험</span>로 표시해요',
+            '<span class="fc-visually-hidden">위험</span>으로 표시해요',
         ),
         (
             "값만 ⚪ 측정값으로",
@@ -139,3 +140,41 @@ def test_marks_filter_swaps_glyphs_keeps_the_name_and_escapes(text, expected):
     from fin_checkup.site.render import signal_marks
 
     assert str(signal_marks(text)) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        ("🟡과 🔴는 흑자와 적자로 갈라요", ["주의</span>와 ", "위험</span>은 "]),
+        ("바로 🟢로 칠해요", ["정상</span>으로 "]),
+        ("10곳 중 4곳이 🔴였고", ["위험</span>이었고"]),
+        ("⊘가 아니라 ⚫로", ["해당 없음</span>이 ", "데이터 없음</span>으로"]),
+        ("🟢를 받은 지표", ["정상</span>을 "]),
+        ("🔴이에요", ["위험</span>이에요"]),
+        ("🟡이에요", ["주의</span>예요"]),
+        ("⚪가격", ["측정값</span>가격"]),
+    ],
+)
+def test_marks_filter_fits_the_particle_to_the_hidden_name(text, hidden):
+    """이모지 뒤 조사는 쓴 사람이 고른 것이라 숨긴 이름과 어긋났다 — '주의과 위험는' (12-14 감사)."""
+    from fin_checkup.site.render import signal_marks
+
+    out = str(signal_marks(text))
+    for piece in hidden:
+        assert piece in out, out
+
+
+@pytest.mark.parametrize("signal", list(Signal))
+@pytest.mark.parametrize("pair", PARTICLE_PAIRS)
+def test_every_particle_pair_agrees_with_every_signal_name(signal, pair):
+    """가드: 어느 신호 이름 뒤에 어느 조사 짝을 써도 받침에 맞는 쪽이 나온다."""
+    from fin_checkup.explain._korean import fix_particle, has_final_consonant
+    from fin_checkup.site.render import signal_marks
+
+    with_final, without_final, _ = pair
+    for written in (with_final, without_final):
+        out = str(signal_marks(f"{signal.emoji}{written} 끝"))
+        expected = fix_particle(signal.label, written)
+        assert f"{signal.label}</span>{expected} 끝" in out
+        if with_final != "으로":
+            assert expected == (with_final if has_final_consonant(signal.label) else without_final)

@@ -18,6 +18,10 @@ on:
         description: "기준 사업연도 (비우면 빌더 기본값)"
         required: false
         default: ""
+      allow_shrink:
+        description: "회사 수가 직전 배포보다 2% 넘게 줄어도, 시장 집계 이력(history.json) 줄이 줄어도 배포 — 회사 수 비율과 이력 가드를 건너뜀 (줄어든 이유를 확인했을 때만)"
+        type: boolean
+        default: false
   release:
     types: [published]
   schedule:
@@ -41,6 +45,10 @@ jobs:
     # 코드 릴리스가 생겨도 데이터 릴리스(data-*)일 때만 돈다.
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'data-')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # 꼬리의 "마지막 확인" — collect.yml 의 마지막 성공 실행 시각을 읽는다 (gh run list).
+      actions: read
     outputs:
       built: ${{ steps.snapshot.outputs.found }}
       indexnow: ${{ steps.indexnow.outputs.payload }}
@@ -88,11 +96,11 @@ jobs:
           uv run python -m fin_checkup.cli disclosures fetch --days 7 --max-pages 30 \
             --out _site-data/disclosures.json
 
-      # 공유 카드 PNG(og/<코드>.png)의 한국어 글꼴. 러너엔 한글 글꼴이 없다 — 없으면 빌드는 PNG 와
-      # og:image 를 빼고 경고만 남긴다(두부 □ 그림을 내지 않게). 글꼴 경로는 site/images/fonts.py 가 찾는다.
+      # 공유 카드 PNG(og/<코드>.png)의 한국어 글꼴. 러너엔 한글 글꼴이 없다. 예전엔 설치가 실패해도
+      # 넘어가 PNG 2,600여 장과 og:image 가 통째로 빠진 채 배포됐다 — 이제 설치 실패는 빌드 실패이고,
+      # 빌드도 --require-images 로 글꼴이 없으면 멈춘다. 글꼴 경로는 site/images/fonts.py 가 찾는다.
       - name: 한국어 글꼴 (공유 카드 PNG)
         if: steps.snapshot.outputs.found == 'true'
-        continue-on-error: true
         run: |
           if fc-list :lang=ko | grep -q .; then
             echo "한국어 글꼴이 이미 있다"
@@ -113,20 +121,42 @@ jobs:
           key: site-build-${{ github.run_id }}
           restore-keys: site-build-
 
+      # 스냅샷은 새 데이터가 있을 때만 바뀐다 — 수집은 매일 돌아도 "스냅샷 날짜" 만 보면 묵은 것처럼 읽힌다.
+      # collect.yml 의 마지막 성공 실행(KST 날짜)을 꼬리에 "마지막 확인" 으로 싣는다. 못 읽으면 빼고 넘어간다.
+      - name: 마지막 확인 날짜 (collect.yml)
+        id: checked
+        if: steps.snapshot.outputs.found == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          at="$(gh run list --workflow collect.yml --status success --limit 1 --json updatedAt --jq '.[0].updatedAt // ""')"
+          if [ -n "$at" ]; then
+            echo "date=$(TZ=Asia/Seoul date -d "$at" +%F)" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: 사이트 빌드
         if: steps.snapshot.outputs.found == 'true'
         env:
           YEAR: ${{ inputs.year }}
-          DISCLOSURES_OK: ${{ steps.disclosures.outcome == 'success' }}
+          DISCLOSURES_OUTCOME: ${{ steps.disclosures.outcome }}
+          CHECKED_ON: ${{ steps.checked.outputs.date }}
         run: |
           # --snapshot: 꼬리의 데이터 기준 줄과 /build.json 에 스냅샷 manifest 날짜를 적는다.
           # --jobs: 러너 CPU 수만큼 건강검진을 나눠 계산한다 (로컬 16코어 실측: 45초 → 12초 안팎).
+          # --require-images: 글꼴이 없으면 공유 카드 없이 나가지 않고 실패한다.
           args=(--out site-out --base-url "$SITE_URL" --snapshot _snapshot/files
-                --jobs "$(nproc)" --incremental _build-cache)
+                --jobs "$(nproc)" --incremental _build-cache --require-images)
           if [ -n "$YEAR" ]; then args+=(--year "$YEAR"); fi
+          if [ -n "$CHECKED_ON" ]; then args+=(--checked-on "$CHECKED_ON"); fi
           # 공시 단계가 성공해 파일을 남겼을 때만 넘긴다. 빌더가 회사 페이지·첫 화면 공시 섹션,
           # 회사별·시장 전체 Atom 피드(feeds/)의 공시 항목, /data/disclosures.json 을 만든다.
-          if [ "$DISCLOSURES_OK" = "true" ] && [ -f _site-data/disclosures.json ]; then
+          # 실패했으면(continue-on-error 라 배포는 계속) 첫 화면이 "공시를 불러오지 못했습니다" 라고 적고
+          # build.json stages.disclosures 가 failed 다 — 방문자가 "공시 없음" 과 헷갈리지 않게.
+          if [ "$DISCLOSURES_OUTCOME" = "failure" ]; then
+            args+=(--disclosures-failed)
+          elif [ "$DISCLOSURES_OUTCOME" = "success" ] && [ -f _site-data/disclosures.json ]; then
             args+=(--disclosures _site-data/disclosures.json)
           fi
           uv run python -m fin_checkup.cli site build "${args[@]}"
@@ -146,16 +176,40 @@ jobs:
 
       # 넘지 않는 선을 산출물에서 직접 확인한다(면책·계산식·CSP·외부 스크립트·인증키 — site/guard.py).
       # 하나라도 걸리면 배포하지 않는다.
+      # 회사 수: 절대 하한 2,000(데이터에 없는 사업연도로 빌드하면 몇 곳짜리 사이트가 나간다)과 지난 배포의
+      # build.json 대비 98%(반쪽 빌드). 지난 배포를 못 받으면(첫 배포·404) 비율은 보지 않는다. 줄어든 이유를
+      # 확인했으면 수동 실행의 allow_shrink 로 넘긴다. 크기: Pages 상한 1GB 에 닿기 전 900MB 에서 멈춘다.
       - name: 산출물 가드
         if: steps.snapshot.outputs.found == 'true'
-        # 상장사는 2,500곳 남짓이다. 데이터에 없는 사업연도로 빌드하면 몇 곳짜리 사이트가 나가므로 막는다.
-        run: uv run python -m fin_checkup.cli site check site-out --min-companies 2000
+        env:
+          ALLOW_SHRINK: ${{ inputs.allow_shrink }}
+        run: |
+          mkdir -p _previous
+          curl -fsSL --max-time 30 "${SITE_URL}build.json" -o _previous/build.json \
+            || { echo "::notice::지난 배포의 build.json 을 받지 못했다 — 회사 수 비율은 보지 않는다."; rm -f _previous/build.json; }
+          ratio=0.98
+          if [ "$ALLOW_SHRINK" = "true" ]; then ratio=0; fi
+          uv run python -m fin_checkup.cli site check site-out --min-companies 2000 \
+            --baseline _previous/build.json --min-ratio "$ratio" --max-mb 900
 
       # 내부 링크(상대경로·SITE_URL 아래 절대주소·#앵커)가 실제 파일로 이어지는지. 깨지면 배포하지 않는다.
       # 외부 링크는 목록만 남긴다 — 네트워크를 부르지 않고, 남의 사이트 장애로 배포를 막지 않는다.
       - name: 링크 검사
         if: steps.snapshot.outputs.found == 'true'
         run: uv run python -m fin_checkup.cli site links site-out --base-url "$SITE_URL"
+
+      # 시장 집계 이력(api/market/history.json, site/history.py)은 붙이기만 한다. 빌드는 라이브 이력을 받아
+      # 오늘 줄을 붙이고, 404 가 아닌 실패면 빌드 단계에서 멈춘다. 여기선 따로 받은 라이브 이력보다 줄이 줄었으면
+      # 배포하지 않는다. 일부러 지웠다면 수동 실행의 allow_shrink 로 넘긴다(회사 수 98% 가드와 같은 입력).
+      - name: 시장 집계 이력 가드
+        if: steps.snapshot.outputs.found == 'true' && inputs.allow_shrink != true
+        run: |
+          mkdir -p _previous
+          if curl -fsSL --max-time 30 "${SITE_URL}api/market/history.json" -o _previous/history.json; then
+            uv run python -m fin_checkup.site.history check site-out _previous/history.json
+          else
+            echo "::notice::지난 배포의 history.json 을 받지 못했다 — 이력 줄 수는 비교하지 않는다."
+          fi
 
       - uses: actions/upload-artifact@v7
         if: steps.indexnow.outputs.payload == 'true'

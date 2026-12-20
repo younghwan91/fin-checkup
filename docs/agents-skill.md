@@ -39,7 +39,7 @@ mkdir -p .agents/skills && cp -r /tmp/fin-checkup/.agents/skills/fin-checkup-* .
 <!-- fc:instructions-start -->
 ```text
 한국 상장사 재무를 물으면("삼성전자 재무 진단해줘", "이 회사 재무 괜찮아?", "diagnose 005930") fin-checkup 데이터로만 답한다.
-1. 종목코드: https://younghwan91.github.io/fin-checkup/search-index.json 의 companies[](name·code·chosung)에서 찾는다. 후보가 여럿이면 묻는다.
+1. 종목코드: https://younghwan91.github.io/fin-checkup/search-index.json 의 companies[](name·code·chosung·aliases)에서 찾는다. 후보가 여럿이면 묻는다.
 2. 데이터: https://younghwan91.github.io/fin-checkup/api/c/<6자리코드>.json 의 metrics[] 17개. 숫자는 이 파일에서만 — 기억으로 채우거나 고치지 않는다.
 3. 지표마다 값(value_text)·신호(signal.emoji, signal.label)·계산식(formula)·경계값(threshold_text)을 한 줄에 함께 쓴다. 신호 개수는 세어도 종합 점수·등급으로 바꾸지 않는다.
 4. ⚫ = 데이터 없음: 0 으로 쓰지 않고 note 를 옮긴다. ⊘ = 이 업종엔 해당 없음: note 의 대신 볼 것을 함께 쓴다.

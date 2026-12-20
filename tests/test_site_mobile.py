@@ -1,4 +1,4 @@
-"""휴대폰 폭(320·360·390px) 배치 — 문서 폭, 그림 글자 크기, 비교 표 열, 5개년 히트맵 첫 위치, 머리글 높이.
+"""휴대폰 폭(320·360·390px) 배치 — 문서 폭, 그림 글자 크기, 비교 표 열, 요약표 최신 연도 위치, 머리글 높이.
 
 Chromium 으로 실제 배치를 잰다(`site_browser` — 브라우저가 없으면 건너뛴다). 2026-12-14 UI 점검에서
 360px 회사 페이지가 퍼가기 배지 때문에 옆으로 13px 밀렸고, 섹터·시장 그림이 314px 로 줄어 글자가
@@ -143,22 +143,28 @@ def test_compare_says_when_more_companies_are_off_screen(browse):
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-def test_five_year_heatmap_starts_at_the_latest_year_with_names_pinned(browse, width):
+def test_summary_shows_the_latest_year_and_the_name_without_scrolling(browse, width):
+    # 예전 5개년 히트맵은 휴대폰 첫 화면에 가장 오래된 두 해만 보였다. 지금 연도별 신호는
+    # 요약표(company/_glance.html) 한 줄 안에 있다 — 옆으로 밀지 않아도 최신 연도 기호·지표 이름·값이
+    # 화면 안에 있어야 한다.
     page = browse(width, "c/005930/")
     got = page.evaluate(
         """() => {
-      const table = document.querySelector('.fc-hm-table');
-      const box = table.closest('.fc-table-scroll').getBoundingClientRect();
-      const last = table.querySelector('thead th:last-child').getBoundingClientRect();
-      const name = table.querySelector('tbody th');
-      return {box: [box.left, box.right], last: [last.left, last.right],
-              sticky: getComputedStyle(name).position};
+      const row = document.querySelector('.fc-summary .fc-sum-top');
+      const r = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.right]; };
+      const marks = row.querySelectorAll('.fc-sum-hist > span');
+      return {vw: document.documentElement.clientWidth,
+              name: r(row.querySelector('th a')),
+              last: marks.length ? r(marks[marks.length - 1]) : null,
+              value: r(row.querySelector('.fc-sum-v'))};
     }"""
     )
     page.close()
-    left, right = got["box"]
-    assert left - 1 <= got["last"][0] and got["last"][1] <= right + 1, f"최신 연도 열이 첫 화면 밖: {got}"
-    assert got["sticky"] == "sticky", "지표 이름 열은 옆으로 밀어도 남는다"
+    vw = got["vw"]
+    assert got["last"] is not None, f"연도별 신호 기호가 없다: {got}"
+    for part in ("name", "last", "value"):
+        left, right = got[part]
+        assert -1 <= left and right <= vw + 1, f"{part} 가 첫 화면 밖 ({width}px): {got}"
 
 
 @pytest.mark.parametrize("width", (360, 390))

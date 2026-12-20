@@ -338,7 +338,9 @@ def test_summary_line_answers_where_this_company_sits(db_with_peers):
     app = run_app()
     app.sidebar.text_input[0].set_value("005930").run()
     body = " ".join(str(e.value) for e in app.markdown)
-    assert "상위 25% 안에" in body and "하위 25%에" in body
+    # 순위("상위 25% 안에")가 아니라 사이트 분포 띠와 같은 말 — 가운데 50% 위·안·아래.
+    assert "가운데 50% 위" in body and "· 안 " in body and "· 아래 " in body
+    assert "상위 25%" not in body
 
 
 def test_summary_line_is_not_a_score(db_with_peers):

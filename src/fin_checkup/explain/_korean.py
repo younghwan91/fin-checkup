@@ -112,3 +112,38 @@ def ro(text: str) -> str:
     last = word[-1:] if word else ""
     rieul = last in "178" or ("가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 == 8)  # 일·칠·팔, ㄹ 받침
     return text + ("으로" if has_final_consonant(text) and not rieul else "로")
+
+
+#: 받침 있는 말 뒤 / 없는 말 뒤에 붙는 조사 짝. 긴 것을 먼저 맞춘다('이었' 이 '이' 로 먼저 잡히지 않게).
+#: 셋째 칸은 조사 뒤에 한글이 더 이어져도 되는가('였고'·'이었다' 는 되고, '는' 뒤에 한글이 오면 다른 낱말이다).
+PARTICLE_PAIRS: tuple[tuple[str, str, bool], ...] = (
+    ("이에요", "예요", False),
+    ("이었", "였", True),
+    ("이라", "라", True),
+    ("이면", "면", False),
+    ("으로", "로", False),
+    ("과", "와", False),
+    ("은", "는", False),
+    ("이", "가", False),
+    ("을", "를", False),
+)
+
+
+def fix_particle(word: str, particle: str) -> str:
+    """word 뒤에 이미 붙어 있던 조사를 word 의 받침에 맞는 짝으로 바꾼다. 짝이 없는 조사는 그대로.
+
+    '위험' + '로' → '으로', '주의' + '과' → '와', '정상' + '였' → '이었'. 으로/로 는 ㄹ 받침도 '로'.
+
+    Args:
+        word: 조사 앞의 낱말.
+        particle: 지금 붙어 있는 조사.
+
+    Returns:
+        word 에 맞는 조사.
+    """
+    for with_final, without_final, _ in PARTICLE_PAIRS:
+        if particle in (with_final, without_final):
+            if with_final == "으로":
+                return ro(word)[len(word):]
+            return with_final if has_final_consonant(word) else without_final
+    return particle

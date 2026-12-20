@@ -26,6 +26,7 @@ from fin_checkup.metrics.engine import NOT_APPLICABLE_BY_SECTOR, Category, Metri
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.presentation import band_phrase
+from fin_checkup.site.context import SITE_CARD
 from fin_checkup.site.groups import Distribution, distributions
 from fin_checkup.site.images import cards
 from fin_checkup.site.images.cards import (
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
     from fin_checkup.site.context import CompanyEntry
 
 #: `/market/` 공유 카드 · 지표 페이지 공유 카드의 출력 경로.
-MARKET_OG_PATH = "og/market.png"
+MARKET_OG_PATH = SITE_CARD
 OG_WIDTH, OG_HEIGHT = 1200, 630
 OG_MARGIN = 64
 #: 공유 카드의 짧은 면책 — 회사 공유 카드(`og.FOOTER`)와 같은 말.
@@ -432,7 +433,8 @@ SUBTITLES: dict[Category, str] = {
 HOW_TO_READ: tuple[str, ...] = (
     "비율은 회사마다 자기 업종 기준으로 판정한 신호를 센 거예요. "
     "장마다 일반 기준 경계값과 계산식을 함께 적었어요.",
-    "‘데이터 없음’은 공시에서 계정을 찾지 못한 회사, ‘해당 없음’은 업종에 맞지 않는 지표예요. "
+    "‘데이터 없음’은 값을 낼 수 없는 회사(계정 없음·매출 0·자본잠식 등), "
+    "‘해당 없음’은 판정하지 않는 회사예요. "
     "0으로 세지 않고 따로 적었어요.",
     "‘측정값’은 업종마다 차이가 커서 경계값 없이 값만 보여 주는 지표예요.",
     "시장 전체의 개수와 비율만 담았어요. 회사 이름이나 순위는 싣지 않았어요.",

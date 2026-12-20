@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cached_property
@@ -38,6 +39,10 @@ class CompanyEntry:
 
     corp: CorpCode
     checkup: Checkup
+    #: 기준 사업연도의 사업보고서가 아직 캐시에 없어 직전 사업연도로 그린 페이지면 그 기준 사업연도.
+    #: 지각 제출·12월 결산이 아닌 회사가 4/1 전환 뒤 사라지지 않게 (`build.collect_companies`).
+    #: 기준연도 집계(시장·업종 분포)에는 들지 않는다 — `Site.current_companies`.
+    pending_year: int | None = None
 
     @property
     def stock_code(self) -> str:
@@ -58,6 +63,18 @@ class CompanyEntry:
         return self.corp.corp_name
 
     @property
+    def pending_notice(self) -> str:
+        """직전 연도로 남긴 페이지의 안내 한 줄 — 회사 페이지·마크다운·JSON 이 같은 문장을 쓴다.
+
+        Returns:
+            "<기준연도> 사업보고서 제출 전 — <직전 연도> 사업연도 기준". 기준연도 숫자면 빈 문자열.
+        """
+        if self.pending_year is None:
+            return ""
+        shown = self.checkup.history[-1].bsns_year
+        return f"{self.pending_year} 사업보고서 제출 전 — {shown} 사업연도 기준"
+
+    @property
     def path(self) -> str:
         """회사 페이지의 사이트 내 경로(디렉터리). 링크는 `url(entry.path)`.
 
@@ -70,6 +87,34 @@ class CompanyEntry:
 #: 공유 카드 이미지(`og/<종목코드>.png`)를 만드는 페이지 이름. 이 이름의 `@page` 가 등록돼 있을 때만
 #: 회사 페이지가 og:image 를 낸다 — 파일이 없는 주소를 카드로 내보내지 않게.
 OG_IMAGE_PAGE = "og-image"
+#: 사이트 공유 카드 — 시장 전체 분포 카드(`images/market.py` 가 그린다). 회사·지표가 아닌 사이트 페이지
+#: (첫 화면·`/agents/`·`/learn/`·섹터)가 공유될 때 쓴다.
+SITE_CARD = "og/market.png"
+COMPANY_PAGE = re.compile(r"^c/([0-9A-Z]{6})/index\.html$")
+METRIC_PAGE = re.compile(r"^m/([a-z_]+)/index\.html$")
+_SECTOR_PAGE = re.compile(r"^s/(?:[0-9A-Za-z_-]+/)?index\.html$")
+_SITE_CARD_PAGES = frozenset({"index.html", "agents/index.html", "learn/index.html", "market/index.html"})
+
+
+def share_image_for(rel: str) -> str | None:
+    """그 페이지의 공유 카드 PNG 경로. 페이지(`Site.render`)와 SEO 가드(`seo.check_seo`)가 같은 표를 본다.
+
+    회사 `og/<코드>.png`, 지표 해설 `og/m/<지표>.png`, 시장 전체·첫 화면·`/agents/`·`/learn/`·섹터는
+    사이트 카드(`SITE_CARD`). 나머지(404·비교·관심종목 …)는 None.
+
+    Args:
+        rel: 출력 폴더 기준 POSIX 경로.
+
+    Returns:
+        공유 카드 PNG 의 사이트 내 경로, 또는 None.
+    """
+    if m := COMPANY_PAGE.match(rel):
+        return f"og/{m.group(1)}.png"
+    if m := METRIC_PAGE.match(rel):
+        return f"og/m/{m.group(1)}.png"
+    if rel in _SITE_CARD_PAGES or _SECTOR_PAGE.match(rel):
+        return SITE_CARD
+    return None
 
 
 def page_url(output_path: str) -> str:
@@ -145,6 +190,12 @@ class Site:
     #: `cli disclosures fetch` 가 쓴 최근 위험 공시 (`site/disclosures.py` 가 검증). 없으면 None —
     #: 회사 페이지·첫 화면 공시 섹션은 생기지 않고, 피드는 공시 없이 만든다.
     disclosures: DisclosureFeed | None = None
+    #: 공시 단계가 실패했나 (`site build --disclosures-failed` 또는 공시 JSON 을 못 읽음). 그러면 첫 화면이
+    #: 공시 섹션을 빼는 대신 "불러오지 못했다" 고 말하고, build.json 의 `stages.disclosures` 가 failed 다.
+    disclosures_failed: bool = False
+    #: 수집기가 DART 를 마지막으로 확인한 날 (`site build --checked-on`). 새 데이터가 없으면 스냅샷은
+    #: 그대로라 스냅샷 날짜만 보면 묵은 것처럼 읽힌다. 꼬리의 데이터 기준 줄과 build.json 에 싣는다.
+    checked_on: date | None = None
     #: 스냅샷 manifest (`site build --snapshot`). 꼬리의 데이터 기준 줄에 날짜를 적는다.
     snapshot: SnapshotInfo | None = None
     #: 증분 빌드 캐시 (`site build --incremental`). 비싼 산출물(공유 카드 PNG)이 내용 열쇠로 재사용한다.
@@ -152,6 +203,8 @@ class Site:
     #: 회사별 가장 최근 분기 주요계정 (`quarter.latest_quarters`, corp_code 열쇠).
     #: 없는 회사는 그 섹션이 생기지 않는다.
     quarters: dict[str, LatestQuarter] = field(default_factory=dict)
+    #: 지난 배포의 시장 집계 이력 줄들 (`site/history.py`). `/market/` 이 오늘 줄을 붙여 다시 싣는다.
+    market_history: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """`base_url` 끝에 '/' 가 없으면 붙인다."""
@@ -166,6 +219,35 @@ class Site:
             공시 시즌 안내 값.
         """
         return season_view(self.year, self.built_on)
+
+    @cached_property
+    def current_companies(self) -> list[CompanyEntry]:
+        """기준 사업연도 숫자로 그린 회사 — "<기준연도> 사업연도" 라고 적는 집계(시장·업종 분포)의 모집단.
+
+        직전 연도로 남긴 페이지(`CompanyEntry.pending_year`)를 섞으면 두 해의 숫자가 한 분포에 들어간다.
+
+        Returns:
+            `pending_year` 가 None 인 회사, `companies` 순서 그대로.
+        """
+        return [e for e in self.companies if e.pending_year is None]
+
+    @cached_property
+    def data_date(self) -> date:
+        """데이터 기준일 — 스냅샷을 만든 날(`snapshot.built_on`), 스냅샷이 없으면 빌드 날짜.
+
+        sitemap `lastmod`·JSON-LD `dateModified` 가 쓴다. 매일 다시 빌드해도 데이터가 그대로면 날짜도
+        그대로여야
+        검색 엔진이 '바뀌었다' 는 말을 믿는다.
+
+        Returns:
+            날짜. 스냅샷 날짜를 읽지 못하면 빌드 날짜.
+        """
+        if self.snapshot is not None:
+            try:
+                return min(date.fromisoformat(self.snapshot.built_on), self.built_on)
+            except ValueError:
+                pass
+        return self.built_on
 
     @cached_property
     def company_paths(self) -> frozenset[str]:
@@ -290,6 +372,10 @@ class Site:
         """
         path = safe_output_path(output_path)
         root = context.pop("root", None) or root_for(path)
+        # 공유 카드: 넘기지 않았으면 표(share_image_for)대로 — 이미지가 안 생기는 빌드면 None(태그 없음).
+        if "og_image" not in context:
+            card = share_image_for(path)
+            context["og_image"] = self.image_url(card) if card else None
         html = self.env.get_template(template).render(
             site=self, root=root, page_path=path, **context
         )

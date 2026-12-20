@@ -121,9 +121,10 @@ def build_server(source: Source) -> MCPServer:
     @server.tool(
         title="회사 찾기 (search companies)",
         description=(
-            "한국 상장사를 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ → 삼성전자)으로 찾는다. 결과 순서는 "
-            "'얼마나 맞았나 → 짧은 이름 → 이름순' 이며 지표 순위가 아니다. total 은 자르기 전 맞은 수 — count 보다 크면 "
-            "'외 N곳' 이 있다고 말한다. 진단 전에 회사가 애매할 때 쓴다.\n"
+            "한국 상장사를 회사 이름·6자리 종목코드·초성(예: ㅅㅅㅈㅈ → 삼성전자)·흔한 별칭(현대차 → 현대자동차)·"
+            "DART 영문 회사명(Samsung → 삼성전자)으로 찾는다. "
+            "결과 순서는 '얼마나 맞았나 → 짧은 이름 → 이름순' 이며 지표 순위가 아니다. total 은 자르기 전 맞은 수 — "
+            "count 보다 크면 '외 N곳' 이 있다고 말한다. 진단 전에 회사가 애매할 때 쓴다.\n"
             "Find Korean listed companies by name, 6-digit stock code, or Hangul initial consonants. Ordered by match "
             "quality, then shorter name, then name — not by any metric. `total` counts every match before the limit."
             + NOT_ADVICE
@@ -235,10 +236,10 @@ def build_server(source: Source) -> MCPServer:
     @server.tool(
         title="데이터 상태 (data status)",
         description=(
-            "데이터가 언제 기준인지: 빌드 날짜, 사업연도, 데이터에 든 연도들, 기대한 사업연도가 반영됐는지(fresh), 공시 수집 기간, "
-            "회사 수, 출처 모드.\n"
-            "Data freshness: build date, fiscal year(s), whether the expected fiscal year is in, disclosure "
-            "window, company count, and source mode." + NOT_ADVICE
+            "데이터가 언제 기준인지: 빌드 날짜와 며칠 전인지(build_age_days), 수집기가 마지막으로 확인한 날(checked_on), 사업연도, "
+            "데이터에 든 연도들, 기대한 사업연도가 반영됐는지(fresh), 단계별 결과(stages), 공시 수집 기간, 회사 수, 출처 모드.\n"
+            "Data freshness: build date and its age in days, last collector check, fiscal year(s), whether the "
+            "expected fiscal year is in, per-stage results, disclosure window, company count, and source mode." + NOT_ADVICE
         ),
         annotations=_READ_ONLY,
     )
@@ -306,7 +307,7 @@ def build_server(source: Source) -> MCPServer:
             "사용자에게 고르게 한 뒤 그 stock_code 로 다시 부른다. not_found 면 search_companies 로 표기를 찾는다.\n"
             "2. 결과의 presentation_guidance 를 그대로 따른다: summary 의 사실 → 묶음(category)별 지표마다 신호·값·계산식·"
             "경계값·why 문장 → 위험 신호(red_flags)·최근 위험 공시(사실과 DART 링크만).\n"
-            "3. ⚫ 데이터 없음·⊘ 해당 없음은 그대로 전하고(⊘ 는 note 의 대신 볼 것과 함께), 값을 지어내지 않는다.\n"
+            "3. ⚫ 데이터 없음·⊘ 해당 없음은 그대로 전하고(⊘ 는 why 의 대신 볼 것과 함께), 값을 지어내지 않는다.\n"
             "4. 사용자가 지표 뜻을 물으면 explain_metric 을 쓴다. 다른 회사와 견주자고 하면 compare_companies.\n"
             "5. 종합 점수·순위를 만들지 않고, 사고팔라는 말을 하지 않는다. 종목 추천이나 투자 판단은 하지 않습니다.\n"
             "6. 끝에 disclaimer 를 그대로, 그리고 회사 페이지(page_url)와 DART 출처 링크를 붙인다.\n\n"

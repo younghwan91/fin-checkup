@@ -73,7 +73,7 @@ async def test_distribution_and_shares_cover_every_company(page):
 async def test_thresholds_are_listed_per_sector_rule_in_use(page):
     debt = card(page, "debt_ratio")
     assert "경계값 (일반)" in debt and "경계값 (은행·증권·금융지주)" in debt
-    assert "업종에 맞지 않는 ⊘ 1곳" in debt, "KB금융의 부채비율은 분포에 넣지 않는다"
+    assert "판정하지 않는 ⊘ 1곳" in debt, "KB금융의 부채비율은 분포에 넣지 않는다"
 
 
 async def test_no_company_names_or_ranking(page):

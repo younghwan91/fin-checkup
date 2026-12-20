@@ -1,7 +1,9 @@
 """`docs/embed.md`·`docs/embed.en.md` 의 붙이는 코드가 회사 페이지가 실제로 내는 코드와 같은지.
 
-문서의 예시는 삼성전자(005930) · 2024 · Pages 주소다. 배지 경로나 alt 문구가 바뀌면 문서도 따라 바뀌어야
-블로거가 복사한 코드가 깨지지 않는다.
+문서의 예시는 삼성전자(005930) · 사이트의 현재 사업연도 · Pages 주소다. 배지 경로나 alt 문구가
+바뀌면 문서도 따라 바뀌어야 블로거가 복사한 코드가 깨지지 않는다. 시험 빌드는 고정 시드(2024)로
+돌므로 연도만은 문서의 값으로 바꿔 대조한다 — 문서 연도가 다른 손글씨 예시와 같은 해인지는
+`test_readme.py` 가 본다.
 """
 
 from __future__ import annotations
@@ -35,7 +37,10 @@ async def test_embed_doc_snippets_match_the_company_page(tmp_path, doc_path):
     assert len(snippets) == 2  # 마크다운 · HTML
 
     doc = doc_path.read_text(encoding="utf-8")
+    doc_year = re.search(r"삼성전자 (\d{4}) 재무 신호등", doc).group(1)
     for snippet in snippets:
+        assert "삼성전자 2024 재무 신호등" in snippet  # 시드 빌드 연도가 alt 에 들어간다
+        snippet = snippet.replace("삼성전자 2024 재무 신호등", f"삼성전자 {doc_year} 재무 신호등")
         assert snippet in doc, snippet
 
 

@@ -1,31 +1,31 @@
-name: 데이터가 이상해요
-description: 어떤 회사의 지표·신호가 DART 원문과 맞지 않는다
+name: 숫자가 이상해요 (Wrong number)
+description: 회사 페이지·에이전트 답·CLI 의 값이나 신호가 DART 원문과 맞지 않는다 / A value or signal does not match the DART filing
 title: "[데이터] "
 labels: ["데이터 정확성"]
 body:
   - type: markdown
     attributes:
       value: |
-        숫자가 DART 원문과 다르면 대부분 계정 이름이 회사마다 달라 정규화가 놓친 경우입니다. 아래를 채워 주시면 바로 재현할 수 있습니다.
-        신호 색이 마음에 들지 않는다는 이유만으로 경계값을 바꾸지는 않습니다 — 경계값은 실제 시장 분포로 맞춘 값입니다.
+        회사 페이지에서 오셨다면 **종목코드와 이상해 보이는 숫자만 적어도 접수됩니다.** 아는 칸만 채워 주세요.
+
+        - 메인테이너 한 사람이 직접 읽고 DART 원문과 대조합니다. 언제 답할지는 약속하지 못합니다.
+        - 원인은 대부분 회사마다 다른 계정 이름입니다. 직접 고쳐 보고 싶다면 [기여 안내의 "숫자 고치기"](https://github.com/younghwan91/fin-checkup/blob/main/CONTRIBUTING.md#1-숫자-고치기)를 보세요.
+        - 신호 색이 마음에 들지 않는다는 이유만으로 경계값을 바꾸지는 않습니다. 수익성 지표 4개는 상장사 분포(상위 25%)로,
+          안정성 지표는 "갚을 수 있는가" 라는 절대 기준으로 정했고 근거가 코드 주석(`metrics/engine.py`)에 있습니다.
+        - 투자 판단을 묻는 글은 받지 않습니다.
+
+        *English is welcome. Fill in what you know — the stock code and the number that looks wrong are enough.*
   - type: input
     id: code
     attributes:
-      label: 종목코드 (또는 미국 티커)
-      placeholder: "005930"
-    validations:
-      required: true
-  - type: input
-    id: year
-    attributes:
-      label: 사업연도
-      placeholder: "2024"
+      label: 종목코드 또는 회사 페이지 주소 (Stock code or page URL)
+      placeholder: "005930 또는 https://younghwan91.github.io/fin-checkup/c/005930/"
     validations:
       required: true
   - type: input
     id: metric
     attributes:
-      label: 지표
+      label: 어느 지표·신호인가요 (Which metric or signal)
       description: 화면에 보이는 이름 그대로
       placeholder: 부채비율
     validations:
@@ -33,20 +33,41 @@ body:
   - type: textarea
     id: seen
     attributes:
-      label: 화면에 나온 값·신호 → 원문 기준으로 맞다고 보는 값
-      placeholder: "화면: 🔴 412% / 원문: 부채총계 ○○, 자본총계 ○○ → 약 210%"
-    validations:
-      required: true
-  - type: input
-    id: dart
-    attributes:
-      label: DART 원문 링크
-      description: dart.fss.or.kr 의 사업보고서 주소 (재무제표 쪽이면 더 좋습니다)
-      placeholder: https://dart.fss.or.kr/dsaf001/main.do?rcpNo=...
+      label: 화면에 나온 값·신호 (What you saw)
+      placeholder: "🔴 412%"
     validations:
       required: true
   - type: textarea
+    id: expected
+    attributes:
+      label: 맞다고 보는 값과 근거 (What you expected, and why)
+      description: 모르면 비워 두세요. 원문의 숫자나 계정 이름을 적어 주면 재현이 빨라집니다.
+      placeholder: "원문: 부채총계 ○○, 자본총계 ○○ → 약 210%"
+  - type: input
+    id: year
+    attributes:
+      label: 사업연도 (Fiscal year)
+      description: 비우면 회사 페이지에 표시된 사업연도로 봅니다.
+      placeholder: "2025"
+  - type: input
+    id: dart
+    attributes:
+      label: DART 원문 링크 (DART filing URL)
+      description: 있으면 붙여 주세요. dart.fss.or.kr 의 사업보고서 주소, 재무제표 쪽이면 더 좋습니다.
+      placeholder: https://dart.fss.or.kr/dsaf001/main.do?rcpNo=...
+  - type: dropdown
+    id: where
+    attributes:
+      label: 어디서 보셨나요 (Where)
+      options:
+        - 사이트 회사 페이지 (Website)
+        - AI 에이전트 답 — MCP·플러그인 (Agent answer)
+        - 터미널 CLI
+        - API · Streamlit
+        - 배지 · 공유 이미지 (Badge or share image)
+        - 기타 (Other)
+  - type: textarea
     id: more
     attributes:
-      label: 더 알려 줄 것
+      label: 더 알려 줄 것 (Anything else)
       description: 연결/별도 중 어느 쪽인지, 원문에서 쓰인 계정 이름 등

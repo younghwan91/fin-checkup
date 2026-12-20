@@ -43,13 +43,13 @@ One item of `metrics[]`:
 |---|---|
 | `key` · `label` · `category` | Metric key (`debt_ratio` …) · name · group (profitability, stability …) |
 | `value` · `unit` | Value and unit (`%`·`배` (times)·`money`). The currency of `money` is `currency`. **A missing value is `null`** — never filled with 0 |
-| `value_text` | The same display string as on screen (`66.67%`·`1.2조원`, where 조 = trillion and 억 = 100 million). `—` when there is no value |
+| `value_text` | The same display string as on screen (`66.67%`·`1.2조원`, where 조 = trillion and 억 = 100 million). Never `—`: with no value it names the state — ⚫ `데이터 없음` (no data), ⊘ without a value `판정 안 함` (not judged), or the reason a signal was given without a value (`적자 지속` loss continued, `흑자 전환` turned profitable, `자본잠식` capital impairment, …) |
 | `signal` | `key` (`green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `emoji` (🟢🟡🔴⚪⊘⚫) · `label` |
 | `formula` | Formula |
 | `thresholds` | `good` · `warn` · `higher_is_better`. `null` when there is no absolute threshold (⚪) or the metric does not fit the sector (⊘) |
 | `threshold_text` | The thresholds in one line (the same sentence as on screen) |
 | `note` | For ⊘, what to look at instead; for ⚫, what was missing; otherwise other notes on the rating |
-| `peer` | Comparison-group distribution: `scope` (`industry` same industry / `market` all listed companies) · `sample_size` · `median` · `median_text` (display string) · `percentile` (0–100, higher is the better side for that metric) · `summary`. `null` when fewer than 5 companies |
+| `peer` | Comparison-group distribution: `scope` (`industry` same industry / `market` all listed companies) · `sample_size` · `median` · `median_text` (display string) · `percentile` (0–100, higher is the better side for that metric — kept for compatibility as a machine number; sentences no longer use it) · `summary` (`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90` (10th/25th/75th/90th percentiles, the values the company page draws) · `position` (`above`·`within`·`below` — where this company's value sits against the middle 50% (`q1`–`q3`); a place, not good or bad; `null` for ⊘·⚫). `null` when fewer than 5 companies. `p10`–`position` were added in 2026-12 (same schema version) |
 | `delta` | Change from last year: `previous` · `current` · `improved` (`null` when unchanged) · `summary`. `null` when there is no last-year value or the metric is ⊘ |
 
 The rating rules and the reasoning behind the thresholds are in `src/fin_checkup/metrics/engine.py`; the generating code is `src/fin_checkup/site/pages/api.py`.
@@ -58,6 +58,10 @@ Examples: [`examples/`](../examples/README.md) — a script that prints two comp
 ## `c/<종목코드>/index.md` (alias `c/<종목코드>.md`)
 
 The same measurements as one Markdown page that agents can read easily (5–8 KB per company): at a glance (`summary_ko`) · metric table (signal · value · last year · peer median · formula · thresholds) · notes (what to look at instead for ⊘, what was missing for ⚫) · red flags · recent risk disclosures · sources and disclaimer. The threshold column abbreviates the bands used for that metric with symbols (`🟢 ≥7% · 🟡 ≥0% · 🔴 <0%`). The company HTML announces this file with `<link rel="alternate" type="text/markdown" href="index.md">`. The site guide for agents is `/llms.txt`.
+
+## `api/market/history.json` (added 2026-12)
+
+Market-wide aggregate history — `schema_version` · `disclaimer` · `rows[]` (oldest first). Each row has `built_on` · `fiscal_year` · `snapshot` (snapshot date, null if none) · `git_sha` (the code of that build, so a jump can be told apart as a data change or a formula change) · `companies` · `signals` (metric → company counts for `green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `median` (metric → median over companies that have a value, null when the sample is too small). The numbers are the same distributions that draw `/market/`; companies without a value (⚫) are counted only under `unknown`, never filled with 0. Each build fetches the previous file from the live site and appends a row only when `signals` or `median` changed (append-only, `src/fin_checkup/site/history.py`). It starts in 2026-12; there is no earlier record.
 
 ## `data/disclosures.json` (only when the build is given a disclosures file)
 

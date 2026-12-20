@@ -1,7 +1,9 @@
 """검색 인덱스 `/search-index.json` — 찾기용 최소 필드만 (지표 값은 넣지 않는다).
 
 회사는 이름순(코드포인트 순, JS 와 같은 비교)이다. 지표 값을 넣으면 인덱스가 순위표 재료가 된다.
-`chosung` 은 빌드 때 미리 계산한 초성 문자열 (`site/hangul.py`).
+`chosung` 은 빌드 때 미리 계산한 초성 문자열 (`site/hangul.py`). `aliases` 는 공시 이름과 다르게
+부르는 이름(`site/aliases.py` 의 근거 있는 표 + 로마자 약어 읽기), 없으면 빈 목록. `eng` 는 DART 의
+영문 회사명("Samsung" 으로 삼성전자를 찾게) — 스냅샷에 없으면 빈 문자열.
 """
 
 from __future__ import annotations
@@ -9,21 +11,21 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 
+from fin_checkup.site.aliases import search_fields
 from fin_checkup.site.context import CompanyEntry, Site
-from fin_checkup.site.hangul import chosung, normalize_name
 from fin_checkup.site.registry import Output, page
 
 PATH = "search-index.json"
 
 
-def index_entry(entry: CompanyEntry) -> dict[str, str]:
-    """검색 인덱스 항목 하나 — 이름·코드·시장·업종·초성.
+def index_entry(entry: CompanyEntry) -> dict[str, str | list[str]]:
+    """검색 인덱스 항목 하나 — 이름·코드·시장·업종·초성(·별칭).
 
     Args:
         entry: 회사.
 
     Returns:
-        찾기용 필드만 담은 dict (시장을 모르면 빈 문자열).
+        찾기용 필드만 담은 dict (시장을 모르면 빈 문자열, 별칭이 없으면 빈 목록).
     """
     company = entry.checkup.company
     return {
@@ -31,7 +33,7 @@ def index_entry(entry: CompanyEntry) -> dict[str, str]:
         "code": entry.stock_code,
         "market": company.market.value if company and company.market else "",
         "sector": entry.checkup.result.sector.label,
-        "chosung": chosung(normalize_name(entry.name)),
+        **search_fields(entry.stock_code, entry.name, entry.corp.corp_eng_name),
     }
 
 

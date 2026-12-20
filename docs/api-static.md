@@ -48,13 +48,13 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 |---|---|
 | `key` · `label` · `category` | 지표 키(`debt_ratio` …) · 이름 · 묶음(수익성·안정성 …) |
 | `value` · `unit` | 값과 단위(`%`·`배`·`money`). 금액(`money`)의 통화는 `currency`. **값이 없으면 `null`** — 0 으로 채우지 않는다 |
-| `value_text` | 화면과 같은 표시 문자열(`66.67%`·`1.2조원`). 값이 없으면 `—` |
+| `value_text` | 화면과 같은 표시 문자열(`66.67%`·`1.2조원`). 값이 없으면 `—` 대신 상태를 적는다: ⚫ `데이터 없음`, 값 없는 ⊘ `판정 안 함`, 값 없이 판정된 신호는 사유(`적자 지속`·`흑자 전환`·`자본잠식` 등) |
 | `signal` | `key`(`green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `emoji`(🟢🟡🔴⚪⊘⚫) · `label` |
 | `formula` | 계산식 |
 | `thresholds` | `good` · `warn` · `higher_is_better`. 절대 기준이 없거나(⚪) 업종에 맞지 않으면(⊘) `null` |
 | `threshold_text` | 경계값을 한 줄로 (화면과 같은 문장) |
-| `note` | ⊘ 면 대신 볼 것, ⚫ 면 무엇이 없었는지, 그 밖의 판정 메모 |
-| `peer` | 대조군 분포 `scope`(`industry` 동종업계 / `market` 전체 상장사) · `sample_size` · `median` · `median_text`(표시 문자열) · `percentile`(0~100, 높을수록 그 지표 기준으로 나은 쪽) · `summary`. 표본이 5개사 미만이면 `null` |
+| `note` | ⊘ 면 대신 볼 것, ⚫ 면 왜 값이 없는지, 그 밖의 판정 메모 |
+| `peer` | 대조군 분포 `scope`(`industry` 동종업계 / `market` 전체 상장사) · `sample_size` · `median` · `median_text`(표시 문자열) · `percentile`(0~100, 높을수록 그 지표 기준으로 나은 쪽 — 호환을 위해 남긴 기계용 숫자, 문장에는 쓰지 않는다) · `summary`(`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90`(10·25·75·90 백분위수, 회사 페이지 분포 그림과 같은 값) · `position`(`above`·`within`·`below` — 이 회사 값이 가운데 50%(`q1`~`q3`) 위·안·아래. 값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 `null`). 표본이 5개사 미만이면 `null`. `p10`~`position` 은 2026-12 에 더한 필드다(판은 그대로) |
 | `delta` | 작년 대비 `previous` · `current` · `improved`(같으면 `null`) · `summary`. 작년 값이 없거나 ⊘ 면 `null` |
 
 판정 규칙·경계값의 근거는 `src/fin_checkup/metrics/engine.py`, 생성 코드는 `src/fin_checkup/site/pages/api.py`.
@@ -63,9 +63,18 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 ## `c/<종목코드>/index.md` (별칭 `c/<종목코드>.md`)
 
 같은 측정값을 에이전트가 읽기 쉬운 마크다운 한 장으로(회사당 5~8 KB): 한눈에 보기(`summary_ko`) · 지표 표(신호 ·
-값 · 작년 · 비교군 중앙값 · 계산식 · 경계값) · 메모(⊘ 대신 볼 것, ⚫ 무엇이 없었는지) · 위험 신호 · 최근 위험 공시 ·
+값 · 작년 · 비교군 중앙값 · 계산식 · 경계값) · 메모(⊘ 대신 볼 것, ⚫ 왜 값이 없는지) · 위험 신호 · 최근 위험 공시 ·
 출처·면책. 경계값 칸은 그 지표에 쓰인 경계를 기호로 줄인 것(`🟢 ≥7% · 🟡 ≥0% · 🔴 <0%`). 회사 HTML 은
 `<link rel="alternate" type="text/markdown" href="index.md">` 로 이 파일을 알린다. 에이전트용 사이트 안내는 `/llms.txt`.
+
+## `api/market/history.json` (2026-12 추가)
+
+시장 전체 집계 이력 — `schema_version` · `disclaimer` · `rows[]`(오래된 것부터). 한 줄은 `built_on` · `fiscal_year` ·
+`snapshot`(스냅샷 날짜, 없으면 null) · `git_sha`(그 빌드의 코드 — 숫자가 뛴 원인이 데이터인지 계산식인지 가린다) ·
+`companies` · `signals`(지표 → `green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown` 회사 수) · `median`(지표 →
+값이 있는 회사만의 중앙값, 표본이 모자라면 null). 숫자는 `/market/` 을 그리는 분포 그대로이고, 값이 없는 회사(⚫)는
+`unknown` 에만 센다 — 0 으로 채우지 않는다. 빌드가 라이브의 지난 파일을 받아 `signals`·`median` 이 바뀐 날만 한 줄
+붙인다(붙이기만 한다, `src/fin_checkup/site/history.py`). 2026-12 에 시작해서 그 전 기록은 없다.
 
 ## `data/disclosures.json` (빌드에 공시 파일을 넘겼을 때만)
 

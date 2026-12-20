@@ -40,7 +40,7 @@
 글쓰기 화면 오른쪽 위 **기본모드 → HTML** 로 바꾸고, 원하는 자리에 붙입니다.
 
 ```html
-<a href="https://younghwan91.github.io/fin-checkup/c/005930/"><img src="https://younghwan91.github.io/fin-checkup/badge/005930.svg" alt="fin-checkup 삼성전자 2024 재무 신호등"></a>
+<a href="https://younghwan91.github.io/fin-checkup/c/005930/"><img src="https://younghwan91.github.io/fin-checkup/badge/005930.svg" alt="fin-checkup 삼성전자 2025 재무 신호등"></a>
 ```
 
 다시 기본모드로 돌아와도 배지와 링크가 남습니다. 링크 카드를 쓰고 싶으면 네이버와 같이 주소만 붙여도 됩니다.
@@ -50,7 +50,7 @@
 마크다운 그대로 붙입니다.
 
 ```markdown
-[![fin-checkup 삼성전자 2024 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
+[![fin-checkup 삼성전자 2025 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
 ```
 
 ### GitHub README · 마크다운 문서
@@ -58,7 +58,7 @@
 Velog 와 같은 마크다운입니다. GitHub 는 외부 이미지를 자체 프록시로 캐시하므로 배지가 바로 바뀌지 않을 수 있습니다.
 
 ```markdown
-[![fin-checkup 삼성전자 2024 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
+[![fin-checkup 삼성전자 2025 재무 신호등](https://younghwan91.github.io/fin-checkup/badge/005930.svg)](https://younghwan91.github.io/fin-checkup/c/005930/)
 ```
 
 ### 그 밖의 HTML 을 받는 곳

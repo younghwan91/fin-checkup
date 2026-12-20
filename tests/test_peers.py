@@ -93,25 +93,50 @@ def test_ratio_median_keeps_its_unit():
     assert stat.median_text == "35.00%"
 
 
-def test_being_best_reads_as_best_not_zero():
-    """'상위 0%'는 1등이라는 뜻인데 꼴찌처럼 읽힌다."""
-    m = metric("operating_margin", revenue=1000, operating_income=500)  # 50%
-    stat = peer_stats(m, [1.0, 2.0, 3.0, 4.0, 5.0])
-    assert stat.rank_text == "최상위"
-    assert "상위 0%" not in stat.summary
+def test_position_is_above_within_or_below_the_middle_half():
+    """업종 위치는 순위가 아니라 가운데 50%(q1~q3) 위·안·아래로만 말한다 (화면 분포 띠와 같은 말)."""
+    from fin_checkup.metrics.peers import PeerPosition
+
+    peers = [1.0, 2.0, 3.0, 4.0, 5.0]  # q1 2, q3 4
+    above = peer_stats(metric("operating_margin", revenue=1000, operating_income=500), peers)  # 50%
+    within = peer_stats(metric("operating_margin", revenue=1000, operating_income=30), peers)  # 3%
+    below = peer_stats(metric("operating_margin", revenue=1000, operating_income=-500), peers)
+    assert above.position is PeerPosition.ABOVE and above.position_text == "가운데 50% 위"
+    assert within.position is PeerPosition.WITHIN and within.position_text == "가운데 50% 안"
+    assert below.position is PeerPosition.BELOW and below.position_text == "가운데 50% 아래"
 
 
-def test_being_worst_reads_as_worst():
-    m = metric("operating_margin", revenue=1000, operating_income=-500)
-    stat = peer_stats(m, [1.0, 2.0, 3.0, 4.0, 5.0])
-    assert stat.rank_text == "최하위"
+def test_position_follows_the_value_not_the_better_side():
+    """부채비율이 업종보다 높으면 '위' — 위·아래는 값의 자리이지 좋고 나쁨이 아니다."""
+    from fin_checkup.metrics.peers import PeerPosition
+
+    m = metric("debt_ratio", total_liabilities=5000, total_equity=1000)  # 500%
+    stat = peer_stats(m, [100.0, 200.0, 300.0, 400.0, 450.0])
+    assert stat.position is PeerPosition.ABOVE
+    assert stat.percentile == pytest.approx(0.0)  # 기계용 숫자는 호환을 위해 그대로 (높을수록 나은 쪽)
 
 
-def test_middle_rank_shows_a_percentage():
-    m = metric("operating_margin", revenue=1000, operating_income=30)  # 3%
-    stat = peer_stats(m, [1.0, 2.0, 4.0, 5.0, 6.0])
-    assert stat.rank_text is not None
-    assert stat.rank_text.startswith("상위 ")
+def test_summary_never_ranks():
+    """'상위 N%'·'최상위'·'최하위' 는 순위로 읽힌다 — 어느 값이든 문장에 나오지 않는다."""
+    import re
+
+    peers = [float(v) for v in range(1, 21)]
+    for income in range(-50, 260, 7):
+        stat = peer_stats(metric("operating_margin", revenue=1000, operating_income=income), peers)
+        assert not re.search(r"상위\s*\d+\s*%|최상위|최하위|하위\s*\d+\s*%", stat.summary), stat.summary
+        assert "가운데 50%" in stat.summary
+
+
+def test_not_applicable_metric_gets_no_position():
+    """⊘ 인 값은 업종 분포에 놓아 보이지 않는다 (화면 분포 띠도 그리지 않는다). 기계용 백분위는 남긴다."""
+    from fin_checkup.metrics.signals import Signal
+
+    m = metric("debt_ratio", total_liabilities=500, total_equity=1000)
+    na = dataclasses.replace(m, signal=Signal.NOT_APPLICABLE)
+    stat = peer_stats(na, [100.0, 200.0, 300.0, 400.0, 500.0])
+    assert stat.position is None
+    assert stat.percentile is not None
+    assert "가운데 50%" in stat.summary and " 위" not in stat.summary
 
 
 # ── 대조군 표기 ───────────────────────────────────────────────────
@@ -127,7 +152,7 @@ def test_summary_states_what_it_compared_against():
 
     assert "동종업계 5개사" in industry.summary
     assert "전체 상장사 5개사" in market.summary
-    assert "상위 20%" in industry.summary  # 80 백분위 = 상위 20%
+    assert "이 회사는 가운데 50%(4.00% ~ 8.00%) 위" in industry.summary
     assert "중앙값 6.00%" in industry.summary
 
 
