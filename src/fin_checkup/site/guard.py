@@ -586,31 +586,55 @@ def check_site(out: Path, sources: bool = True) -> list[Violation]:
     return violations
 
 
+def _pending_pages(out: Path) -> int:
+    """build.json 이 센 '직전 연도로 남긴 회사 페이지' 수. build.json 이 없거나 못 읽으면 0.
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        `counts.pending` (없으면 0).
+    """
+    path = out / "build.json"
+    try:
+        counts = json.loads(path.read_text(encoding="utf-8")).get("counts") or {}
+        return max(0, int(counts.get("pending") or 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0
+
+
 def check_coverage(out: Path, min_companies: int) -> list[Violation]:
-    """회사 페이지가 `min_companies` 곳보다 적으면 위반 — 거의 빈 사이트를 배포하지 않게.
+    """기준 사업연도 숫자로 그린 회사 페이지가 `min_companies` 곳보다 적으면 위반 — 빈 사이트를 내지 않게.
 
     `--year` 가 데이터에 없는 사업연도를 가리키면(예: 2025 를 아직 수집하지 않았는데 기본값 2025 로
     빌드) 빌드는 성공하고 다른 가드도 모두 통과한 채 회사 몇 곳짜리 사이트가 나간다. 가장 최근 해가
     그 몇 곳 덕에 2025 로 보여 신선도 경고도 뜨지 않는다. 0 이면 검사하지 않는다(픽스처 빌드용).
 
+    직전 연도로 남긴 페이지(build.json `counts.pending`, "<기준연도> 사업보고서 제출 전")는 세지 않는다.
+    4/1 전환 날 수집이 멈춰 있으면 페이지 수는 그대로인데 거의 전부가 '제출 전' 이고 시장·업종 분포는
+    몇 곳짜리가 된다 — 그 빌드는 막고 지난 배포를 남긴다(`docs/OPERATIONS.md` 사업연도 전환).
+
     Args:
         out: 빌드 출력 폴더.
-        min_companies: 최소 회사 페이지 수. 0 이하면 검사하지 않는다.
+        min_companies: 기준 사업연도 회사 페이지의 최소 수. 0 이하면 검사하지 않는다.
 
     Returns:
         `coverage` 위반 목록 (많아야 하나).
     """
     if min_companies <= 0 or not out.is_dir():
         return []
-    count = sum(1 for p in (out / "c").glob("*/index.html")) if (out / "c").is_dir() else 0
+    pages = sum(1 for p in (out / "c").glob("*/index.html")) if (out / "c").is_dir() else 0
+    pending = min(_pending_pages(out), pages)
+    count = pages - pending
     if count >= min_companies:
         return []
+    behind = f" (그 밖에 기준연도 사업보고서 제출 전 {pending:,}곳)" if pending else ""
     return [
         Violation(
             "c/",
             "coverage",
-            f"회사 페이지가 {count:,}곳뿐이다 (최소 {min_companies:,}곳)"
-            " — --year 가 데이터에 없는 해인지 확인",
+            f"기준 사업연도 회사 페이지가 {count:,}곳뿐이다{behind} (최소 {min_companies:,}곳)"
+            " — --year 가 데이터에 없는 해인지, 새 사업연도 수집이 멈췄는지 확인",
         )
     ]
 

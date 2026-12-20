@@ -1,6 +1,6 @@
 """시장 전체 분포 `/market/` — 지표마다 전 상장사의 분포와 신호 비율.
 
-모집단은 업종 페이지와 같이 이 빌드에 페이지가 생기는 회사 전부(`site.companies`), 계산도 같은
+모집단은 업종 페이지와 같이 기준 사업연도 숫자로 페이지가 생기는 회사(`site.current_companies`), 계산도 같은
 `site.groups.distribution` 이다 (⚫·⊘·비원화 금액은 분포에서 빼고 이유별로 센다). 신호 비율은 회사마다
 **자기 업종 기준**으로 판정된 결과를 센 것이라, 경계값을 기준(일반·금융업·부동산업)마다 한 줄씩 적는다.
 
@@ -38,8 +38,8 @@ def market_page(site: Site) -> Iterator[Output]:
     Yields:
         `market/index.html` 과 `api/market/history.json`.
     """
-    sectors = member_sectors(site.companies)
-    blocks = metric_blocks(site.companies, sectors)
+    sectors = member_sectors(site.current_companies)
+    blocks = metric_blocks(site.current_companies, sectors)
     overview = signal_overview_svg(
         [
             (
@@ -54,7 +54,7 @@ def market_page(site: Site) -> Iterator[Output]:
     yield site.render(
         "market/index.html",
         PATH,
-        total=len(site.companies),
+        total=len(site.current_companies),
         sectors=sectors,
         blocks=blocks,
         signal_overview=overview,

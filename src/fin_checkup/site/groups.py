@@ -1,6 +1,8 @@
 """업종 묶음과 분포 — 업종 페이지(`/s/`)·같은 업종 회사·시장 전체 분포(`/market/`)가 같이 쓴다.
 
-**모집단은 이 빌드에 페이지가 생기는 회사(`site.companies`)다.** 업종 페이지의 "N개사" 가 그 페이지의
+**모집단은 이 빌드에 기준 사업연도 숫자로 페이지가 생기는 회사(`site.current_companies`)다** —
+직전 연도로 남긴 페이지(`CompanyEntry.pending_year`)는 두 해의 숫자가 섞이지 않게 뺀다.
+업종 페이지의 "N개사" 가 그 페이지의
 회사 목록 길이와 같아야 사용자가 셀 수 있다. 전 상장사 빌드에서는 회사 페이지의 대조군
 (`service.peer_comparison`, 캐시의 같은 업종 회사 — 자기 자신 제외)과 같은 모집단이다. 예외는
 `metrics.sector.SPLIT_PEER_GROUPS`(KSIC 64) — 업종 페이지는 묶음 전체를 보여 주지만, 회사 페이지 대조군은
@@ -85,7 +87,7 @@ def peer_groups(site: Site) -> dict[str, list[CompanyEntry]]:
     if _GROUPS_MEMO is not None and _GROUPS_MEMO[0] is site:
         return _GROUPS_MEMO[1]
     grouped: dict[str, list[CompanyEntry]] = {}
-    for entry in site.companies:
+    for entry in site.current_companies:
         code = peer_group_of(entry)
         if code:
             grouped.setdefault(code, []).append(entry)
