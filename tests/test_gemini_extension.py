@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ INSTALL = "gemini extensions install https://github.com/younghwan91/fin-checkup"
 
 _spec = importlib.util.spec_from_file_location("release", ROOT / "scripts" / "release.py")
 release = importlib.util.module_from_spec(_spec)
+sys.modules["release"] = release  # dataclass 가 모듈을 sys.modules 에서 찾는다
 _spec.loader.exec_module(release)
 
 

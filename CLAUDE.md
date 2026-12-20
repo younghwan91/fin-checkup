@@ -73,3 +73,4 @@ uv run streamlit run src/fin_checkup/app.py
 - Work PRs (`feat/`, `fix/`, `docs/`, `chore/`) target `develop` and squash-merge.
 - `main` takes only `release/x.y.z` (merge commit, then tag `vx.y.z`) and `hotfix/` (then merge `main` back into `develop`).
 - Both branches are protected by rulesets ("main via PR", "develop via PR"), with strict status checks; direct pushes are rejected.
+- Release train: user-visible changes (`site/`·`mcp/`·`plugins/`·`mcpb/`·`README*`) ship within 7 days — `scripts/release.py status` shows the lag, `release-due.yml` fails past 7d, `release.py cut X.Y.Z` (try `--dry-run`) runs the release as the owner. The main→develop sync PR is a merge commit, never squash.
