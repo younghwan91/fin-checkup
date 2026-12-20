@@ -25,7 +25,7 @@ from markupsafe import Markup
 
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.format import chart_scale, format_metric, format_money
-from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, Metric, checkup
+from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, CheckupResult, Metric, checkup
 from fin_checkup.metrics.peers import PeerStat
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
@@ -264,6 +264,8 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
         series.append(TrendSeries(field, label, MONEY, currency, tuple(points)))
 
     yearly = {year: checkup(fin, by_year.get(year - 1), sector=sector) for year, fin in by_year.items()}
+    #: 다음 해 보고서의 전기 열로 잰 결과. 해마다 한 번만 잰다 — 지표마다 재면 같은 계산이 지표 수만큼 돈다.
+    restated_results: dict[int, CheckupResult] = {}
     for key in RATIO_SERIES:
         current = data.result.by_key(key)
         if current is None or current.signal is Signal.NOT_APPLICABLE:
@@ -282,9 +284,11 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
                 points.append(_gap_point(year, Gap.NO_ACCOUNT))
             else:
                 later_fin = _following_comparative(by_year, year)
-                later = (
-                    checkup(later_fin, sector=sector).by_key(key) if later_fin is not None else None
-                )
+                later = None
+                if later_fin is not None:
+                    if year not in restated_results:
+                        restated_results[year] = checkup(later_fin, sector=sector)
+                    later = restated_results[year].by_key(key)
                 later_value = later.value if later is not None else None
                 restated = later_value if is_restated(metric.value, later_value) else None
                 points.append(TrendPoint(
