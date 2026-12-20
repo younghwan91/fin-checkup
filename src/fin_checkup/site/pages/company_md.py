@@ -153,6 +153,7 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
         "",
         " · ".join(f for f in facts if f),
         "",
+        *([f"> {entry.pending_notice}. 시장·업종 분포에는 들지 않습니다.", ""] if entry.pending_year else []),
         f"[웹 페이지]({link(entry.path)}) · [JSON]({link(f'api/c/{entry.stock_code}.json')})",
         "",
         "## 한눈에 보기",

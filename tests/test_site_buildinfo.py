@@ -60,6 +60,7 @@ async def test_build_json_describes_time_years_snapshot_sha_and_counts(built):
     files = [p for p in out.rglob("*") if p.is_file() and p.name != MARKER]
     assert doc["counts"] == {
         "companies": 3,
+        "pending": 0,
         "skipped": report.skipped,
         "pages": sum(1 for p in files if p.suffix == ".html"),
         "files": len(files),

@@ -67,6 +67,15 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 출처·면책. 경계값 칸은 그 지표에 쓰인 경계를 기호로 줄인 것(`🟢 ≥7% · 🟡 ≥0% · 🔴 <0%`). 회사 HTML 은
 `<link rel="alternate" type="text/markdown" href="index.md">` 로 이 파일을 알린다. 에이전트용 사이트 안내는 `/llms.txt`.
 
+## `api/market/history.json` (2026-12 추가)
+
+시장 전체 집계 이력 — `schema_version` · `disclaimer` · `rows[]`(오래된 것부터). 한 줄은 `built_on` · `fiscal_year` ·
+`snapshot`(스냅샷 날짜, 없으면 null) · `git_sha`(그 빌드의 코드 — 숫자가 뛴 원인이 데이터인지 계산식인지 가린다) ·
+`companies` · `signals`(지표 → `green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown` 회사 수) · `median`(지표 →
+값이 있는 회사만의 중앙값, 표본이 모자라면 null). 숫자는 `/market/` 을 그리는 분포 그대로이고, 값이 없는 회사(⚫)는
+`unknown` 에만 센다 — 0 으로 채우지 않는다. 빌드가 라이브의 지난 파일을 받아 `signals`·`median` 이 바뀐 날만 한 줄
+붙인다(붙이기만 한다, `src/fin_checkup/site/history.py`). 2026-12 에 시작해서 그 전 기록은 없다.
+
 ## `data/disclosures.json` (빌드에 공시 파일을 넘겼을 때만)
 
 `cli disclosures fetch` 가 모은 최근 상장사 위험 공시(제목 기준 분류) — 형식은 `src/fin_checkup/disclosures.py`
