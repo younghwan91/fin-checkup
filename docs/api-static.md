@@ -48,7 +48,7 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 |---|---|
 | `key` · `label` · `category` | 지표 키(`debt_ratio` …) · 이름 · 묶음(수익성·안정성 …) |
 | `value` · `unit` | 값과 단위(`%`·`배`·`money`). 금액(`money`)의 통화는 `currency`. **값이 없으면 `null`** — 0 으로 채우지 않는다 |
-| `value_text` | 화면과 같은 표시 문자열(`66.67%`·`1.2조원`). 값이 없으면 `—` |
+| `value_text` | 화면과 같은 표시 문자열(`66.67%`·`1.2조원`). 값이 없으면 `—` 대신 상태를 적는다: ⚫ `데이터 없음`, 값 없는 ⊘ `판정 안 함`, 값 없이 판정된 신호는 사유(`적자 지속`·`흑자 전환`·`자본잠식` 등) |
 | `signal` | `key`(`green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `emoji`(🟢🟡🔴⚪⊘⚫) · `label` |
 | `formula` | 계산식 |
 | `thresholds` | `good` · `warn` · `higher_is_better`. 절대 기준이 없거나(⚪) 업종에 맞지 않으면(⊘) `null` |

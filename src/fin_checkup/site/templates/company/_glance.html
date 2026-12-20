@@ -1,13 +1,13 @@
 {#
-  한눈에 보기 — 첫 화면에서 아래 지표 카드를 묶음별로 미리 본다. 카드 순서·신호 그대로(새 점수·판단 없음),
-  이름을 누르면 그 카드로 간다. 지표 신호와 '위험 신호'(자본잠식·연속 영업손실 등)는 다른 것이라 따로 적는다.
+  한눈에 보기 — 지표 17개를 한 표로. 지표마다 값·신호·계산식·경계값·대조군 중앙값과 위치(가운데 50% 위/안/아래)·
+  작년 대비·연도별 신호를 한 줄에 둔다(예전 '한눈에 보기' 칩 목록 + 5개년 히트맵을 합친 것). 카드 순서·신호 그대로,
+  새 점수·순위·백분위 숫자 없음. 이름을 누르면 그 카드로 간다. 지표 신호와 '위험 신호'(자본잠식 등)는 따로 적는다.
+  값 칸에 "—" 를 쓰지 않는다 — 글자는 `presentation.value_text`(⚫ 데이터 없음 · ⊘ 판정 안 함 · 값 없는 판정은 사유).
 #}
 {% from "_signal.html" import mark, badge %}
+{% set years = c.history_years %}
 <section class="fc-section fc-glance" id="glance" aria-labelledby="glance-title">
-  <h2 id="glance-title">한눈에 보기</h2>
-  {% if c.signal_meter is defined and c.signal_meter %}
-  <div class="fc-glance-meter">{{ c.signal_meter }}</div>
-  {% endif %}
+  <h2 id="glance-title">한눈에 보기 <span class="fc-glance-sub">지표 {{ c.groups | map(attribute="rows") | map("length") | sum }}개 · {{ c.year }}년</span></h2>
   {% if c.glance_points is defined and c.glance_points %}
   <ul class="fc-glance-takeaway" aria-label="측정 요약">
     {% for pt in c.glance_points %}
@@ -15,14 +15,26 @@
     {% endfor %}
   </ul>
   {% endif %}
-  <dl class="fc-glance-groups">
-  {% for group in c.groups %}
-    <dt>{{ group.category }}</dt>
-    <dd><ul class="fc-glance-list">{% for m in group.rows %}<li class="sig-{{ m.signal.key }}"><a href="#m-{{ m.key }}">{{ mark(m.signal.key) }}{{ m.label }} <span class="fc-glance-val{% if m.missing %} muted{% endif %}">{{ m.value_text }}</span><span class="fc-visually-hidden"> {{ m.signal.label }}</span></a></li>{% endfor %}</ul></dd>
-  {% endfor %}
-    <dt>위험 신호</dt>
-    <dd>{% if c.red_flags %}<ul class="fc-glance-list">{% for flag in c.red_flags %}<li class="sig-red"><a href="#red-flags">{{ mark("red") }}<span class="fc-visually-hidden">위험 신호: </span>{{ flag.label }}</a></li>{% endfor %}</ul>{% else %}<a href="#red-flags">없음</a> <span class="fc-hint">(자본잠식·연속 영업손실 등)</span>{% endif %}</dd>
-  </dl>
+  <p class="fc-hint">{% if years %}이름 옆 기호는 {{ years[0] }}→{{ years[-1] }} 신호. {% endif %}이름을 누르면 설명·그림이 있는 카드로 갑니다.</p>
+  <table class="fc-summary">
+    <caption class="fc-visually-hidden">{{ c.name }} 지표별 값·신호·계산식·경계값 요약</caption>
+    {% for group in c.groups %}
+    <tbody>
+      <tr class="fc-sum-grp"><th colspan="3" scope="colgroup">{{ group.category }}</th></tr>
+      {% for m in group.rows %}
+      <tr class="fc-sum-top sig-{{ m.signal.key }}" data-key="{{ m.key }}">
+        <th scope="row"><a href="#m-{{ m.key }}">{{ mark(m.signal.key) }}{{ m.label }}<span class="fc-visually-hidden"> {{ m.signal.label }}</span></a></th>
+        <td class="fc-sum-histcell">{% if m.history %}<span class="fc-sum-hist" role="img" aria-label="{{ years[0] }}–{{ years[-1] }} 신호: {% for h in m.history %}{{ h.year }} {{ h.signal.label }}{% if not loop.last %}, {% endif %}{% endfor %}">{% for h in m.history %}<span title="{{ h.year }}년 {{ h.signal.label }}">{{ mark(h.signal.key) }}</span>{% endfor %}</span>{% endif %}</td>
+        <td class="fc-sum-val">{% if m.value_note %}<small class="fc-sum-note">{{ m.value_note }}</small>{% endif %}<span class="fc-sum-v{% if m.dim %} muted{% endif %}{% if m.value_note %} is-na{% endif %}">{{ m.value_text }}</span></td>
+      </tr>
+      <tr class="fc-sum-sub">
+        <td colspan="3"><span class="fc-sum-formula">{{ m.formula }}</span><span class="fc-sum-band">경계값 {{ m.band_short }}</span>{% if m.peer_text %}<span class="fc-sum-peer">{{ m.peer_text }}</span>{% endif %}{% if m.delta_short %}<span class="fc-sum-delta">{{ m.delta_short }}</span>{% endif %}{% set share = red_shares.get(m.key) if red_shares is defined else none %}{% if share %}<span class="fc-sum-share">{{ share.short }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+  <p class="fc-sum-flags"><b>위험 신호</b> {% if c.red_flags %}{% for flag in c.red_flags %}<a class="sig-red" href="#red-flags">{{ mark("red") }}<span class="fc-visually-hidden">위험 신호: </span>{{ flag.label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}{% else %}<a href="#red-flags">없음</a> <span class="fc-hint">(자본잠식·연속 영업손실 등)</span>{% endif %}</p>
   <p class="fc-hint">신호등은 숫자 하나가 경계값의 어느 구간에 있는지 잰 결과입니다. 회사 전체에 대한 평가나 투자 판단이 아닙니다.
   '위험 신호'는 지표 색과 따로, 자본잠식·몇 해 연속 영업손실처럼 재무제표로 바로 확인되는 일을 봅니다.
   <a href="{{ url('learn/') }}#legend">신호등 읽는 법</a></p>
