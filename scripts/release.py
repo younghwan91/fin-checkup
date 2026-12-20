@@ -66,6 +66,8 @@ BUNDLE_FILES: dict[str, Path] = {
     "pyproject.toml": ROOT / "pyproject.toml",
     "uv.lock": ROOT / "uv.lock",
     "README.md": ROOT / "README.md",
+    # pyproject 의 readme(PyPI 긴 설명, scripts/pypi_readme.py 가 만든다) — 없으면 번들 빌드가 멈춘다.
+    "README.pypi.md": ROOT / "README.pypi.md",
     "LICENSE": ROOT / "LICENSE",
     "src/fin_checkup": ROOT / "src" / "fin_checkup",
 }
@@ -408,8 +410,21 @@ def _changelog_section(text: str, version: str, today: date) -> str:
     return f"{text[: m.end()]}\n{head}\n\n{body}\n\n{after}"
 
 
+def _pypi_readme() -> Any:
+    """scripts/pypi_readme.py — 테스트가 이 파일을 경로로 불러와도 찾게 sys.path 에 기대지 않는다."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("pypi_readme", Path(__file__).with_name("pypi_readme.py"))
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def bump(version: str, root: Path = ROOT, today: date | None = None) -> list[str]:
-    """버전 6곳·server.json 링크·uv.lock 의 이 패키지 항목·CHANGELOG 절을 함께 바꾼다. 바꾼 파일 목록.
+    """버전 6곳·server.json 링크·uv.lock 의 이 패키지 항목·CHANGELOG 절·README.pypi.md 를 함께 바꾼다.
+
+    바꾼 파일 목록을 돌려준다.
 
     다 고쳐 본 뒤에 쓴다 — 하나라도 자리가 안 맞으면 아무 파일도 바뀌지 않는다.
     """
@@ -443,6 +458,8 @@ def bump(version: str, root: Path = ROOT, today: date | None = None) -> list[str
         out[rel] = text
     log = root / "CHANGELOG.md"
     out["CHANGELOG.md"] = _changelog_section(log.read_text(encoding="utf-8"), n, today or kst_today())
+    # PyPI 긴 설명은 README.md 를 그 버전 태그 주소로 바꿔 만든다 — 같이 안 바꾸면 CI 의 동기화 검사가 막는다.
+    out["README.pypi.md"] = _pypi_readme().render((root / "README.md").read_text(encoding="utf-8"), n)
     for rel, text in out.items():
         (root / rel).write_text(text, encoding="utf-8")
     problems = check_tag(f"v{n}", root)
@@ -545,7 +562,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--main", default="origin/main")
     p.add_argument("--develop", default="origin/develop")
     p.add_argument("--fail-if-older-than", metavar="AGE", help="보이는 변경이 이보다 밀렸으면 실패 (7d·48h)")
-    p = sub.add_parser("bump", help="버전 6곳·uv.lock·CHANGELOG 절을 함께 올린다")
+    p = sub.add_parser("bump", help="버전 6곳·uv.lock·CHANGELOG 절·README.pypi.md 를 함께 올린다")
     p.add_argument("version")
     p = sub.add_parser("cut", help="릴리스 PR → 머지 → 태그 → 사이트 → main 을 develop 으로")
     p.add_argument("version")

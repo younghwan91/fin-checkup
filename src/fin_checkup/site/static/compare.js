@@ -178,8 +178,20 @@
         row.appendChild(peerCell(metric));
       });
     }
+    // 좁은 화면은 회사 수만큼 열을 나눈다(site.css .fc-compare[data-n]).
+    table.setAttribute("data-n", String(shown.length));
     say();
+    hintOverflow();
   }
+
+  // 회사 칸이 화면 밖까지 이어지면 "옆으로 밀면 더 있다" 를 알린다.
+  var scroller = table.closest(".fc-table-scroll");
+  var hint = document.querySelector(".fc-scroll-hint");
+  function hintOverflow() {
+    if (!scroller || !hint) return;
+    hint.hidden = !(scroller.scrollWidth > scroller.clientWidth + 1);
+  }
+  window.addEventListener("resize", hintOverflow);
 
   // 원하는 목록으로 바꾼다. 받지 못한 회사는 알리고 뺀다. 주소·저장소를 맞춘다.
   function show(wanted) {

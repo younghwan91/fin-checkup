@@ -2,7 +2,8 @@
 
 다른 페이지가 전부 나온 뒤에 만들어야 해서 `@page` 레지스트리가 아니라 `build.py` 가 마지막에 부른다.
 들어가는 건 빌드가 쓴 HTML 중 색인해도 되는 것 — `404.html` 과 `<meta name="robots" content="noindex">`
-페이지는 뺀다. 주소는 `site.absolute_url()` (`--base-url`), lastmod 는 빌드 날짜(KST).
+페이지는 뺀다. 주소는 `site.absolute_url()` (`--base-url`), lastmod 는 데이터 기준일
+(`site.data_date` — 스냅샷 날짜, 없으면 빌드 날짜).
 
 robots.txt 는 도메인 루트에 있을 때만 읽힌다. Pages 프로젝트 사이트(`/fin-checkup/`)라면 크롤러는 이
 파일을 보지 않으니 sitemap 주소를 서치 콘솔에 직접 제출한다 (`docs/OPERATIONS.md` §7).
@@ -49,7 +50,7 @@ def sitemap_xml(site: Site, paths: Iterable[str]) -> str:
     """색인할 페이지 경로로 `sitemap.xml` 을 만든다.
 
     Args:
-        site: 빌드 공유 상태 (절대주소·빌드 날짜).
+        site: 빌드 공유 상태 (절대주소·데이터 기준일).
         paths: 색인할 출력 경로들.
 
     Returns:
@@ -63,7 +64,7 @@ def sitemap_xml(site: Site, paths: Iterable[str]) -> str:
         raise ValueError(
             f"sitemap URL 이 {len(urls):,}개 — 상한 {MAX_URLS:,} 을 넘으면 sitemap index 로 나눠야 한다"
         )
-    lastmod = site.built_on.isoformat()
+    lastmod = site.data_date.isoformat()
     rows = "".join(
         f"<url><loc>{escape(site.absolute_url(u))}</loc><lastmod>{lastmod}</lastmod></url>\n" for u in urls
     )

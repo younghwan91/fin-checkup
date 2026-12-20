@@ -11,6 +11,7 @@ uv run pytest -q                           # ~25초, .env 없이 돈다 (conftes
 uv run ruff check src tests scripts        # CI 가 막는 린트
 uv run python -m fin_checkup.cli --help    # sync·checkup·us·watch·poll·budget·bot·serve·account ...
 uv run streamlit run src/fin_checkup/app.py
+python scripts/pypi_readme.py              # README.md·버전을 바꾸면 README.pypi.md(PyPI 긴 설명)를 다시 만든다
 ```
 
 `ruff format` 은 **강제하지 않는다** — 39개 파일이 포맷과 어긋나 있다(의도적, 버그 수정 diff 를 읽기 좋게).
