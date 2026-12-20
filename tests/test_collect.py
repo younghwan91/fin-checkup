@@ -32,6 +32,9 @@ from fin_checkup.storage import Cache
 
 BASE = "https://opendart.fss.or.kr/api"
 STATEMENTS = f"{BASE}/fnlttSinglAcntAll.json"
+MULTI = f"{BASE}/fnlttMultiAcnt.json"
+COMPANY = f"{BASE}/company.json"
+CORP_CODES = f"{BASE}/corpCode.xml"
 OFF_SEASON = date(2026, 11, 22)
 IN_SEASON = date(2026, 4, 10)
 
@@ -49,6 +52,14 @@ FOUND = {
 }
 NO_DATA = {"status": "013", "message": "조회된 데이타가 없습니다."}
 QUOTA = {"status": "020", "message": "요청 제한을 초과하였습니다."}
+BAD_KEY = {"status": "010", "message": "등록되지 않은 키입니다."}
+#: 재시도 대상(800·900·901)도 인증키 문제(010·011·012·101)도 아닌 오류.
+BROKEN = {"status": "100", "message": "필드의 부적절한 값입니다."}
+
+
+def profile(name: str, cls: str = "K") -> httpx.Response:
+    """기업개황 성공 응답 — `corp_cls` 가 시장 구분 (Y 코스피·K 코스닥·N 코넥스·E 기타)."""
+    return httpx.Response(200, json={"status": "000", "corp_name": name, "corp_cls": cls})
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +75,7 @@ def cache(tmp_path):
 
 
 def corp(i: int) -> CorpCode:
-    return CorpCode(corp_code=f"0000000{i}", corp_name=f"회사{i}", stock_code=f"00000{i}")
+    return CorpCode(corp_code=f"{i:08d}", corp_name=f"회사{i}", stock_code=f"{i:06d}")
 
 
 def seed(cache: Cache, listed: int, delisted: int = 0) -> list[CorpCode]:
@@ -94,6 +105,18 @@ def raw(c: CorpCode, year: int) -> RawStatements:
 
 def age_misses(cache: Cache, days: float) -> None:
     cache.conn.execute("UPDATE fetch_misses SET fetched_at = ?", [datetime.now() - timedelta(days=days)])
+
+
+def stale_corp_codes(cache: Cache) -> None:
+    cache.conn.execute("UPDATE corp_codes SET fetched_at = ?", [datetime.now() - timedelta(days=30)])
+
+
+@pytest.fixture
+def two_quarters(monkeypatch):
+    monkeypatch.setattr(
+        "fin_checkup.collect.interim_targets",
+        lambda today: [(2026, ReportCode.Q3), (2026, ReportCode.HALF)],
+    )
 
 
 @respx.mock
@@ -211,11 +234,11 @@ async def test_new_listing_gets_company_profile_first(cache, test_settings: Sett
     seed(cache, listed=0)
     new, gone = corp(1), corp(2)
     cache.save_corp_codes([new, gone])
-    respx.get(f"{BASE}/company.json", params={"corp_code": new.corp_code}).mock(
-        return_value=httpx.Response(200, json={"status": "000", "corp_name": "회사1", "corp_cls": "K"})
+    respx.get(COMPANY, params={"corp_code": new.corp_code}).mock(
+        return_value=profile("회사1")
     )
-    respx.get(f"{BASE}/company.json", params={"corp_code": gone.corp_code}).mock(
-        return_value=httpx.Response(200, json={"status": "000", "corp_name": "회사2", "corp_cls": "E"})
+    respx.get(COMPANY, params={"corp_code": gone.corp_code}).mock(
+        return_value=profile("회사2", "E")
     )
     stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
 
@@ -244,8 +267,8 @@ def corp_code_zip() -> bytes:
 @respx.mock
 async def test_refreshes_stale_corp_codes_within_budget(cache, test_settings: Settings):
     seed(cache, listed=1)
-    cache.conn.execute("UPDATE corp_codes SET fetched_at = ?", [datetime.now() - timedelta(days=30)])
-    sync = respx.get(f"{BASE}/corpCode.xml").mock(return_value=httpx.Response(200, content=corp_code_zip()))
+    stale_corp_codes(cache)
+    sync = respx.get(CORP_CODES).mock(return_value=httpx.Response(200, content=corp_code_zip()))
     respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
 
     summary = await collect(
@@ -260,9 +283,7 @@ async def test_refreshes_stale_corp_codes_within_budget(cache, test_settings: Se
 @respx.mock
 async def test_bad_key_stops_at_first_error(cache, test_settings: Settings):
     seed(cache, listed=3)
-    route = respx.get(STATEMENTS).mock(
-        return_value=httpx.Response(200, json={"status": "010", "message": "등록되지 않은 키입니다."})
-    )
+    route = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=BAD_KEY))
 
     summary = await collect(
         cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
@@ -306,8 +327,8 @@ async def test_time_limit_stops_in_the_company_step(cache, test_settings: Settin
     seed(cache, listed=0)
     cache.save_corp_codes([corp(1), corp(2), corp(3)])
     with respx.mock:
-        company = respx.get(f"{BASE}/company.json").mock(
-            return_value=httpx.Response(200, json={"status": "000", "corp_name": "회사", "corp_cls": "K"})
+        company = respx.get(COMPANY).mock(
+            return_value=profile("회사")
         )
         stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
         summary = await collect(
@@ -320,17 +341,11 @@ async def test_time_limit_stops_in_the_company_step(cache, test_settings: Settin
     assert summary.remaining == 1, "받은 상장사 1곳의 재무가 남았다 — '남음 0' 이 아니다"
 
 
-async def test_time_limit_stops_in_the_quarter_step(cache, test_settings: Settings, monkeypatch):
+async def test_time_limit_stops_in_the_quarter_step(cache, test_settings: Settings, two_quarters):
     """분기 배치 사이에서도 시간을 보고, 멈춰도 남은 연간 조합을 센다 (#186)."""
-    monkeypatch.setattr(
-        "fin_checkup.collect.interim_targets",
-        lambda today: [(2026, ReportCode.Q3), (2026, ReportCode.HALF)],
-    )
     seed(cache, listed=2)
     with respx.mock:
-        multi = respx.get(f"{BASE}/fnlttMultiAcnt.json").mock(
-            return_value=httpx.Response(200, json=NO_DATA)
-        )
+        multi = respx.get(MULTI).mock(return_value=httpx.Response(200, json=NO_DATA))
         stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
         summary = await collect(
             cache, test_settings, budget=100, years=[2025], today=OFF_SEASON,
@@ -432,3 +447,263 @@ async def test_one_html_response_fails_only_that_pair(cache, test_settings: Sett
     assert summary.fetched == 2
     assert summary.stopped is None
     assert cache.corp_codes_with_statements(2025) == {a.corp_code, c.corp_code}
+
+
+# ── 멈춤·오류 규약 (단계마다 같은 규약을 쓴다) ─────────────────────────────
+
+def failing_for(*bad: CorpCode):
+    codes = {c.corp_code for c in bad}
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=BROKEN if request.url.params["corp_code"] in codes else FOUND)
+
+    return responder
+
+
+@respx.mock
+async def test_five_errors_in_a_row_stop_the_run(cache, test_settings: Settings):
+    seed(cache, listed=8)
+    route = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=BROKEN))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_ERRORS
+    assert route.call_count == 5 == summary.failed
+    assert summary.missing == 8 and summary.remaining == 3
+    assert len(summary.errors) == 5
+
+
+@respx.mock
+async def test_a_success_resets_the_error_count(cache, test_settings: Settings):
+    corps = seed(cache, listed=10)
+    bad = [*corps[0:4], *corps[5:9]]
+    respx.get(STATEMENTS).mock(side_effect=failing_for(*bad))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped is None
+    assert summary.failed == 8 and summary.fetched == 2 and summary.remaining == 0
+
+
+@respx.mock
+async def test_corp_code_refresh_failure_keeps_going_and_counts_toward_the_error_limit(
+    cache, test_settings: Settings
+):
+    seed(cache, listed=8)
+    stale_corp_codes(cache)
+    sync = respx.get(CORP_CODES).mock(return_value=httpx.Response(200, json=BROKEN))
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=BROKEN))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    # 매핑 갱신 실패 1 + 재무 실패 4 = 연달아 5번.
+    assert sync.call_count == 1 and summary.corp_codes_refreshed == 0
+    assert summary.listed == 8, "갱신이 실패해도 가진 목록으로 계속한다"
+    assert stmts.call_count == 4
+    assert summary.failed == 5 and summary.stopped == STOP_ERRORS
+    assert summary.errors[0].startswith("corp_code 갱신: DartError ")
+
+
+@respx.mock
+async def test_corp_code_refresh_with_a_bad_key_stops_before_anything_else(cache, test_settings: Settings):
+    seed(cache, listed=2)
+    stale_corp_codes(cache)
+    respx.get(CORP_CODES).mock(return_value=httpx.Response(200, json=BAD_KEY))
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_ERRORS and summary.failed == 1 and summary.calls == 1
+    assert stmts.call_count == 0
+    assert summary.listed == 0 and summary.missing == 0, "목록을 세기 전에 돌아간다"
+
+
+@respx.mock
+async def test_corp_code_refresh_quota_stops_the_run(cache, test_settings: Settings):
+    seed(cache, listed=2)
+    stale_corp_codes(cache)
+    respx.get(CORP_CODES).mock(return_value=httpx.Response(200, json=QUOTA))
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_QUOTA and summary.failed == 0 and summary.calls == 1
+    assert stmts.call_count == 0
+
+
+@respx.mock
+async def test_company_profile_failure_skips_only_that_company(cache, test_settings: Settings):
+    seed(cache, listed=0)
+    broken, new = corp(1), corp(2)
+    cache.save_corp_codes([broken, new])
+    respx.get(COMPANY, params={"corp_code": broken.corp_code}).mock(
+        return_value=httpx.Response(200, json=BROKEN)
+    )
+    respx.get(COMPANY, params={"corp_code": new.corp_code}).mock(
+        return_value=profile("회사2")
+    )
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped is None
+    assert summary.failed == 1 and summary.companies == 1 and summary.listed == 1
+    assert summary.errors == ["회사1 기업개황: DartError [100] 필드의 부적절한 값입니다. (company(00000001))"]
+    assert [r.request.url.params["corp_code"] for r in stmts.calls] == [new.corp_code]
+
+
+@respx.mock
+async def test_company_profile_quota_stops_the_run(cache, test_settings: Settings):
+    seed(cache, listed=0)
+    cache.save_corp_codes([corp(1), corp(2)])
+    company = respx.get(COMPANY).mock(return_value=httpx.Response(200, json=QUOTA))
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_QUOTA
+    assert company.call_count == 1 and stmts.call_count == 0
+    assert summary.listed == 0 and summary.missing == 0, "020 은 그 자리에서 끝낸다"
+
+
+@respx.mock
+async def test_budget_stop_in_the_company_step_still_counts_what_is_left(cache, test_settings: Settings):
+    seed(cache, listed=0)
+    cache.save_corp_codes([corp(1), corp(2)])
+    company = respx.get(COMPANY).mock(
+        return_value=profile("회사")
+    )
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=1, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_BUDGET
+    assert company.call_count == 1 == summary.calls and stmts.call_count == 0
+    assert summary.companies == 1 and summary.listed == 1, "받은 데까지의 상장사로 남은 조합을 센다"
+    assert summary.missing == 1 and summary.remaining == 1
+
+
+@respx.mock
+async def test_limit_looks_at_the_first_companies_only(cache, test_settings: Settings):
+    a, b, _ = seed(cache, listed=3)
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, limit=2, progress=lambda _: None
+    )
+
+    assert summary.listed == 2 and summary.missing == 2 and summary.fetched == 2
+    assert [r.request.url.params["corp_code"] for r in stmts.calls] == [a.corp_code, b.corp_code]
+
+
+@pytest.fixture
+def one_company_a_batch(monkeypatch):
+    monkeypatch.setattr("fin_checkup.collect.MULTI_ACCOUNT_BATCH", 1)
+
+
+@respx.mock
+async def test_quarter_batch_failure_moves_on_to_the_next_batch(
+    cache, test_settings: Settings, two_quarters, one_company_a_batch
+):
+    seed(cache, listed=2)
+    multi = respx.get(MULTI).mock(
+        side_effect=[httpx.Response(200, json=BROKEN), *[httpx.Response(200, json=NO_DATA)] * 3]
+    )
+    respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert multi.call_count == 4
+    assert summary.quarter_reports == ["2026-11014", "2026-11012"]
+    assert summary.failed == 1 and summary.stopped is None
+    assert summary.errors == [
+        "분기 주요계정 2026 3분기보고서: DartError [100] 필드의 부적절한 값입니다. "
+        "(key_accounts(1곳,2026,11014))"
+    ]
+    assert summary.fetched == 2, "분기 실패가 연간 수집을 막지 않는다"
+    # `remaining` 은 연간 조합에서 분기 실패까지 뺀다 (failed 를 단계 구분 없이 센다).
+    assert summary.missing == 2 and summary.remaining == 0
+
+
+@respx.mock
+async def test_bad_key_in_the_quarter_step_stops_before_the_next_quarter(
+    cache, test_settings: Settings, two_quarters, one_company_a_batch
+):
+    seed(cache, listed=2)
+    multi = respx.get(MULTI).mock(return_value=httpx.Response(200, json=BAD_KEY))
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=100, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_ERRORS
+    assert multi.call_count == 1 and stmts.call_count == 0
+    assert summary.quarter_reports == ["2026-11014"], "멈춘 뒤엔 다음 분기를 묻지 않는다"
+    assert summary.missing == 2 and summary.remaining == 1
+
+
+@respx.mock
+async def test_budget_stop_in_the_quarter_step_skips_the_rest(
+    cache, test_settings: Settings, two_quarters, one_company_a_batch
+):
+    seed(cache, listed=2)
+    multi = respx.get(MULTI).mock(return_value=httpx.Response(200, json=NO_DATA))
+    stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+
+    summary = await collect(
+        cache, test_settings, budget=1, years=[2025], today=OFF_SEASON, progress=lambda _: None
+    )
+
+    assert summary.stopped == STOP_BUDGET
+    assert multi.call_count == 1 and stmts.call_count == 0
+    assert summary.quarter_reports == ["2026-11014"], "멈춘 뒤엔 다음 분기를 묻지 않는다"
+    assert summary.missing == 2 and summary.remaining == 2
+
+
+@respx.mock
+async def test_progress_lines(cache, test_settings: Settings, monkeypatch):
+    """진행 문장은 Actions 로그에 그대로 찍힌다 — 문구와 순서를 고정한다."""
+    monkeypatch.setattr("fin_checkup.collect.interim_targets", lambda today: [(2026, ReportCode.Q3)])
+    corps = seed(cache, listed=100)
+    # 가운데 98곳은 빈 응답 기록이 있어 묻지 않는다 — 첫 회사는 오류, 마지막 회사는 '없음'.
+    for c in corps[1:99]:
+        for fs in (FsDiv.CFS, FsDiv.OFS):
+            cache.record_miss(c.corp_code, 2025, ReportCode.ANNUAL, fs)
+    respx.get(MULTI).mock(return_value=httpx.Response(200, json=NO_DATA))
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        if request.url.params["corp_code"] == corps[0].corp_code:
+            # 오류 문장에 인증키가 섞여 와도 가려서 찍는다.
+            return httpx.Response(200, json={"status": "100", "message": "bad crtfc_key=test-key-0123456789"})
+        return httpx.Response(200, json=NO_DATA)
+
+    respx.get(STATEMENTS).mock(side_effect=responder)
+    lines: list[str] = []
+
+    await collect(cache, test_settings, budget=1000, years=[2025], today=OFF_SEASON, progress=lines.append)
+
+    assert lines == [
+        "최근 분기 주요계정 2026-11014 — 새로 받은 회사 0곳",
+        "상장사 100곳 · 2025년 중 재무 없는 조합 100건 · 예산 1,000건 · 빈 응답 30일 믿음",
+        "  !! 회사0 2025: DartError [100] bad crtfc_key=*** (statements(00000000,2025,11011,CFS))",
+        "[100/100] 수집 0 · 없음 1 · 건너뜀 98 · 실패 1 · 호출 4",
+    ]
