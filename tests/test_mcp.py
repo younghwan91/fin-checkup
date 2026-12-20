@@ -319,6 +319,15 @@ async def test_data_status_reports_build_and_fiscal_years(source):
     assert out["source_mode"] == "site"
 
 
+async def test_data_status_reports_build_age_in_days_from_an_injected_clock(source):
+    from datetime import date
+
+    built_on = date.fromisoformat((await core.data_status(source))["built_on"])
+    out = await core.data_status(source, today=date.fromordinal(built_on.toordinal() + 3))
+    assert out["build_age_days"] == 3
+    assert (await core.data_status(source, today=built_on))["build_age_days"] == 0
+
+
 # ── 로컬 모드 (DuckDB 캐시, DART 호출 0) ──────────────────────────
 
 

@@ -595,3 +595,72 @@ def check_coverage(out: Path, min_companies: int) -> list[Violation]:
             " — --year 가 데이터에 없는 해인지 확인",
         )
     ]
+
+
+def _company_count(path: Path) -> int | None:
+    """build.json 의 `counts.companies`. 없거나 읽지 못하면 None.
+
+    Args:
+        path: build.json 경로.
+
+    Returns:
+        회사 수 또는 None.
+    """
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))["counts"]["companies"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def check_shrink(out: Path, baseline: Path, min_ratio: float) -> list[Violation]:
+    """회사 수가 직전 빌드(`baseline` = 지난 배포의 build.json)의 `min_ratio` 배보다 적으면 위반.
+
+    절대 하한(`check_coverage`)만으로는 2,500곳이 2,100곳으로 줄어도 통과한다 — 일부 재무를 못 읽은
+    반쪽 빌드가 그대로 나간다. 직전 빌드가 없거나 읽지 못하면(첫 배포·404) 비교하지 않는다.
+    `min_ratio` 가 0 이하면 검사하지 않는다(줄어든 것을 사람이 확인하고 수동 실행으로 넘길 때).
+
+    Args:
+        out: 빌드 출력 폴더.
+        baseline: 직전 빌드의 build.json.
+        min_ratio: 최소 비율 (예: 0.98).
+
+    Returns:
+        `coverage` 위반 목록 (많아야 하나).
+    """
+    if min_ratio <= 0:
+        return []
+    before = _company_count(baseline)
+    if not before:
+        return []
+    now = _company_count(out / "build.json")
+    if now is None:
+        return [Violation("build.json", "coverage", "build.json 의 counts.companies 를 읽지 못했다")]
+    if now >= before * min_ratio:
+        return []
+    return [
+        Violation(
+            "build.json",
+            "coverage",
+            f"회사가 {now:,}곳으로 직전 빌드 {before:,}곳의 {now / before:.1%} 다 (최소 {min_ratio:.0%})"
+            " — 수집·스냅샷이 반쯤 빠졌는지 확인. 줄어든 게 맞으면 수동 실행에서 allow_shrink",
+        )
+    ]
+
+
+def check_size(out: Path, max_mb: float) -> list[Violation]:
+    """사이트 전체 크기가 `max_mb` MB 를 넘으면 위반 — GitHub Pages 의 1GB 상한에 닿기 전에 멈춘다.
+
+    Args:
+        out: 빌드 출력 폴더.
+        max_mb: 상한 (MB = 1024²바이트). 0 이하면 검사하지 않는다.
+
+    Returns:
+        `size` 위반 목록 (많아야 하나).
+    """
+    if max_mb <= 0 or not out.is_dir():
+        return []
+    total = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    if total <= max_mb * 1024 * 1024:
+        return []
+    return [Violation("", "size", f"사이트가 {total / 1024 / 1024:,.1f}MB 로 상한 {max_mb:,g}MB 를 넘었다")]

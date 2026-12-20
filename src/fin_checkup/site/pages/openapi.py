@@ -334,6 +334,13 @@ def schemas() -> dict[str, Any]:
                     _obj({"built_on": STR, "built_at": STR, "bsns_years": {"type": "array", "items": INT}})
                 ),
                 "disclosures": _nullable(_obj({"begin": DATE, "end": DATE, "count": INT})),
+                "checked_on": _nullable(DATE),
+                "stages": _obj(
+                    {
+                        "disclosures": {"type": "string", "enum": ["ok", "failed", "skipped"]},
+                        "images": {"type": "string", "enum": ["ok", "skipped"]},
+                    }
+                ),
                 "git_sha": _nullable(STR),
                 "counts": _obj({"companies": INT, "skipped": INT, "pages": INT, "files": INT}),
             },
