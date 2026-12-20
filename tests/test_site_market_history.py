@@ -323,6 +323,8 @@ def test_pages_workflow_guards_history_with_allow_shrink():
     from pathlib import Path
 
     wf = (Path(__file__).parent.parent / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    assert "allow_shrink:" in wf
+    # 회사 수 가드(#234)와 이력 가드가 같은 입력 하나를 쓴다 — 입력이 둘이면 YAML 이 뒤의 것만 남긴다.
+    assert wf.count("allow_shrink:") == 1
+    assert "이력 가드" in wf.split("allow_shrink:")[1].split("\n")[1]
     assert "inputs.allow_shrink != true" in wf
     assert "fin_checkup.site.history check site-out" in wf

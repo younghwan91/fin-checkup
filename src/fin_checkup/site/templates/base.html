@@ -89,7 +89,7 @@
   <div class="fc-wrap">
     <p class="fc-disclaimer">{{ DISCLAIMER }}</p>
     <p>데이터 출처: 금융감독원 전자공시시스템(DART). 계산식과 경계값은 각 지표 옆에 그대로 적었습니다.</p>
-    <p>데이터 기준: {{ site.year }} 사업연도{% if site.snapshot %} (스냅샷 {{ site.snapshot.built_on }}){% endif %} · 빌드 {{ site.built_on.isoformat() }} · <a href="{{ url('build.json') }}">빌드 정보</a> · <a href="{{ url('agents/') }}">AI 에이전트에서 쓰기</a> (<a href="{{ url('llms.txt') }}">llms.txt</a>)</p>
+    <p>데이터 기준: {{ site.year }} 사업연도{% if site.snapshot and site.checked_on %} (스냅샷 {{ site.snapshot.built_on }} · 마지막 확인 {{ site.checked_on.isoformat() }}){% elif site.snapshot %} (스냅샷 {{ site.snapshot.built_on }}){% elif site.checked_on %} (마지막 확인 {{ site.checked_on.isoformat() }}){% endif %} · 빌드 {{ site.built_on.isoformat() }} · <a href="{{ url('build.json') }}">빌드 정보</a> · <a href="{{ url('agents/') }}">AI 에이전트에서 쓰기</a> (<a href="{{ url('llms.txt') }}">llms.txt</a>)</p>
     <p class="fc-star-note">이 사이트의 계산 코드는 모두 공개돼 있습니다(MIT) — <a href="https://github.com/younghwan91/fin-checkup" referrerpolicy="origin">GitHub 에서 보기</a> · <a href="https://github.com/younghwan91/fin-checkup/issues/new/choose" referrerpolicy="origin">문제 알리기</a>{% block star_ask %}{% endblock %}</p>
   </div>
 </footer>

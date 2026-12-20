@@ -22,9 +22,11 @@ from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.charts import (
+    SMALL_SAMPLE,
+    SectorHeatCell,
+    SectorHeatRow,
     dist_strip_svg,
     sector_heatmap_svg,
-    signal_meter_svg,
     signal_overview_svg,
 )
 from fin_checkup.site.context import CompanyEntry, Site
@@ -77,7 +79,6 @@ class MetricBlock:
     explainer_path: str
     chart: Markup | None = None
     has_band: bool = False
-    signal_meter: Markup | None = None
 
 
 def caveats_for(sector: Sector) -> list[Caveat]:
@@ -163,7 +164,6 @@ def metric_blocks(entries: list[CompanyEntry], sectors: list[Sector]) -> list[Me
             median_text=d.text(d.median),
             q3_text=d.text(d.q3),
         )
-        meter = signal_meter_svg([(s.signal.value, s.signal.label, s.count) for s in d.signals])
         out.append(
             MetricBlock(
                 dist=d,
@@ -171,7 +171,6 @@ def metric_blocks(entries: list[CompanyEntry], sectors: list[Sector]) -> list[Me
                 explainer_path=f"m/{d.key}/",
                 chart=chart,
                 has_band=band is not None,
-                signal_meter=meter,
             )
         )
     return out
@@ -218,6 +217,30 @@ def _overview(blocks: list[MetricBlock], chart_id: str) -> Markup:
     )
 
 
+#: 판정된 신호 — 섹터 히트맵 비율의 분모. ⊘(해당 없음)·⚫(데이터 없음)·⚪(경계값 없는 측정값)는 판정이 아니다.
+JUDGED = (Signal.GREEN, Signal.YELLOW, Signal.RED)
+
+
+def heat_cell(d: Distribution) -> SectorHeatCell:
+    """분포 하나를 섹터 히트맵 한 칸으로 — 위험 회사 수와 판정된 회사 수.
+
+    Args:
+        d: 한 섹터 한 지표의 분포.
+
+    Returns:
+        히트맵 칸.
+    """
+    counts = {s.signal: s.count for s in d.signals}
+    judged = sum(counts.get(s, 0) for s in JUDGED)
+    return SectorHeatCell(
+        label=d.spec.label,
+        key=d.key,
+        red=counts.get(Signal.RED, 0),
+        judged=judged,
+        not_applicable=judged == 0 and d.not_applicable > 0,
+    )
+
+
 @page("sector")
 def sector_pages(site: Site) -> Iterator[Output]:
     """업종 목록 `/s/` 와 묶음마다 업종 페이지를 만든다.
@@ -239,16 +262,15 @@ def sector_pages(site: Site) -> Iterator[Output]:
         for d in distributions(members):
             if d.spec.band is None and not d.spec.sector_bands:
                 continue
-            red = next((s for s in d.signals if s.signal is Signal.RED), None)
-            all_na = d.not_applicable == d.total
-            cells.append((d.spec.label, d.key, red.percent if red else 0.0, all_na, red.count if red else 0))
-        hm_rows.append((link.info.code, link.info.name, link.count, cells))
+            cells.append(heat_cell(d))
+        hm_rows.append(SectorHeatRow(link.info.code, link.info.name, link.count, tuple(cells)))
     yield site.render(
         "sector/index.html",
         "s/index.html",
         groups=links,
         ungrouped=len(site.companies) - sum(len(m) for m in groups.values()),
         min_peers=MIN_PEERS,
+        small_sample=SMALL_SAMPLE,
         sector_heatmap=sector_heatmap_svg(hm_rows),
     )
     for link in links:

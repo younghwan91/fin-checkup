@@ -18,7 +18,7 @@ import asyncio
 import logging
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -830,7 +830,7 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
     Returns:
         종료 코드. 캐시 DB·스냅샷 manifest 가 없거나 출력 폴더 문제로 멈추면 1.
     """
-    from fin_checkup.site.build import build_site
+    from fin_checkup.site.build import build_site, missing_image_fonts
     from fin_checkup.site.buildinfo import read_snapshot_info
     from fin_checkup.site.context import OG_IMAGE_PAGE
     from fin_checkup.site.disclosures import DisclosureFormatError, load_disclosures
@@ -841,6 +841,13 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
     if not db_path.exists():
         print(f"캐시 DB 가 없습니다: {db_path}  (FIN_CHECKUP_DB_PATH 로 지정할 수 있습니다)")
         return 1
+
+    # 글꼴이 없으면 공유 카드 PNG 2,600여 장이 통째로 빠진 채 배포된다 — 배포 빌드는 계산 전에 멈춘다.
+    if args.require_images:
+        missing = missing_image_fonts() if args.images else "--no-images 와 함께 쓸 수 없습니다"
+        if missing:
+            print(f"--require-images: {missing}")
+            return 1
 
     snapshot = None
     if args.snapshot:
@@ -861,11 +868,16 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
             print(f"  건강검진 {done:,}/{total:,}", flush=True)
 
     feed = None
-    if args.disclosures:
-        # 못 읽으면 공시 없이 만든다(공시 섹션·피드 항목이 빠질 뿐). Actions 에선 경고로 남긴다.
+    disclosures_failed = args.disclosures_failed
+    if disclosures_failed:
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
+        print(f"{prefix}공시 단계가 실패했습니다 — 첫 화면에 그 사실을 적고 공시 없이 만듭니다.")
+    elif args.disclosures:
+        # 못 읽으면 공시 없이 만든다(공시 섹션·피드 항목이 빠질 뿐). 실패로 기록하고 Actions 에선 경고.
         try:
             feed = load_disclosures(args.disclosures)
         except DisclosureFormatError as exc:
+            disclosures_failed = True
             prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
             print(f"{prefix}공시 JSON 을 읽지 못했습니다 — 공시 없이 만듭니다: {exc}")
         else:
@@ -903,6 +915,8 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
                 jobs=args.jobs,
                 incremental_dir=Path(args.incremental) if args.incremental else None,
                 market_history=history,
+                disclosures_failed=disclosures_failed,
+                checked_on=args.checked_on,
             )
         except FileExistsError as exc:
             print(str(exc))
@@ -934,13 +948,14 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
     """빌드된 사이트가 넘지 않는 선(면책·계산식·CSP·외부 스크립트·저장소·인증키)과 검색 노출 요소.
 
     Args:
-        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`·`history_baseline`).
+        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`·`baseline`·`min_ratio`·`max_mb`·
+            `history_baseline`).
 
     Returns:
         종료 코드. 위반이 하나라도 있으면 1.
     """
     from fin_checkup.site.buildinfo import check_freshness
-    from fin_checkup.site.guard import check_coverage, check_site
+    from fin_checkup.site.guard import check_coverage, check_shrink, check_site, check_size
     from fin_checkup.site.history import check_history_shrink
     from fin_checkup.site.seo import check_seo
 
@@ -951,6 +966,12 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "경고: "
         print(f"{prefix}{stale}")
     violations = check_site(out) + check_coverage(out, args.min_companies) + check_seo(out)
+    violations += check_size(out, args.max_mb)
+    if args.baseline:
+        baseline = Path(args.baseline)
+        if not baseline.is_file():
+            print(f"직전 빌드 정보({baseline})가 없어 회사 수를 비교하지 않습니다")
+        violations += check_shrink(out, baseline, args.min_ratio)
     if args.history_baseline:
         violations += check_history_shrink(out, Path(args.history_baseline))
     files = sum(1 for p in out.rglob("*") if p.is_file()) if out.is_dir() else 0
@@ -1274,6 +1295,18 @@ def main(argv: list[str] | None = None) -> int:
         help="--base-url 이 절대주소면 라이브 api/market/history.json 을 받아 오늘 줄을 붙인다 "
         "(404 면 빈 이력, 그 밖의 실패면 빌드 실패)",
     )
+    p_site_build.add_argument(
+        "--require-images", action="store_true",
+        help="한국어 글꼴이 없어 공유 카드 PNG 를 못 만들면 건너뛰지 않고 실패 (Pages 배포)",
+    )
+    p_site_build.add_argument(
+        "--disclosures-failed", action="store_true",
+        help="공시 가져오기가 실패했다 — 첫 화면에 그 사실, build.json stages.disclosures=failed",
+    )
+    p_site_build.add_argument(
+        "--checked-on", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD",
+        help="수집기가 DART 를 마지막으로 확인한 날 — 꼬리의 '마지막 확인' 과 build.json checked_on",
+    )
     p_site_build.set_defaults(func=cmd_site_build)
 
     p_site_cards = site_sub.add_parser(
@@ -1307,6 +1340,18 @@ def main(argv: list[str] | None = None) -> int:
         "--history-baseline", default=None, metavar="HISTORY_JSON",
         help="지난 배포의 api/market/history.json — 새 이력의 줄이 이보다 적으면 위반 "
         "(없는 파일이면 비교 안 함)",
+    )
+    p_site_check.add_argument(
+        "--baseline", default=None, metavar="BUILD_JSON",
+        help="직전 빌드(지난 배포)의 build.json — 회사 수가 --min-ratio 배보다 줄면 위반. 없으면 비교 안 함",
+    )
+    p_site_check.add_argument(
+        "--min-ratio", type=float, default=0.98,
+        help="--baseline 대비 최소 회사 수 비율 (기본 0.98, 0 이면 검사 안 함)",
+    )
+    p_site_check.add_argument(
+        "--max-mb", type=float, default=0,
+        help="사이트 전체 크기 상한 MB (0 이면 검사 안 함, Pages 배포는 900 — Pages 상한 1GB)",
     )
     p_site_check.set_defaults(func=cmd_site_check)
     p_site_links = site_sub.add_parser(
