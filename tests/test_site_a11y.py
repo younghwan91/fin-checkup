@@ -178,3 +178,83 @@ def test_focus_ring_contrast_is_at_least_3(out, theme, bg):
     """포커스 테두리는 글자가 아니라 3:1 (WCAG 1.4.11)."""
     colors = themes(css(out))[theme]
     assert contrast(colors["focus"], colors[bg]) >= 3.0
+
+
+# ── 글자가 아닌 것의 대비 (WCAG 1.4.11, 3:1) ─────────────────────
+#
+# 신호 모양(▲·⊘)·막대·입력창 테두리는 글자가 아니어서 위의 4.5:1 검사에 걸리지 않았다. 밝은 테마의
+# 주의 ▲(#fcb51d)는 흰 바탕에 1.78:1, 해당 없음(#b4b4ae)은 2.08:1 이라 거의 안 보였다(2026-12-14 UI 보고 6·8).
+# 신호색 토큰은 색맹 테스트·앱 테마와 묶여 있어 바꾸지 않고,
+# 옅은 신호에는 어두운 테두리(`--sig-<s>-edge`)를 두른다.
+
+
+def _themed_blocks(text: str) -> dict[str, dict[str, str]]:
+    """`:root[data-theme=…]` 두 벌 — 테마 버튼이 쓰는 복사본."""
+    blocks = {}
+    for theme in ("light", "dark"):
+        body = text.split(f':root[data-theme="{theme}"] {{', 1)[1].split("\n}\n", 1)[0]
+        blocks[theme] = _theme_vars(body)
+    return blocks
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_theme_button_copies_match_the_media_query_themes(out, theme):
+    """테마 토큰은 네 벌로 복사돼 있다 — 새 토큰을 한 벌에만 넣으면 테마 버튼을 누른 사람만 다른 색을 본다."""
+    text = css(out)
+    media = themes(text)[theme]
+    copy = _themed_blocks(text)[theme]
+    assert copy == media
+
+
+def glyph_color(colors: dict[str, str], signal: str) -> str:
+    """신호 모양의 바깥선 색 — 테두리 토큰이 있으면 그것, 없으면 신호색 그대로."""
+    return colors.get(f"sig-{signal}-edge", colors[f"sig-{signal}"])
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("bg", ["surface", "surface-sunk", "own-tint"])
+@pytest.mark.parametrize("signal", SIGNALS)
+def test_signal_glyph_edge_contrast_is_at_least_3(out, theme, signal, bg):
+    colors = themes(css(out))[theme]
+    back = colors[f"tint-{signal}" if bg == "own-tint" else bg]
+    edge = glyph_color(colors, signal)
+    ratio = contrast(edge, back)
+    assert ratio >= 3.0, f"{theme}: {signal} 모양 {edge} on --{bg} {back} = {ratio:.2f}"
+
+
+def test_pale_signal_glyphs_draw_their_edge(out):
+    """테두리 토큰이 있어도 모양·막대가 그 토큰을 쓰지 않으면 위 검사는 빈말이다."""
+    text = css(out)
+    edged = sorted(k[len("sig-") : -len("-edge")] for k in themes(text)["light"] if k.endswith("-edge"))
+    assert edged == ["not_applicable", "yellow"]
+    for signal in SIGNALS:
+        cls = re.search(rf"\.sig-{signal} \{{([^}}]*)\}}", text)
+        assert cls is not None, signal
+        want = f"var(--sig-{signal}-edge)" if signal in edged else "transparent"
+        assert f"--sig-edge: {want}" in cls.group(1), signal
+    yellow = re.search(r"\.mark-yellow::before \{([^}]*)\}", text)
+    assert yellow is not None and "var(--sig-yellow)" in yellow.group(1)
+    assert re.search(r"\.mark-yellow \{[^}]*var\(--sig-yellow-edge\)", text)
+    assert re.search(r"\.mark-not_applicable \{[^}]*var\(--sig-not_applicable-edge\)", text)
+    for shape in (".fc-ch-meter-seg", ".fc-ch-band"):
+        rule = re.search(rf"{re.escape(shape)} \{{([^}}]*)\}}", text)
+        assert rule is not None and "stroke: var(--sig-edge" in rule.group(1), shape
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("bg", ["surface", "surface-sunk"])
+def test_input_border_contrast_is_at_least_3(out, theme, bg):
+    """입력창은 테두리가 곧 경계다 — 카드 테두리(--border 1.27:1)를 같이 쓰면 검색창이 바탕에 녹는다."""
+    colors = themes(css(out))[theme]
+    ratio = contrast(colors["border-input"], colors[bg])
+    assert ratio >= 3.0, f"{theme}: --border-input on --{bg} = {ratio:.2f}"
+
+
+def test_inputs_use_the_input_border(out):
+    text = css(out)
+    for selector in (".fc-search-input", ".fc-landing .fc-search-input", ".fc-share-field"):
+        rule = re.search(rf"(?m)^{re.escape(selector)} \{{([^}}]*)\}}", text)
+        assert rule is not None, selector
+        body = rule.group(1)
+        assert "var(--border-input)" in body, selector
+        assert "var(--border)" not in body and "var(--border-strong)" not in body, selector
