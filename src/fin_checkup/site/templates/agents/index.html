@@ -1,25 +1,49 @@
 {#
   에이전트에서 쓰기 `/agents/` (pages/agents.py). 넘길 값: prompts(Prompt 목록), public_base(절대주소), code(예시 종목코드),
-  has_example, llms·llms_full·openapi(파일 경로), mcp_doc·skill_doc(GitHub 문서 주소).
+  has_example, llms·llms_full·openapi(파일 경로), mcp_doc·skill_doc·api_doc(GitHub 문서 주소), repo(레포 첫 화면),
+  plugin_install·mcp_command·gemini_install(설치 줄), mcpb_url.
   프롬프트는 측정값·계산식·경계값·면책을 함께 달라고 한다 — 사고팔 때를 묻는 글을 넣지 않는다.
+  코드 상자는 전부 copy_box 로 — 복사 버튼(static/copy.js)이 붙는다. 스크립트가 없으면 버튼은 숨은 채로.
 #}
 {% extends "base.html" %}
 {% from "_signal.html" import badge %}
-{% block title %}AI 에이전트에서 쓰기 — ChatGPT·Claude·Perplexity · fin-checkup{% endblock %}
-{% block description %}ChatGPT·Claude·Perplexity 같은 AI 에이전트가 fin-checkup 의 재무 측정값을 계산식·경계값·면책 문구와 함께 전하게 하는 법 — 붙여 넣는 프롬프트, llms.txt, OpenAPI, MCP 서버.{% endblock %}
+{% macro copy_box(extra="") -%}
+<div class="fc-copy-box">
+<pre class="fc-code-block{{ extra }}"><code>{{ caller() }}</code></pre>
+<button type="button" class="fc-button fc-copy-button" hidden>복사</button>
+<span class="fc-copy-status" role="status" aria-live="polite"></span>
+</div>
+{%- endmacro %}
+{% block title %}DART 재무비율 JSON API·MCP 서버 — AI 에이전트에서 쓰기 · fin-checkup{% endblock %}
+{% block description %}한국 상장사 DART 재무비율을 키 없는 정적 JSON API 와 MCP 서버로 — Claude Code 플러그인·MCP 설치 한 줄, ChatGPT·Claude·Perplexity 에 붙여 넣는 프롬프트, llms.txt, OpenAPI. 값마다 계산식·경계값·면책 문구를 함께 전해요.{% endblock %}
 {% block star_ask %}{% include "_star_ask.html" %}{% endblock %}
 {% block main %}
 <article class="fc-learn">
-  <h1>AI 에이전트에서 쓰기</h1>
-  <p class="fc-lead">AI 에이전트에게 "삼성전자 재무 진단해줘" 라고 해도 이 사이트의 측정값을 그대로 쓰게 할 수 있어요. 설치는 필요 없어요 — 에이전트가 읽을 안내(<a href="{{ url(llms) }}">llms.txt</a>)와 정적 파일이 사이트에 있어요.</p>
+  <h1>DART 재무비율 JSON API·MCP 서버</h1>
+  <p class="fc-lead">사이트는 설치 없이, 에이전트는 한 줄로 써요. 아래 프롬프트를 붙여 넣으면 AI 에이전트가 이 사이트의 측정값을 읽고(<a href="{{ url(llms) }}">llms.txt</a>), 설치 한 줄이면 MCP 도구로 불러요. API 키도 로그인도 필요 없어요.</p>
+
+  <section class="fc-section" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">설치 한 줄</h2>
+    <p>API 키 없이 바로 동작해요. 복사해서 터미널에 붙여 넣으세요.</p>
+    <h3>Claude Code 플러그인</h3>
+    {% call copy_box() %}{{ plugin_install }}{% endcall %}
+    <h3>Cursor · VS Code · Codex 등 MCP 클라이언트</h3>
+    <p class="fc-hint">MCP 서버를 띄우는 명령이에요. <a href="https://docs.astral.sh/uv/">uv</a> 가 있어야 해요. 클라이언트별 설정 예시는 <a href="{{ mcp_doc }}" referrerpolicy="origin">docs/agents.md</a> 에 있어요.</p>
+    {% call copy_box() %}{{ mcp_command }}{% endcall %}
+    <h3>Gemini CLI 확장</h3>
+    {% call copy_box() %}{{ gemini_install }}{% endcall %}
+    <p>Claude Desktop 은 <a href="{{ mcpb_url }}" referrerpolicy="origin">fin-checkup.mcpb</a> 를 받아 두 번 누르면 설치돼요. 진단·비교 스킬은 <a href="{{ skill_doc }}" referrerpolicy="origin">docs/agents-skill.md</a>, JSON 필드는 <a href="{{ api_doc }}" referrerpolicy="origin">docs/api-static.md</a> 에 적었어요.</p>
+    <p class="fc-repo-line">소스 코드 · 설정 예시 · 문제 신고: <a href="{{ repo }}" referrerpolicy="origin">github.com/younghwan91/fin-checkup</a> (MIT)</p>
+    <p class="fc-hint">에이전트에 붙여 써 보셨나요? 소스와 설치 방법은 <a href="{{ repo }}" referrerpolicy="origin">GitHub</a> 에 있어요.</p>
+  </section>
 
   <section class="fc-section" id="prompts" aria-labelledby="prompts-title">
-    <h2 id="prompts-title">이렇게 말해 보세요</h2>
+    <h2 id="prompts-title">이렇게 말해 보세요 (설치 없이)</h2>
     <p>아래 글을 복사해 붙여 넣으세요. 회사 이름만 바꾸면 돼요.</p>
     {% for p in prompts %}
     <h3>{{ p.service }}</h3>
     <p class="fc-hint">{{ p.how }}</p>
-    <pre class="fc-code-block fc-prompt"><code>{{ p.text }}</code></pre>
+    {% call copy_box(" fc-prompt") %}{{ p.text }}{% endcall %}
     {% endfor %}
   </section>
 
@@ -49,7 +73,7 @@
   <section class="fc-section" id="curl" aria-labelledby="curl-title">
     <h2 id="curl-title">직접 불러 보기 (curl)</h2>
     <p>키도 로그인도 없어요. 정적 파일이라 호출 제한도 없어요.</p>
-    <pre class="fc-code-block"><code># 이름으로 종목코드 찾기
+    {% call copy_box() %}# 이름으로 종목코드 찾기
 curl -s {{ public_base }}api/index.json | jq '.companies[] | select(.name == "삼성전자")'
 
 # 회사 하나 — 사실 문단과 면책 문구
@@ -59,15 +83,10 @@ curl -s {{ public_base }}api/c/{{ code }}.json | jq -r '.summary_ko, .disclaimer
 curl -s {{ public_base }}c/{{ code }}/index.md
 
 # 어떤 파일이 있는지
-curl -s {{ public_base }}openapi.json | jq '.paths | keys'</code></pre>
-  </section>
-
-  <section class="fc-section" id="tools" aria-labelledby="tools-title">
-    <h2 id="tools-title">MCP 서버 · 플러그인</h2>
-    <ul>
-      <li><a href="{{ mcp_doc }}" referrerpolicy="origin">MCP 서버 fin-checkup-mcp</a> — Claude Desktop·Claude Code·Cursor 등에서 도구로 (docs/agents.md)</li>
-      <li><a href="{{ skill_doc }}" referrerpolicy="origin">Claude Code 플러그인 · Agent Skills</a> — 진단·비교 스킬 (docs/agents-skill.md)</li>
-    </ul>
+curl -s {{ public_base }}openapi.json | jq '.paths | keys'{% endcall %}
   </section>
 </article>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url('assets/copy.js') }}" defer></script>
 {% endblock %}

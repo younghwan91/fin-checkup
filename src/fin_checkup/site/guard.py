@@ -51,6 +51,8 @@ STORAGE_PREFIX = "fin-checkup:"
 #: 실행되지 않는 데이터 블록. CSP 와 무관하게 허용한다.
 DATA_SCRIPT_TYPES = frozenset({"application/ld+json", "application/json"})
 
+#: 제목 요소 — 안의 aria-hidden 글자가 제목 글자에 섞이면 안 된다(`a11y`).
+_HEADINGS = frozenset({"h1", "h2", "h3"})
 _VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
 #: 자원을 불러오는 태그와 그 주소 속성. `<a href>` 는 이동이라 외부도 괜찮다.
 _LOADERS = {
@@ -155,6 +157,9 @@ class _PageScan(HTMLParser):
         #: (신호 클래스, 그 요소의 글자) — 닫힐 때 모인다.
         self.signals: list[tuple[str, str]] = []
         self._open_signals: list[tuple[str, int, list[str]]] = []
+        #: 제목(h1~h3) 안의 aria-hidden 요소 — 낭독기는 건너뛰지만 textContent·검색 결과에는 붙는다.
+        self.hidden_in_heading: list[str] = []
+        self._open_hidden: list[tuple[str, int, list[str]]] = []
 
     # -- 태그 ------------------------------------------------------------
 
@@ -205,7 +210,10 @@ class _PageScan(HTMLParser):
 
         if tag in _VOID:
             return
+        hidden_heading = a.get("aria-hidden") == "true" and bool(_HEADINGS & set(self.stack))
         self.stack.append(tag)
+        if hidden_heading:
+            self._open_hidden.append((f"<{tag} class={a.get('class', '')!r}>", len(self.stack), []))
         classes = set(a.get("class", "").split())
         for cls in classes & SIGNAL_TEXT.keys():
             self._open_signals.append((cls, len(self.stack), []))
@@ -253,6 +261,10 @@ class _PageScan(HTMLParser):
             while self._open_signals and self._open_signals[-1][1] == len(self.stack) + 1:
                 cls, _depth, text = self._open_signals.pop()
                 self.signals.append((cls, "".join(text)))
+            while self._open_hidden and self._open_hidden[-1][1] == len(self.stack) + 1:
+                where, _depth, text = self._open_hidden.pop()
+                if "".join(text).strip():
+                    self.hidden_in_heading.append(where)
             if closed == tag:
                 break
 
@@ -269,6 +281,8 @@ class _PageScan(HTMLParser):
         if self._dd is not None:
             self._dd.append(data)
         for _cls, _depth, text in self._open_signals:
+            text.append(data)
+        for _where, _depth, text in self._open_hidden:
             text.append(data)
 
 
@@ -348,6 +362,10 @@ def _check_a11y(path: str, scan: _PageScan) -> Iterator[Violation]:
         yield Violation(path, "a11y", "페이지 머리 <header> 랜드마크가 없다")
     if not scan.contentinfos:
         yield Violation(path, "a11y", "페이지 꼬리 <footer> 랜드마크가 없다")
+    for where in scan.hidden_in_heading:
+        yield Violation(
+            path, "a11y", f"제목 안에 aria-hidden 글자 {where} — 제목 글자에 붙는다. 제목 밖으로 뺀다"
+        )
     for cls, text in scan.signals:
         emoji, label = SIGNAL_TEXT[cls]
         if emoji not in text and label not in text:

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from fin_checkup.clock import kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.snapshot import read_manifest
 
 if TYPE_CHECKING:
@@ -161,6 +162,8 @@ def build_json(site: Site, built_at: datetime, sha: str | None, counts: dict[str
         "checked_on": site.checked_on.isoformat() if site.checked_on else None,
         "stages": stages(site),
         "git_sha": sha,
+        # 계산 코드의 출처 — 이 빌드를 만든 저장소(`git_sha` 가 가리키는 곳).
+        "source_code": REPO_URL,
         "counts": counts,
     }
 
