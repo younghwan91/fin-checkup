@@ -1064,16 +1064,12 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
         버전·출처 모드·사이트 연결·키 설정 여부·개인 캐시·다음에 할 일을 담은 사전.
     """
     import sys
-    from importlib.metadata import PackageNotFoundError, version
 
+    from fin_checkup import __version__ as package_version
     from fin_checkup import onboarding
     from fin_checkup.config import Settings
 
     settings = getattr(source, "settings", None) or Settings()
-    try:
-        package_version = version("fin-checkup")
-    except PackageNotFoundError:  # pragma: no cover
-        package_version = "0"
 
     site: dict[str, Any]
     try:
