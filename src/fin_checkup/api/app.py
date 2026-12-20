@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 
+from fin_checkup import __version__
 from fin_checkup.alerts.scheduler import LAST_POLL_KEY, AlertScheduler
 from fin_checkup.alerts.telegram import TelegramNotifier
 from fin_checkup.alerts.worker import AlertWorker
@@ -31,10 +32,23 @@ from fin_checkup.auth import generate_key, hash_key, normalize_email, user_id_fo
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
 from fin_checkup.fiscal import default_fiscal_year
+from fin_checkup.models import CorpCode
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache
 
 logger = logging.getLogger(__name__)
+
+
+def checkup_worst_calls(years: int) -> int:
+    """`/checkup` 하나가 쓸 수 있는 최대 DART 호출 수: 연도마다 연결·개별 2번 + 기업개황 1.
+
+    Args:
+        years: 이력으로 볼 연도 수.
+
+    Returns:
+        최대 호출 수.
+    """
+    return years * 2 + 1
 
 
 @dataclass
@@ -46,6 +60,36 @@ class AppState:
     settings: Settings
     scheduler: AlertScheduler | None = None
     worker_task: asyncio.Task | None = None
+
+
+def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
+    """검색어를 회사 하나로 정한다. 못 찾으면 404, 여러 곳이면 후보와 함께 409(#184).
+
+    Args:
+        state: 앱 상태.
+        query: 회사 이름(일부)이나 6자리 종목코드.
+
+    Returns:
+        정한 회사.
+
+    Raises:
+        HTTPException: 404(없음) 또는 409(모호함, `detail.candidates` 에 후보).
+    """
+    found = state.service.resolve(query)
+    if found.corp is not None:
+        return found.corp
+    if not found.candidates:
+        raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "message": f"'{query}'로 여러 곳이 검색됐습니다. 종목코드나 정확한 회사명으로 지정해주세요.",
+            "candidates": [
+                SearchHit(corp_code=c.corp_code, corp_name=c.corp_name, stock_code=c.stock_code).model_dump()
+                for c in found.candidates
+            ],
+        },
+    )
 
 
 def _report_worker_exit(task: asyncio.Task) -> None:
@@ -143,7 +187,7 @@ def create_app(
             "DART·SEC 공시 기반 재무 건강검진. 측정 결과만 제공하며 "
             "투자권유·투자자문을 하지 않습니다."
         ),
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
     )
 
@@ -256,6 +300,31 @@ def create_app(
             for c in state.service.search(q, limit=limit)
         ]
 
+    def _cache_only_reason(service: CheckupService, end_year: int, years: int) -> str | None:
+        """이 진단이 DART 를 부르면 안 되는 이유. 불러도 되면 None.
+
+        `/checkup` 은 알림 워커·수집과 같은 일별 한도를 쓴다. 아직 올 수 없는 사업연도는 늘 빈 응답이라
+        호출만 쓰고, 한도 근처에서 부르면 같은 프로세스의 알림 워커가 그날 `020` 으로 멈춘다(#183).
+
+        Args:
+            service: 오늘 호출량을 읽을 서비스.
+            end_year: 마지막 사업연도.
+            years: 이력으로 볼 연도 수.
+
+        Returns:
+            캐시만 보는 이유(응답·404 문구에 그대로 싣는다), 또는 None.
+        """
+        latest = default_fiscal_year() + 1
+        if end_year > latest:
+            return f"{end_year}년 사업보고서는 아직 나올 수 없어 DART 에 묻지 않고 캐시만 봤습니다."
+        used, quota = service.dart_budget()
+        if used + checkup_worst_calls(years) > quota:
+            return (
+                f"오늘 DART 호출을 {used:,}건 써서 일별 한도({quota:,}건)에 가까워 캐시만 봤습니다. "
+                "한도는 자정(KST)에 다시 찹니다."
+            )
+        return None
+
     @app.get("/checkup/{query}", response_model=CheckupOut, tags=["조회"])
     async def checkup(
         query: str,
@@ -266,17 +335,20 @@ def create_app(
         user_id: str = Depends(get_user_id),
         state: AppState = Depends(get_state),
     ):
-        matches = state.service.search(query)
-        if not matches:
-            raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
-
+        corp = _resolve_or_raise(state, query)
         end_year = year if year is not None else default_fiscal_year()
-        data = await state.service.run(matches[0], end_year=end_year, years=years)
+        reason = _cache_only_reason(state.service, end_year, years)
+        data = await state.service.run(
+            corp, end_year=end_year, years=years, allow_fetch=reason is None
+        )
         if data is None:
-            raise HTTPException(
-                status_code=404, detail=f"{matches[0].corp_name}의 {end_year}년 재무제표가 없습니다."
-            )
-        return CheckupOut.of(data)
+            detail = f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
+            if reason:
+                detail += f" ({reason})"
+            raise HTTPException(status_code=404, detail=detail)
+        out = CheckupOut.of(data)
+        out.cache_only_reason = reason
+        return out
 
     @app.get("/watchlist", response_model=list[WatchItem], tags=["관심종목"])
     def list_watch(user_id: str = Depends(get_user_id), state: AppState = Depends(get_state)):
@@ -291,11 +363,7 @@ def create_app(
         user_id: str = Depends(get_user_id),
         state: AppState = Depends(get_state),
     ):
-        matches = state.service.search(query)
-        if not matches:
-            raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
-
-        state.cache.add_watch(user_id, matches[0])
+        state.cache.add_watch(user_id, _resolve_or_raise(state, query))
         return list_watch(user_id, state)
 
     @app.delete("/watchlist/{corp_code}", tags=["관심종목"])

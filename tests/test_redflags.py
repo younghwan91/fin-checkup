@@ -279,3 +279,27 @@ def test_loss_streak_counts_only_the_unbroken_tail_after_a_gap():
 def test_zombie_streak_stops_at_a_missing_year():
     history = [fin(y, operating_income=5, interest_expense=100) for y in (2021, 2023, 2024)]
     assert "zombie_streak" not in keys(detect_red_flags(history))
+
+
+# ── 국내 상장 시장이 아니면(미국 기업) 상장규정 용어 대신 사실 (#185) ─────────
+
+
+def test_negative_equity_without_a_korean_market_is_stated_as_a_fact():
+    flags = _flags(FULL, None)
+    flag = flags["full_capital_impairment"]
+    assert flag.label == "자기자본 0 이하"
+    assert "자본잠식" not in flag.label + flag.detail
+    assert "-100" in flag.detail
+
+
+def test_partial_impairment_without_a_korean_market_is_stated_as_a_fact():
+    flag = _flags(PARTIAL, None)["partial_capital_impairment"]
+    assert "자본잠식" not in flag.label + flag.detail
+    assert "60.0%" in flag.detail and "자본금" in flag.detail
+
+
+def test_korean_markets_keep_the_capital_impairment_terms():
+    for market in (Market.KOSPI, Market.KOSDAQ, Market.KONEX, Market.OTHER):
+        assert _flags(FULL, market)["full_capital_impairment"].label == "완전자본잠식"
+        partial = _flags(PARTIAL, market)["partial_capital_impairment"]
+        assert partial.label.startswith("자본잠식률") and "자본잠식률이 60.0%다" in partial.detail

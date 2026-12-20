@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from fin_checkup.service import CheckupService
+from fin_checkup.service import CheckupService, Resolution
 from fin_checkup.storage import Cache
 
 logger = logging.getLogger(__name__)
@@ -111,7 +111,6 @@ def handle_command(
     # 그룹에서는 /watch@봇이름 형태로 온다.
     command = text.split()[0].split("@")[0].lower()
     argument = _argument(text)
-    shown = _esc(argument)
     cache = service.cache
 
     if command in ("/start", "/help"):
@@ -129,15 +128,10 @@ def handle_command(
         if not argument:
             return Reply("종목코드나 회사명을 함께 보내주세요. <code>/watch 005930</code>")
 
-        matches = service.search(argument, limit=5)
-        if not matches:
-            return Reply(f"'{shown}'에 해당하는 상장기업을 찾지 못했습니다.")
-        if len(matches) > 1 and not argument.isdigit():
-            lines = [f"'{shown}'로 여러 곳이 검색됐습니다. 종목코드로 지정해주세요.", ""]
-            lines += [f"  • {_esc(c.corp_name)} <code>{c.stock_code}</code>" for c in matches]
-            return Reply("\n".join(lines))
-
-        corp = matches[0]
+        found = service.resolve(argument)
+        if found.corp is None:
+            return _not_resolved(argument, found)
+        corp = found.corp
         if cache.is_watching(chat_id, corp.corp_code):
             return Reply(f"{_esc(corp.corp_name)}은(는) 이미 등록돼 있습니다.")
 
@@ -153,16 +147,34 @@ def handle_command(
     if command == "/unwatch":
         if not argument:
             return Reply("해제할 종목코드를 함께 보내주세요. <code>/unwatch 005930</code>")
-        matches = service.search(argument, limit=1)
-        if not matches:
-            return Reply(f"'{shown}'에 해당하는 상장기업을 찾지 못했습니다.")
-        corp = matches[0]
+        found = service.resolve(argument)
+        if found.corp is None:
+            return _not_resolved(argument, found)
+        corp = found.corp
         removed = cache.remove_watch(chat_id, corp.corp_code)
         if not removed:
             return Reply(f"{_esc(corp.corp_name)}은(는) 등록돼 있지 않습니다.")
         return Reply(f"🗑 <b>{_esc(corp.corp_name)}</b> 등록을 해제했습니다.", changed=True)
 
     return Reply(f"모르는 명령입니다: {_esc(command)}\n/help 로 사용법을 볼 수 있습니다.")
+
+
+def _not_resolved(argument: str, found: Resolution) -> Reply:
+    """회사를 정하지 못했을 때의 답장 — 못 찾음, 또는 후보와 종목코드로 지정하라는 안내.
+
+    Args:
+        argument: 사용자가 보낸 검색어.
+        found: `CheckupService.resolve` 결과(corp 가 None).
+
+    Returns:
+        보낼 답장.
+    """
+    shown = _esc(argument)
+    if not found.candidates:
+        return Reply(f"'{shown}'에 해당하는 상장기업을 찾지 못했습니다.")
+    lines = [f"'{shown}'로 여러 곳이 검색됐습니다. 종목코드로 지정해주세요.", ""]
+    lines += [f"  • {_esc(c.corp_name)} <code>{c.stock_code}</code>" for c in found.candidates]
+    return Reply("\n".join(lines))
 
 
 def extract_message(update: dict) -> tuple[str, str] | None:

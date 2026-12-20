@@ -154,3 +154,59 @@ def test_us_lines_show_formula_and_thresholds(db, capsys):
     debt = next(i for i, line in enumerate(lines) if " 부채비율 " in line)
     assert "계산식: 부채총계 ÷ 자기자본 × 100" in lines[debt + 1]
     assert "정상 100% 이하" in lines[debt + 1]
+
+
+def test_us_negative_equity_is_not_called_capital_impairment(db, capsys):
+    """자사주 매입으로 자기자본이 음수인 미국 기업에 국내 상장규정 용어를 붙이지 않는다 (#185)."""
+    import httpx
+
+    facts = _bank_facts()
+    us_gaap = facts["facts"]["us-gaap"]
+    us_gaap["StockholdersEquity"]["units"]["USD"][0]["val"] = -5_000e6
+    out = _run_us(db, capsys, httpx.Response(200, json={"sic": "5812"}), facts=facts)
+    flag = next(line for line in out.splitlines() if line.strip().startswith("🔴 자기자본 0 이하"))
+    assert "자본잠식" not in flag
+    assert "완전자본잠식" not in out
+
+
+# ── 모호한 이름은 고르지 않는다 (#184) ───────────────────────────────
+
+
+def _seed_samsung(db) -> None:
+    with Cache(db) as cache:
+        cache.save_corp_codes([
+            CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930"),
+            CorpCode(corp_code="00126362", corp_name="삼성SDI", stock_code="006400"),
+        ])
+
+
+def test_watch_add_with_an_ambiguous_name_lists_candidates(db, capsys):
+    _seed_samsung(db)
+    assert main(["watch", "add", "삼성"]) == 1
+    out = capsys.readouterr().out
+    assert "005930" in out and "006400" in out and "등록:" not in out
+    with Cache(db) as cache:
+        assert cache.list_watch("local") == []
+
+
+def test_ambiguous_name_says_how_many_matched_and_how_many_were_left_out(db, capsys):
+    from fin_checkup.service import CANDIDATE_LIMIT
+
+    with Cache(db) as cache:
+        cache.save_corp_codes(
+            [
+                CorpCode(corp_code=f"c{i}", corp_name=f"삼성스팩{i:02d}호", stock_code=f"9{i:05d}")
+                for i in range(20)
+            ]
+            + [CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930")]
+        )
+    assert main(["watch", "add", "삼성"]) == 1
+    out = capsys.readouterr().out
+    assert f"21곳 중 {CANDIDATE_LIMIT}곳" in out and f"외 {21 - CANDIDATE_LIMIT}곳" in out
+    assert "삼성전자 (005930)" in out  # 짧은 이름 먼저 — 가나다순이었다면 스팩 뒤로 밀렸다
+
+
+def test_watch_add_with_the_exact_name_registers(db, capsys):
+    _seed_samsung(db)
+    assert main(["watch", "add", "삼성전자"]) == 0
+    assert "등록: 삼성전자" in capsys.readouterr().out

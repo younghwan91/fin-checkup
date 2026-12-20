@@ -11,6 +11,7 @@ uv run pytest -q                           # ~25초, .env 없이 돈다 (conftes
 uv run ruff check src tests scripts        # CI 가 막는 린트
 uv run python -m fin_checkup.cli --help    # sync·checkup·us·watch·poll·budget·bot·serve·account ...
 uv run streamlit run src/fin_checkup/app.py
+python scripts/pypi_readme.py              # README.md·버전을 바꾸면 README.pypi.md(PyPI 긴 설명)를 다시 만든다
 ```
 
 `ruff format` 은 **강제하지 않는다** — 39개 파일이 포맷과 어긋나 있다(의도적, 버그 수정 diff 를 읽기 좋게).
@@ -65,5 +66,12 @@ uv run streamlit run src/fin_checkup/app.py
 
 - `docs/OPERATIONS.md` — 프로세스 구조·호출 예산·알림 워커·업종별 판정·계정과 키·장애 대응 (운영 코드 손대기 전에)
 - `docs/REGULATORY.md` — 지켜야 하는 선 (문구·알림·화면을 바꿀 때)
+- `docs/METHODOLOGY.md` — 경계값의 종류·검증 수치·알려진 한계. `scripts/methodology.py` 가 스냅샷으로 다시 그린다(손으로 고치지 않는다)
 - `docs/TERMS.md` · `docs/PRIVACY.md` — 약관·방침 초안
 - 지표 경계값의 근거는 `src/fin_checkup/metrics/engine.py` 주석 (실제 시장 분위수로 맞췄다 — 통용 기준으로 바꾸지 않는다)
+
+## Branches (git flow)
+
+- Work PRs (`feat/`, `fix/`, `docs/`, `chore/`) target `develop` and squash-merge.
+- `main` takes only `release/x.y.z` (merge commit, then tag `vx.y.z`) and `hotfix/` (then merge `main` back into `develop`).
+- Both branches are protected by rulesets ("main via PR", "develop via PR"), with strict status checks; direct pushes are rejected.

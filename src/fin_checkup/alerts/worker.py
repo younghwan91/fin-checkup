@@ -14,6 +14,7 @@ from datetime import date, timedelta
 
 from fin_checkup.alerts.classify import (
     MARKET_WIDE_MIN_SEVERITY,
+    WATCH_TYPES,
     RiskDisclosure,
     Severity,
     classify_all,
@@ -25,19 +26,9 @@ from fin_checkup.clock import kst_today
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
 from fin_checkup.dart.client import DartClient
-from fin_checkup.models import PblntfTy
-from fin_checkup.storage import Cache
+from fin_checkup.storage import Cache, today_key
 
 logger = logging.getLogger(__name__)
-
-#: 공시검색을 이 유형들로 나눠 호출한다. 정기공시(A)는 위험 공시가 아니라 뺀다.
-WATCH_TYPES: tuple[PblntfTy, ...] = (
-    PblntfTy.MAJOR,  # B 주요사항보고 — 유상증자·CB/BW·부도·회생
-    PblntfTy.ISSUANCE,  # C 발행공시
-    PblntfTy.OWNERSHIP,  # D 지분공시 — 최대주주·대량보유
-    PblntfTy.AUDIT,  # F 외부감사 — 감사보고서
-    PblntfTy.EXCHANGE,  # I 거래소공시 — 관리종목·상장폐지
-)
 
 #: 유가(Y)·코스닥(K)·코넥스(N). 알림은 상장사만 본다 — 관심종목은 종목코드로 등록하고(`service.search`),
 #: 사이트의 공시 수집(`disclosures.py`)도 같은 범위다. corp_cls 없이 시장 전체를 긁으면 감사보고서 시즌에
@@ -144,6 +135,21 @@ class AlertWorker:
         if self.record:
             self.cache.mark_notified(chat_id, rcept_no)
 
+    def _record_call(self, endpoint: str) -> None:
+        """DART 호출 한 번을 오늘의 호출 기록(`dart_call_log`)에 남긴다.
+
+        기록하지 않으면 `cli budget`·`/health` 가 워커 호출을 빼고 보여 주고, 같은 DB 에서 도는
+        `collect --budget` 이 남은 여유를 실제보다 크게 잡아 DART `020` 에 먼저 부딪힌다.
+        기록이 실패해도 조회는 막지 않는다(`CheckupService._record_call` 과 같다).
+
+        Args:
+            endpoint: 부를 DART API 이름.
+        """
+        try:
+            self.cache.record_dart_call(endpoint, today_key())
+        except Exception:  # noqa: BLE001
+            logger.debug("[worker] 호출량 기록 실패", exc_info=True)
+
     async def collect(
         self,
         days: int,
@@ -179,7 +185,7 @@ class AlertWorker:
         # 한 공시가 둘 이상의 공시유형 조회에 함께 잡힐 수 있다. 접수번호로 한 번만 남긴다.
         seen: set[str] = set()
         risks: list[RiskDisclosure] = []
-        async with DartClient(settings=self.settings) as client:
+        async with DartClient(settings=self.settings, on_call=self._record_call) as client:
             for pblntf_ty in WATCH_TYPES:
                 found = []
                 for corp_cls in WATCH_CORP_CLS:

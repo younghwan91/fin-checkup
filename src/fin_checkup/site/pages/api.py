@@ -24,8 +24,14 @@ from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.peers import PeerStat, SelfDelta
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import Signal
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.presentation import band_text
-from fin_checkup.quarter import debt_ratio_not_applicable, newer_than_annual, quarter_json
+from fin_checkup.quarter import (
+    annual_period_months,
+    debt_ratio_not_applicable,
+    newer_than_annual,
+    quarter_json,
+)
 from fin_checkup.site.charts import trend_series
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.registry import Output, page
@@ -180,6 +186,8 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
         # 평이한 사실 문단과 에이전트용 고정 안내 (schema 1 에 더한 필드 — 판은 그대로).
         "summary_ko": facts_summary(data),
         "agent_guidance": AGENT_GUIDANCE,
+        # 계산식·경계값을 만든 코드의 출처(MIT). 2026-12 에 더한 필드 — 판은 그대로.
+        "source_code": REPO_URL,
         "company": {
             "name": entry.name,
             "stock_code": entry.stock_code,
@@ -195,6 +203,9 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
             "reprt_code": latest.reprt_code.value,
             "label": latest.reprt_code.label,
             "fs_div": latest.fs_div.value,
+            # 사업연도 한 기간의 개월 수(6개월 결산 리츠는 6). 분기보고서로 가를 수 없으면 null.
+            # 2026-12 에 더한 키.
+            "period_months": annual_period_months(getattr(site, "quarters", {}).get(entry.corp.corp_code)),
         },
         "currency": result.currency,
         "years": [f.bsns_year for f in data.history],
@@ -246,6 +257,7 @@ def index_json(site: Site) -> dict[str, Any]:
         "disclaimer": DISCLAIMER,
         "built_on": site.built_on.isoformat(),
         "fiscal_year": site.year,
+        "source_code": REPO_URL,
         "companies": [
             {
                 "stock_code": e.stock_code,

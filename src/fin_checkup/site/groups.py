@@ -2,7 +2,9 @@
 
 **모집단은 이 빌드에 페이지가 생기는 회사(`site.companies`)다.** 업종 페이지의 "N개사" 가 그 페이지의
 회사 목록 길이와 같아야 사용자가 셀 수 있다. 전 상장사 빌드에서는 회사 페이지의 대조군
-(`service.peer_comparison`, 캐시의 같은 업종 회사 — 자기 자신 제외)과 같은 모집단이다.
+(`service.peer_comparison`, 캐시의 같은 업종 회사 — 자기 자신 제외)과 같은 모집단이다. 예외는
+`metrics.sector.SPLIT_PEER_GROUPS`(KSIC 64) — 업종 페이지는 묶음 전체를 보여 주지만, 회사 페이지 대조군은
+금융회사와 비금융 회사를 나눠 같은 쪽끼리만 견준다.
 
 묶음은 `metrics.sector.peer_group_for` (KSIC 앞 두 자리) 그대로다. 분포에서 빼는 것:
 - 값이 없는 회사(⚫) — 0 으로 세지 않는다.
@@ -24,18 +26,8 @@ from fin_checkup.format import format_money
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, MetricDef
 from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import peer_group_for
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.context import CompanyEntry, Site
-
-#: 화면에 신호를 늘어놓는 순서 — 판정 색 먼저, 그다음 판정하지 않은 것.
-SIGNAL_ORDER = (
-    Signal.GREEN,
-    Signal.YELLOW,
-    Signal.RED,
-    Signal.NEUTRAL,
-    Signal.NOT_APPLICABLE,
-    Signal.UNKNOWN,
-)
 
 
 def peer_group_of(entry: CompanyEntry) -> str:

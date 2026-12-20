@@ -105,7 +105,9 @@ def detect_red_flags(
 ) -> list[RedFlag]:
     """연도 오름차순 재무 이력에서 위험 신호를 찾는다.
 
-    `market` 은 상장 시장 — 관련 규정 안내를 고르는 데만 쓴다. 모르면(미국 기업 등) 안내 없이 신호만.
+    `market` 은 상장 시장 — 관련 규정 안내를 고른다. None 은 국내 상장 시장이 아닌 경우(미국 기업 등)다:
+    안내 없이 신호만 내고, 국내 상장규정 용어인 '자본잠식' 대신 사실(자기자본 0 이하 등)을 제목으로 쓴다.
+    국내 회사인데 시장을 모르면 호출하는 쪽이 `Market.OTHER` 를 넘긴다.
 
     금융업에는 이자보상배율 기반 판정을 적용하지 않는다 — 이자비용이 차입 원가가
     아니라 영업의 원가여서 1 미만이 정상이다.
@@ -151,18 +153,25 @@ def detect_red_flags(
         flags.append(
             RedFlag(
                 "full_capital_impairment",
-                "완전자본잠식",
+                # '완전자본잠식' 은 국내 상장규정(관리종목·상장폐지 요건)에 묶인 말이다 — 미국 기업엔 사실만.
+                "완전자본잠식" if market is not None else "자기자본 0 이하",
                 f"{latest.bsns_year}년 {subject}이 {money(equity)}으로 0 이하다.",
                 reference_for("full_capital_impairment", market),
             )
         )
     elif (rate := latest.capital_impairment_rate) is not None and rate >= IMPAIRMENT_RATE_MIN:
         basis = " 비지배지분을 뺀 자기자본 기준이다." if owners else ""
+        if market is not None:
+            label = f"자본잠식률 {IMPAIRMENT_RATE_MIN}% 이상"
+            detail = f"{latest.bsns_year}년 자본잠식률이 {rate:.1f}%다.{basis}"
+        else:
+            label = f"자기자본이 자본금보다 {IMPAIRMENT_RATE_MIN}% 이상 적음"
+            detail = f"{latest.bsns_year}년 자기자본이 자본금보다 {rate:.1f}% 적다.{basis}"
         flags.append(
             RedFlag(
                 "partial_capital_impairment",
-                f"자본잠식률 {IMPAIRMENT_RATE_MIN}% 이상",
-                f"{latest.bsns_year}년 자본잠식률이 {rate:.1f}%다.{basis}",
+                label,
+                detail,
                 reference_for("partial_capital_impairment", market),
             )
         )

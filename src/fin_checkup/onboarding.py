@@ -41,12 +41,29 @@ KEY_MANAGE_URL = f"{OPENDART_URL}/mng/userApiKeyListView.do"
 #: 「인증키 신청/관리」 → 「오픈API 이용현황」.
 USAGE_URL = f"{OPENDART_URL}/mng/apiUsageStatusView.do"
 SITE_URL = "https://younghwan91.github.io/fin-checkup/"
-REPO_FROM = "fin-checkup @ git+https://github.com/younghwan91/fin-checkup"
-MCP_FROM = "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup"
+#: 소스 저장소 — 도구·정적 파일이 '계산 코드(MIT)' 출처로 싣는 주소. 링크만 싣는다(스타 요청 문구 없음).
+REPO_URL = "https://github.com/younghwan91/fin-checkup"
+REPO_FROM = f"fin-checkup @ git+{REPO_URL}"
+MCP_FROM = f"fin-checkup[mcp] @ git+{REPO_URL}"
 MCP_COMMAND = f'uvx --from "{MCP_FROM}" fin-checkup-mcp'
 #: 저장소를 받은 사람 / 받지 않은 사람이 마법사를 띄우는 명령.
 SETUP_IN_REPO = "uv run python -m fin_checkup.cli setup"
 SETUP_ANYWHERE = f'uvx --from "{REPO_FROM}" fin-checkup setup'
+
+
+def setup_command(*args: str) -> str:
+    """이 컴퓨터에서 바로 되는 설정 명령. `fin-checkup` 이 PATH 에 있으면 짧은 것, 없으면 `uvx --from …`.
+
+    `uvx` 로 CLI 를 띄운 사람의 PATH 에는 `fin-checkup` 이 없다 — 짧은 명령만 권하면 '명령을 찾을 수 없음' 에서 막힌다.
+
+    Args:
+        args: 뒤에 붙일 인자(예: `--check`).
+
+    Returns:
+        터미널에 그대로 붙여 넣을 명령 한 줄.
+    """
+    base = "fin-checkup setup" if shutil.which("fin-checkup") else SETUP_ANYWHERE
+    return " ".join((base, *args))
 UV_INSTALL = {
     "macos_linux": "curl -LsSf https://astral.sh/uv/install.sh | sh",
     "windows": 'powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"',
@@ -180,6 +197,7 @@ async def validate_key(key: str, *, base_url: str | None = None, timeout: float 
         overrides["dart_base_url"] = base_url
     settings = Settings(_env_file=None, **overrides)
     try:
+        # 이 확인 1건은 `dart_call_log` 에 기록하지 않는다 — 캐시를 열지 않는 경로라서다(#179).
         async with DartClient(settings=settings, retry_policy=RetryPolicy(max_attempts=1)) as client:
             await client.fetch_company(VALIDATION_CORP_CODE)
     except RateLimitExceeded:

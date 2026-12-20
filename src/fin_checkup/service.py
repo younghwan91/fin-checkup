@@ -28,10 +28,10 @@ from fin_checkup.metrics.peers import (
     self_delta,
 )
 from fin_checkup.metrics.redflags import RedFlag, detect_red_flags
-from fin_checkup.metrics.sector import Sector, peer_group_for, sector_for
+from fin_checkup.metrics.sector import SPLIT_PEER_GROUPS, Sector, peer_group_for, sector_for
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.metrics.units import mark_unit_suspects, pair_scale
-from fin_checkup.models import Company, CorpCode, Financials, FsDiv, RawStatements, ReportCode
+from fin_checkup.models import Company, CorpCode, Financials, FsDiv, Market, RawStatements, ReportCode
 from fin_checkup.quarter import KeyAccountRow
 from fin_checkup.storage import Cache, today_key
 
@@ -63,6 +63,25 @@ class Checkup:
     deltas: dict[str, SelfDelta] = field(default_factory=dict)
 
 
+#: 이름이 여러 회사에 걸릴 때 보여 줄 후보 수.
+CANDIDATE_LIMIT = 10
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """검색어 하나를 회사 하나로 정한 결과.
+
+    `corp` 가 있으면 그 회사로 진행한다. 없고 `candidates` 가 있으면 이름이 여러 곳에 걸려
+    고르지 않은 것이다 — 첫 번째를 말없이 쓰면 사용자가 원하지 않은 회사가 등록·진단된다(#184).
+    둘 다 비면 못 찾았다.
+    """
+
+    corp: CorpCode | None
+    candidates: list[CorpCode] = field(default_factory=list)
+    #: 자르기 전 맞은 회사 수 — 후보는 `CANDIDATE_LIMIT` 곳까지라 '21곳 중 10곳' 을 말하려면 따로 센다.
+    total: int = 0
+
+
 class CallBudgetExhausted(RuntimeError):
     """이번 실행에 허락한 DART 호출 수(`CheckupService.call_limit`)를 다 썼다. 요청은 보내지 않았다."""
 
@@ -89,6 +108,9 @@ class CheckupService:
         self.calls_made = 0
         #: 정하면 이 수를 넘는 요청은 보내기 전에 `CallBudgetExhausted` 로 멈춘다.
         self.call_limit: int | None = None
+        #: (corp_code, 사업연도) → 금융회사로 판정되는가. 나눠 쓰는 묶음(`SPLIT_PEER_GROUPS`)의 대조군을
+        #: 고를 때 쓴다 — 사이트 빌드에서 같은 묶음 회사마다 묶음 전체를 다시 정규화하지 않으려고.
+        self._financial_side: dict[tuple[str, int], bool] = {}
 
     def _client(self) -> DartClient | None:
         """호출 수를 세는 DART 클라이언트를 만든다.
@@ -185,6 +207,28 @@ class CheckupService:
             found = self.cache.find_by_stock_code(keyword)
             return [found] if found else []
         return self.cache.search_by_name(keyword, limit)
+
+    def resolve(self, keyword: str) -> Resolution:
+        """검색어를 회사 하나로 정한다. 모호하면 정하지 않고 후보를 돌려준다.
+
+        6자리 종목코드, 이름이 정확히 같은 회사 하나, 또는 부분일치가 하나뿐일 때만 정한다.
+
+        Args:
+            keyword: 회사 이름(일부)이나 6자리 종목코드.
+
+        Returns:
+            정한 회사, 또는 후보 목록(정확 → 앞부분 → 이름 안 일치, 같은 단계는 짧은 이름 먼저 — MCP
+            `search_companies` 와 같은 순서, 최대 `CANDIDATE_LIMIT`)과 자르기 전 맞은 수.
+        """
+        matches = self.search(keyword, limit=CANDIDATE_LIMIT)
+        if len(matches) <= 1:
+            return Resolution(matches[0] if matches else None, total=len(matches))
+        name = keyword.strip().casefold()
+        exact = [c for c in matches if c.corp_name.strip().casefold() == name]
+        if len(exact) == 1:
+            return Resolution(exact[0], total=1)
+        total = self.cache.count_by_name(keyword) if len(matches) >= CANDIDATE_LIMIT else len(matches)
+        return Resolution(None, matches, total)
 
     # ------------------------------------------------------------------
     # 재무제표
@@ -396,7 +440,10 @@ class CheckupService:
             corp=corp,
             result=result,
             red_flags=detect_red_flags(
-                history, sector=sector, market=company.market if company else None
+                # DART 회사다 — 시장을 몰라도 국내 회사라 None(미국 기업 표기)이 아니라 OTHER.
+                history,
+                sector=sector,
+                market=company.market if company and company.market is not None else Market.OTHER,
             ),
             history=history,
             from_cache_only=had_cache,
@@ -475,6 +522,10 @@ class CheckupService:
         industry_codes = [
             code for code in self.cache.list_by_industry(group) if code != company.corp_code
         ]
+        if group in SPLIT_PEER_GROUPS:
+            # 은행·금융지주는 은행·금융지주끼리, 비금융 지주는 비금융끼리 (`SPLIT_PEER_GROUPS`).
+            sides = self._financial_sides(industry_codes, bsns_year)
+            industry_codes = [code for code in industry_codes if sides.get(code) is sector.is_financial]
         # 대조군 금액은 원화다. 달러로 공시하는 기업의 FCF 를 거기 견주면 자릿수가 다르다.
         comparable = [m for m in result.metrics if _comparable(m, result.currency)]
 
@@ -510,6 +561,34 @@ class CheckupService:
             if stat is not None:
                 stats[metric.key] = stat
         return stats
+
+    def _financial_sides(self, corp_codes: list[str], bsns_year: int) -> dict[str, bool]:
+        """회사마다 그해 재무로 금융회사 판정을 받는가(`sector_for(...).is_financial`).
+
+        그해 사업보고서가 캐시에 없는 회사는 빠진다 — 대조군 값도 없다.
+
+        Args:
+            corp_codes: 볼 회사들.
+            bsns_year: 사업연도.
+
+        Returns:
+            corp_code → 금융회사면 True.
+        """
+        missing = [code for code in corp_codes if (code, bsns_year) not in self._financial_side]
+        if missing:
+            for code, raw in self.cache.get_statements_bulk(missing, bsns_year).items():
+                peer = self.cache.get_company(code)
+                sector = sector_for(
+                    peer.industry_code if peer else None,
+                    peer.corp_name if peer else None,
+                    normalize_statements(raw),
+                )
+                self._financial_side[(code, bsns_year)] = sector.is_financial
+        return {
+            code: self._financial_side[(code, bsns_year)]
+            for code in corp_codes
+            if (code, bsns_year) in self._financial_side
+        }
 
     def _collect_peer_values(
         self,
@@ -577,6 +656,7 @@ class CheckupService:
             prior_statements = self.cache.get_statements_bulk(chunk, bsns_year - 1)
             # 다음 해 보고서의 전기 열과 견줘 단위 오류(×1000) 의심 연도를 대조군에서 뺀다.
             next_statements = self.cache.get_statements_bulk(chunk, bsns_year + 1)
+            chunk_values: dict[str, dict[str, float]] = {}
             for code, raw in statements.items():
                 company = self.cache.get_company(code)
                 known = self._marked_year(
@@ -595,9 +675,11 @@ class CheckupService:
                     if m.value is not None and _comparable(m, fin.currency)
                 }
                 # 값이 하나도 없어도 저장한다 — 지난 계산의 행을 지워야 한다(단위 오류 의심 연도는 전부 ⚫).
-                self.cache.save_metric_values(code, bsns_year, values)
+                chunk_values[code] = values
                 if values:
                     done += 1
+            # 묶음(`batch` 곳)마다 한 번에 쓴다 (`save_metric_values_bulk`).
+            self.cache.save_metric_values_bulk(bsns_year, chunk_values)
         return done
 
 

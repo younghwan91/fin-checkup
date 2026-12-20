@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import xml.etree.ElementTree as ET
 from datetime import date
 
@@ -18,8 +19,10 @@ from fin_checkup.site.charts import (
     Gap,
     TrendPoint,
     TrendSeries,
+    _tick_text,
     badge_label,
     badge_svg,
+    dist_strip_svg,
     nice_ticks,
     peer_strip,
     peer_strips,
@@ -460,3 +463,76 @@ async def test_build_writes_a_badge_per_company_and_an_embed_snippet(cache, tmp_
     assert "&lt;a href=&#34;https://example.org/fc/c/005930/&#34;&gt;" in html or (
         "&lt;a href=&quot;https://example.org/fc/c/005930/&quot;&gt;" in html
     )
+
+
+def test_foreign_currency_tick_suffix():
+    assert _tick_text(2e9, MONEY, 1e9, "십억 JPY") == "2B"
+    assert _tick_text(2e6, MONEY, 1e6, "백만 CNY") == "2M"
+    assert _tick_text(2e3, MONEY, 1e3, "천 달러") == "2K"
+
+
+
+def _digest(svg) -> str:
+    return hashlib.sha256(str(svg).encode()).hexdigest()[:16]
+
+
+PEER_CASES = {
+    "bands": (metric(), stat(), "541a64592583a686"),
+    "label-row-2": (
+        metric("debt_ratio", 50.0, band=DEBT_BAND),
+        stat(median=50.0, p10=20.0, q1=35.0, q3=70.0, p90=100.0),
+        "65170a5d3a77818b",
+    ),
+    "outlier-arrow": (metric(value=900.0), stat(), "3bc073d0620fbd98"),
+    "close-edges": (
+        metric("interest_coverage", 90.0, band=Band(good=3, warn=1), unit="배"),
+        stat(median=1.5, p10=-10.0, q1=-2.0, q3=12.0, p90=100.0),
+        "5a91d044c90cf24a",
+    ),
+    "no-band": (
+        metric("asset_turnover", 0.8, signal=Signal.NEUTRAL, band=None, unit="회"),
+        stat(median=0.7, p10=0.2, q1=0.5, q3=1.0, p90=1.5),
+        "874e944ba6224b93",
+    ),
+    "money": (
+        metric("fcf", 3.2e11, band=Band(good=0, warn=0), unit=MONEY),
+        stat(median=1e10, p10=-5e10, q1=-1e9, q3=8e10, p90=4e11),
+        "8bdabb60b803522e",
+    ),
+}
+
+
+@pytest.mark.parametrize(("m", "s", "digest"), PEER_CASES.values(), ids=PEER_CASES.keys())
+def test_peer_strip_svg_is_byte_stable(m, s, digest):
+    """분포 띠는 회사 페이지·API 에 그대로 실린다 — 그림을 고치는 커밋만 이 값을 바꾼다."""
+    assert _digest(peer_strip(m, s, "KRW", "p").svg) == digest
+
+
+DIST = dict(count=120, p10=20.0, q1=35.0, median=50.0, q3=70.0, p90=100.0, unit="%", chart_id="d")
+DIST_CASES = {
+    "bands": (dict(DIST, label="부채비율", band=DEBT_BAND), "c9014a7c253af943"),
+    "given-texts": (
+        dict(DIST, label="부채비율", band=DEBT_BAND, q1_text="a", median_text="b", q3_text="c"),
+        "2d4d914d3a214ebc",
+    ),
+    "no-band": (dict(DIST, label="회전율", band=None), "20d6d3440414a872"),
+}
+
+
+@pytest.mark.parametrize(("kw", "digest"), DIST_CASES.values(), ids=DIST_CASES.keys())
+def test_dist_strip_svg_is_byte_stable(kw, digest):
+    """업종·시장 분포 카드 그림 — 그림을 고치는 커밋만 이 값을 바꾼다."""
+    assert _digest(dist_strip_svg(**kw)) == digest
+
+
+def test_signal_order_is_judged_colours_first_and_shared():
+    """범례·MCP 개수·배지가 한 순서를 쓴다 — 나쁜 쪽부터 줄 세우지 않는다."""
+    from fin_checkup.mcp.core import SIGNAL_ORDER as mcp_order
+    from fin_checkup.metrics.signals import SIGNAL_ORDER
+    from fin_checkup.site.charts import BADGE_ORDER
+    from fin_checkup.site.groups import SIGNAL_ORDER as site_order
+
+    assert SIGNAL_ORDER == (
+        Signal.GREEN, Signal.YELLOW, Signal.RED, Signal.NEUTRAL, Signal.NOT_APPLICABLE, Signal.UNKNOWN,
+    )
+    assert mcp_order is site_order is BADGE_ORDER is SIGNAL_ORDER

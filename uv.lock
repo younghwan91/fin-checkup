@@ -455,7 +455,7 @@ wheels = [
 
 [[package]]
 name = "fin-checkup"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
@@ -499,7 +499,7 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.21" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0,<3" },
     { name = "pandas", marker = "extra == 'ui'", specifier = ">=2.2.0" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "playwright", marker = "extra == 'dev'", specifier = ">=1.40.0" },

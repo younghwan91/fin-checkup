@@ -103,6 +103,22 @@ async def test_search_by_name(service, cache):
     assert [c.corp_name for c in service.search("삼성")] == ["삼성전자"]
 
 
+async def test_resolve_counts_every_match_not_just_the_candidates_shown(service, cache):
+    from fin_checkup.service import CANDIDATE_LIMIT
+
+    cache.save_corp_codes(
+        [
+            CorpCode(corp_code=f"c{i}", corp_name=f"삼성스팩{i:02d}호", stock_code=f"9{i:05d}")
+            for i in range(12)
+        ]
+        + [SAMSUNG]
+    )
+    found = service.resolve("삼성")
+    assert found.corp is None and found.total == 13
+    assert len(found.candidates) == CANDIDATE_LIMIT and found.candidates[0].corp_name == "삼성전자"
+    assert service.resolve("삼성전자").corp == SAMSUNG
+
+
 async def test_search_empty_keyword(service):
     assert service.search("   ") == []
 
@@ -304,6 +320,26 @@ async def test_backfill_precomputes_metric_values(service, cache):
     assert cache.metric_values_count(2024) == 0
     done = service.backfill_metric_values(2024)
     assert done == 7
+    assert cache.metric_values_count(2024) == 7
+
+
+async def test_backfill_writes_metric_values_once_per_batch(service, cache, monkeypatch):
+    """회사마다 쓰지 않고 묶음마다 한 번 쓴다 (`Cache.save_metric_values_bulk`)."""
+    _seed_industry(cache, 6)
+    cache.save_company(_company("00126380"))
+    cache.save_statements(statements(2024, 1000.0))
+    writes: list[int] = []
+    bulk = cache.save_metric_values_bulk
+
+    def counted(year, values):
+        writes.append(len(values))
+        return bulk(year, values)
+
+    monkeypatch.setattr(cache, "save_metric_values_bulk", counted)
+
+    assert service.backfill_metric_values(2024, batch=3) == 7
+
+    assert writes == [3, 3, 1], "7곳을 3곳 묶음으로 — 쓰기 세 번"
     assert cache.metric_values_count(2024) == 7
 
 

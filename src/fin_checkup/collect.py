@@ -27,10 +27,11 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
-from datetime import date
-from typing import Any
+from datetime import date, timedelta
+from functools import partial
+from typing import Any, TypeVar
 
 import httpx
 
@@ -139,6 +140,196 @@ def _safe(message: str, settings: Settings) -> str:
     return _KEY_IN_URL.sub(r"\1***", message)
 
 
+T = TypeVar("T")
+
+#: `_Run.attempt` 가 예산이 모자라 부르지 않았거나 실패를 세고 넘어갔다는 표시.
+#: None 은 '없음' 이라는 정상 결과라 따로 둔다.
+_NO_RESULT: Any = object()
+
+
+@dataclass
+class _Run:
+    """수집 한 번의 멈춤 규약 — 예산·시간·오류를 한곳에서 본다. 개황·분기·연간 단계가 같이 쓴다.
+
+    단계마다 따로 적으면 한 단계에서만 빠진다(시간 제한을 연간 루프에서만 보던 #186).
+    """
+
+    service: CheckupService
+    summary: CollectSummary
+    progress: Callable[[str], None]
+    clock: Callable[[], float]
+    #: 이 시각(`clock` 기준)을 넘으면 멈춘다. None 이면 시간 제한 없음.
+    deadline: float | None
+    #: 연달아 난 오류 수. 호출 하나가 성공하면 0 으로 돌아간다 (단계가 바뀌어도 이어 센다).
+    errors_in_row: int = 0
+
+    def fits(self, calls: int) -> bool:
+        """호출을 이만큼 더 해도 예산 안인지 본다.
+
+        Args:
+            calls: 더 할 호출 수.
+
+        Returns:
+            예산 안이면 True.
+        """
+        return self.service.calls_made + calls <= self.summary.budget
+
+    def out_of_time(self) -> bool:
+        """시간 제한을 넘었으면 `STOP_TIME` 을 적고 True.
+
+        Returns:
+            시간이 다 됐으면 True.
+        """
+        if self.deadline is not None and self.clock() >= self.deadline:
+            self.summary.stopped = STOP_TIME
+            return True
+        return False
+
+    def each(self, items: Iterable[T], *, timed: bool = True) -> Iterator[T]:
+        """항목을 하나씩 내주다가, 이미 멈췄거나 시간이 다 되면 그친다. 단계의 루프는 이것으로 돈다.
+
+        시간을 항목마다 여기서 보므로, 새 단계가 시간 확인을 빠뜨릴 수 없다.
+
+        Args:
+            items: 차례로 볼 항목.
+            timed: False 면 멈췄는지만 본다 (호출을 직접 하지 않는 바깥 루프 — 시계를 더 읽지 않게).
+
+        Yields:
+            아직 멈추지 않았을 때의 다음 항목.
+        """
+        for item in items:
+            if self.summary.stopped or (timed and self.out_of_time()):
+                return
+            yield item
+
+    async def attempt(self, label: str, work: Callable[[], Awaitable[T]], calls: int = 1) -> T:
+        """DART 호출 하나를 예산 안에서 기다린다. 못 했으면 `_NO_RESULT` — 다음 `each` 가 멈출지 정한다.
+
+        Args:
+            label: 오류 메시지 앞에 붙일 대상 이름.
+            work: 부를 `CheckupService` 호출.
+            calls: 이 호출이 쓸 수 있는 DART 호출 수 (예산 확인용).
+
+        Returns:
+            호출의 결과. 예산이 모자랐으면(`STOP_BUDGET`) 부르지 않고 `_NO_RESULT`. DART·HTTP 오류였으면
+            세고 `_NO_RESULT` (인증키 문제이거나 오류가 연달아 한도에 닿았으면 `STOP_ERRORS`).
+
+        Raises:
+            RateLimitExceeded: status 020 — 세지 않고 그대로 올린다.
+            CallBudgetExhausted: 예산을 넘는 요청 — 세지 않고 그대로 올린다.
+        """
+        if not self.fits(calls):
+            self.summary.stopped = STOP_BUDGET
+            return _NO_RESULT
+        try:
+            result = await work()
+        except (RateLimitExceeded, CallBudgetExhausted):
+            raise
+        except (DartError, httpx.HTTPError) as exc:
+            self.summary.failed += 1
+            self.errors_in_row += 1
+            line = f"{label}: {type(exc).__name__} {_safe(str(exc), self.service.settings)}"
+            self.summary.errors.append(line)
+            self.progress(f"  !! {line}")
+            if getattr(exc, "status", "") in KEY_STATUSES or self.errors_in_row >= MAX_ERRORS_IN_ROW:
+                self.summary.stopped = STOP_ERRORS
+            return _NO_RESULT
+        self.errors_in_row = 0
+        return result
+
+
+async def _listed_companies(run: _Run, limit: int) -> list[CorpCode]:
+    """상장사 목록. 시장 구분을 모르는 회사(새 상장사)는 기업개황부터 받아 상장사인지 본다.
+
+    Args:
+        run: 이번 수집의 멈춤 규약.
+        limit: 0 이 아니면 앞에서부터 이만큼만.
+
+    Returns:
+        종목코드 순 상장사. 멈췄으면 그때까지 확인한 데까지.
+    """
+    stock = run.service.cache.list_stock_corp_codes()
+    listed: list[CorpCode] = [corp for corp, market in stock if market in _LISTED]
+    for corp in run.each(corp for corp, market in stock if market is None):
+        company = await run.attempt(
+            f"{corp.corp_name} 기업개황", partial(run.service.ensure_company, corp.corp_code)
+        )
+        if company is _NO_RESULT:
+            continue
+        if company is not None:
+            run.summary.companies += 1
+            if company.market is not None and company.market.value in _LISTED:
+                listed.append(corp)
+    listed.sort(key=lambda c: (c.stock_code, c.corp_code))
+    return listed[:limit] if limit else listed
+
+
+async def _collect_quarters(run: _Run, listed: list[CorpCode], today: date) -> None:
+    """최근 분기 주요계정이 없는 상장사를 `MULTI_ACCOUNT_BATCH` 곳씩 묶어 묻는다.
+
+    100곳에 1회라 분기 하나에 ~28회. 연간 수집이 예산을 다 쓰기 전에 먼저 한다.
+
+    Args:
+        run: 이번 수집의 멈춤 규약.
+        listed: 상장사.
+        today: 기준 날짜 (어느 분기를 볼지 정한다).
+    """
+    cache, summary = run.service.cache, run.summary
+    # 바깥 루프는 멈췄는지만 본다 — 멈춘 뒤엔 다음 분기를 `quarter_reports` 에 올리지 않는다.
+    for q_year, q_code in run.each(interim_targets(today), timed=False):
+        have = cache.corp_codes_with_key_accounts(q_year, q_code)
+        ask = [c.corp_code for c in listed if c.corp_code not in have]
+        summary.quarter_reports.append(f"{q_year}-{q_code.value}")
+        for start in run.each(range(0, len(ask), MULTI_ACCOUNT_BATCH)):
+            batch = ask[start : start + MULTI_ACCOUNT_BATCH]
+            rows = await run.attempt(
+                f"분기 주요계정 {q_year} {q_code.label}",
+                partial(run.service.fetch_key_accounts, batch, q_year, q_code),
+            )
+            if rows is _NO_RESULT:
+                continue
+            summary.quarter_fetched += cache.save_key_accounts(rows)
+    if summary.quarter_reports:
+        reports = ", ".join(summary.quarter_reports)
+        run.progress(f"최근 분기 주요계정 {reports} — 새로 받은 회사 {summary.quarter_fetched:,}곳")
+
+
+async def _collect_annual(run: _Run, pairs: list[tuple[CorpCode, int]], ttl: timedelta) -> None:
+    """재무가 없는 (상장사, 연도) 조합을 차례로 묻는다. 빈 응답 기록이 TTL 안이면 건너뛴다.
+
+    Args:
+        run: 이번 수집의 멈춤 규약.
+        pairs: 재무가 없는 (상장사, 사업연도) 조합.
+        ttl: 빈 응답 기록을 믿는 기간.
+    """
+    cache, summary = run.service.cache, run.summary
+    for i, (corp, year) in run.each(enumerate(pairs, start=1)):
+        ask = [
+            fs
+            for fs in (FsDiv.CFS, FsDiv.OFS)
+            if not cache.is_known_miss(corp.corp_code, year, ReportCode.ANNUAL, fs, ttl=ttl)
+        ]
+        if not ask:
+            summary.skipped += 1
+            continue
+        fin = await run.attempt(
+            f"{corp.corp_name} {year}",
+            partial(run.service.get_financials, corp.corp_code, year, miss_ttl=ttl),
+            calls=len(ask),
+        )
+        if fin is _NO_RESULT:
+            continue
+        if fin is None:
+            summary.empty += 1
+        else:
+            summary.fetched += 1
+        if i % 100 == 0:
+            run.progress(
+                f"[{i:,}/{len(pairs):,}] 수집 {summary.fetched} · 없음 {summary.empty} · "
+                f"건너뜀 {summary.skipped} · 실패 {summary.failed} · 호출 {run.service.calls_made:,}"
+            )
+
+
 async def collect(
     cache: Cache,
     settings: Settings,
@@ -174,107 +365,24 @@ async def collect(
     service.call_limit = allowed
     ttl = service.miss_ttl(today)
     summary = CollectSummary(years=years, budget=allowed, miss_ttl_days=ttl.days)
-    deadline = None if not max_seconds else clock() + max_seconds
-    errors_in_row = 0
+    run = _Run(service, summary, progress, clock, deadline=clock() + max_seconds if max_seconds else None)
     # 회사·연도마다 새 연결(TCP·TLS)을 맺지 않도록 이번 수집 내내 연결 풀 하나를 같이 쓴다. 닫는 건 finally.
     http = httpx.AsyncClient(timeout=settings.dart_timeout)
     service.http = http
 
-    def fits(calls: int) -> bool:
-        """호출을 이만큼 더 해도 예산 안인지 본다.
-
-        Args:
-            calls: 더 할 호출 수.
-
-        Returns:
-            예산 안이면 True.
-        """
-        return service.calls_made + calls <= allowed
-
-    def failed(label: str, exc: Exception) -> bool:
-        """오류 하나를 세고, 멈춰야 하면 True.
-
-        Args:
-            label: 오류 메시지 앞에 붙일 대상 이름.
-            exc: 난 예외.
-
-        Returns:
-            인증키 문제이거나 오류가 연달아 한도에 닿아 멈춰야 하면 True.
-        """
-        nonlocal errors_in_row
-        summary.failed += 1
-        errors_in_row += 1
-        line = f"{label}: {type(exc).__name__} {_safe(str(exc), settings)}"
-        summary.errors.append(line)
-        progress(f"  !! {line}")
-        status = getattr(exc, "status", "")
-        if status in KEY_STATUSES or errors_in_row >= MAX_ERRORS_IN_ROW:
-            summary.stopped = STOP_ERRORS
-            return True
-        return False
-
     try:
-        if fits(1):
-            try:
-                summary.corp_codes_refreshed = await service.ensure_corp_codes()
-            except RateLimitExceeded:
-                raise
-            except (DartError, httpx.HTTPError) as exc:
-                # 매핑 갱신이 실패해도 가진 목록으로 계속한다 (새 상장사만 하루 늦어진다).
-                if failed("corp_code 갱신", exc):
-                    return summary
-
-        stock = cache.list_stock_corp_codes()
-        listed: list[CorpCode] = [corp for corp, market in stock if market in _LISTED]
-        for corp, market in stock:
-            if market is not None:
-                continue
-            if not fits(1):
-                summary.stopped = STOP_BUDGET
-                break
-            try:
-                company = await service.ensure_company(corp.corp_code)
-            except (RateLimitExceeded, CallBudgetExhausted):
-                raise
-            except (DartError, httpx.HTTPError) as exc:
-                if failed(f"{corp.corp_name} 기업개황", exc):
-                    break
-                continue
-            errors_in_row = 0
-            if company is not None:
-                summary.companies += 1
-                if company.market is not None and company.market.value in _LISTED:
-                    listed.append(corp)
-        listed.sort(key=lambda c: (c.stock_code, c.corp_code))
-        if limit:
-            listed = listed[:limit]
-        summary.listed = len(listed)
-
-        # 최근 분기 주요계정 — 100곳에 1회라 분기 하나에 ~28회. 연간 수집이 예산을 다 쓰기 전에 먼저.
-        for q_year, q_code in interim_targets(today):
-            have = cache.corp_codes_with_key_accounts(q_year, q_code)
-            ask = [c.corp_code for c in listed if c.corp_code not in have]
-            summary.quarter_reports.append(f"{q_year}-{q_code.value}")
-            for start in range(0, len(ask), MULTI_ACCOUNT_BATCH):
-                if not fits(1):
-                    summary.stopped = STOP_BUDGET
-                    break
-                batch = ask[start : start + MULTI_ACCOUNT_BATCH]
-                try:
-                    rows = await service.fetch_key_accounts(batch, q_year, q_code)
-                except (RateLimitExceeded, CallBudgetExhausted):
-                    raise
-                except (DartError, httpx.HTTPError) as exc:
-                    if failed(f"분기 주요계정 {q_year} {q_code.label}", exc):
-                        break
-                    continue
-                errors_in_row = 0
-                summary.quarter_fetched += cache.save_key_accounts(rows)
-            if summary.stopped:
+        if run.fits(1):
+            refreshed = await run.attempt("corp_code 갱신", service.ensure_corp_codes)
+            if refreshed is not _NO_RESULT:
+                summary.corp_codes_refreshed = refreshed
+            elif summary.stopped:
                 return summary
-        if summary.quarter_reports:
-            reports = ", ".join(summary.quarter_reports)
-            progress(f"최근 분기 주요계정 {reports} — 새로 받은 회사 {summary.quarter_fetched:,}곳")
+            # 매핑 갱신이 실패해도 가진 목록으로 계속한다 (새 상장사만 하루 늦어진다).
+
+        listed = await _listed_companies(run, limit)
+        summary.listed = len(listed)
+        # 앞 단계에서 멈췄으면 아래 단계는 `run.each` 가 첫 항목에서 그친다.
+        await _collect_quarters(run, listed, today)
 
         pairs = [
             (corp, year)
@@ -288,42 +396,8 @@ async def collect(
             f"상장사 {len(listed):,}곳 · {', '.join(map(str, years))}년 중 재무 없는 조합 "
             f"{len(pairs):,}건 · 예산 {allowed:,}건 · 빈 응답 {ttl.days}일 믿음"
         )
-        if summary.stopped:
-            return summary
-
-        for i, (corp, year) in enumerate(pairs, start=1):
-            if deadline is not None and clock() >= deadline:
-                summary.stopped = STOP_TIME
-                break
-            ask = [
-                fs
-                for fs in (FsDiv.CFS, FsDiv.OFS)
-                if not cache.is_known_miss(corp.corp_code, year, ReportCode.ANNUAL, fs, ttl=ttl)
-            ]
-            if not ask:
-                summary.skipped += 1
-                continue
-            if not fits(len(ask)):
-                summary.stopped = STOP_BUDGET
-                break
-            try:
-                fin = await service.get_financials(corp.corp_code, year, miss_ttl=ttl)
-            except (RateLimitExceeded, CallBudgetExhausted):
-                raise
-            except (DartError, httpx.HTTPError) as exc:
-                if failed(f"{corp.corp_name} {year}", exc):
-                    break
-                continue
-            errors_in_row = 0
-            if fin is None:
-                summary.empty += 1
-            else:
-                summary.fetched += 1
-            if i % 100 == 0:
-                progress(
-                    f"[{i:,}/{len(pairs):,}] 수집 {summary.fetched} · 없음 {summary.empty} · "
-                    f"건너뜀 {summary.skipped} · 실패 {summary.failed} · 호출 {service.calls_made:,}"
-                )
+        # 앞에서 멈췄어도 `missing` 은 센다 — 세지 않으면 요약이 "남음 0" 으로 읽힌다.
+        await _collect_annual(run, pairs, ttl)
     except RateLimitExceeded:
         summary.stopped = STOP_QUOTA
     except CallBudgetExhausted:

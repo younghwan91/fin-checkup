@@ -58,6 +58,10 @@ uv run python -m fin_checkup.cli budget
 3. **선별적 재시도** — 인증키 오류처럼 다시 해도 같은 실패는 재시도하지 않는다.
    재시도가 예산을 태우는 가장 흔한 경로다.
 
+API `GET /checkup` 은 알림 워커와 같은 한도를 쓴다. 오늘 쓴 호출 + 이번 요청의 최대 호출(`years × 2 + 1`)이
+`DART_DAILY_QUOTA` 를 넘거나, 사업연도가 `default_fiscal_year() + 1` 보다 크면 DART 를 부르지 않고 캐시만 본다.
+응답의 `cache_only_reason` 에 그 이유가 실린다(#183). 요청자별 상한은 없다 — `/accounts` 이메일 미검증과 묶인 결정이다.
+
 전 상장사 재무는 증분으로 받는다 — 상장사 중 재무가 없는 (회사, 연도)만, 정한 호출 수 안에서
 (`src/fin_checkup/collect.py`). 예산·`020`·`--max-minutes` 에 닿으면 받은 데까지 남기고 0 으로 끝나고,
 다음 실행이 이어받는다. 평소엔 GitHub Actions 가 매일 돌린다(§7 "자동 수집").

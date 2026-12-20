@@ -1,16 +1,34 @@
 [build-system]
-requires = ["hatchling"]
+# 1.27: `license = "MIT"` 문자열(PEP 639)·license-files 를 읽는 첫 판.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "fin-checkup"
-version = "0.2.0"
-description = "DART 공시 기반 재무 건강검진 — 재무비율을 신호등으로, 위험 공시는 사실만"
-readme = "README.md"
-license = { text = "MIT" }
+version = "0.3.0"
+description = "DART 공시 기반 재무 건강검진 — 재무비율을 신호등으로, 위험 공시는 사실만 · Financial check-up of Korean listed companies from DART filings (MCP server, CLI)"
+# PyPI 긴 설명 — README.md 의 상대 링크를 버전 태그 주소로 바꾼 생성 파일(scripts/pypi_readme.py, --check 가 CI 에서 돈다).
+readme = { file = "README.pypi.md", content-type = "text/markdown" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Younghwan Chae" }]
-# 라이선스와 무관한 업로드 방지턱이다. PyPI에 올릴 계획이 없어 실수로 나가지 않게 막아둔다.
-classifiers = ["Private :: Do Not Upload"]
+keywords = ["dart", "opendart", "korea", "kospi", "kosdaq", "financial-statements", "financial-ratios", "mcp", "mcp-server"]
+classifiers = [
+    # 라이선스와 무관한 업로드 방지턱이다. 업로드는 되돌릴 수 없어, 오너가 PyPI 게시(pending publisher)를
+    # 설정하고 게시 워크플로가 들어오는 PR 에서 뺀다(tests/test_packaging.py 가 그때까지 남아 있게 막는다).
+    "Private :: Do Not Upload",
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Natural Language :: Korean",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    # CI 매트릭스(ci.yml test)가 실제로 도는 버전만 — tests/test_packaging.py 가 맞춰 본다.
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.13",
+    # 측정 도구다 — ":: Investment" 는 쓰지 않는다.
+    "Topic :: Office/Business :: Financial :: Accounting",
+]
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27.0",
@@ -50,11 +68,24 @@ dev = [
     "pyyaml>=6.0",
 ]
 mcp = [
-    "mcp>=2.3.0",
+    # 메이저가 바뀌면 import 경로가 바뀐 전례가 있다 — 잠금 없이 까는 uvx 사용자가 다음 메이저를 받지 않게.
+    "mcp>=2.3.0,<3",
 ]
+
+[project.urls]
+Homepage = "https://younghwan91.github.io/fin-checkup/"
+Repository = "https://github.com/younghwan91/fin-checkup"
+Documentation = "https://github.com/younghwan91/fin-checkup/blob/main/docs/agents.md"
+Issues = "https://github.com/younghwan91/fin-checkup/issues"
+Changelog = "https://github.com/younghwan91/fin-checkup/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fin_checkup"]
+
+# sdist 는 허용 목록이다 — 없으면 추적 파일 전부(docs·tests·plugins …)와 전역 gitignore 로만 빠지는
+# graphify-out(40MB)까지 담긴다. tests/test_packaging.py 가 목록과 크기를 본다.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/fin_checkup", "README.md", "README.en.md", "README.pypi.md", "LICENSE", "CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -84,6 +115,8 @@ ignore = ["UP042"]
 "src/fin_checkup/mcp/*.py" = ["E501"]
 # 설치 도우미 안내문도 같다 (사용자·에이전트가 그대로 읽는다).
 "src/fin_checkup/onboarding.py" = ["E501"]
+# 방법론 문서 생성기도 같다 — 문서의 문장이 그대로 코드에 있다.
+"scripts/methodology.py" = ["E501"]
 
 [tool.mypy]
 # CI 의 typecheck 잡이 쓴다(지금은 막지 않음 — 래칫 계획은 .github/workflows/ci.yml).

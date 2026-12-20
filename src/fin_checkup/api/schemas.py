@@ -8,14 +8,10 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.metrics.engine import MONEY, CheckupResult, Metric
 from fin_checkup.metrics.redflags import RedFlag
 from fin_checkup.service import Checkup
-
-DISCLAIMER = (
-    "본 응답은 공시 수치를 공개된 재무비율 공식으로 계산한 측정 결과입니다. "
-    "투자권유·투자자문이 아니며, 데이터 정확성 및 이용에 따른 손익에 책임지지 않습니다."
-)
 
 
 class MetricOut(BaseModel):
@@ -113,6 +109,8 @@ class CheckupOut(BaseModel):
     red_flags: list[RedFlagOut] = Field(default_factory=list)
     history: list[YearlyFigure] = Field(default_factory=list)
     counts: dict[str, int] = Field(default_factory=dict)
+    #: DART 에서 새로 받지 않고 캐시만 본 이유. None 이면 필요한 만큼 DART 에서 받았다.
+    cache_only_reason: str | None = None
     disclaimer: str = DISCLAIMER
 
     @classmethod

@@ -78,3 +78,15 @@ def test_default_currency_is_krw():
     assert checkup(fin("KRW")).currency == "KRW"
     assert Financials(corp_code="1", bsns_year=2024, reprt_code=ReportCode.ANNUAL,
                       fs_div=FsDiv.CFS).currency == "KRW"
+
+
+def test_foreign_currency_scale():
+    assert chart_scale([5e9], "JPY") == (1e9, "십억 JPY")
+    assert chart_scale([5e9], "USD") == (1e9, "십억 달러")
+    assert chart_scale([-5e6], "CNY") == (1e6, "백만 CNY")
+    assert chart_scale([5000], "JPY") == (1e3, "천 JPY")
+
+
+def test_negative_foreign_amount_sign():
+    assert format_money(-1.5e6, "USD", compact=False) == "-$1,500,000"
+    assert format_money(-1.5e6, "JPY", compact=False) == "-JPY 1,500,000"

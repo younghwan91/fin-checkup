@@ -47,6 +47,24 @@ def test_search_by_name_returns_listed_only(cache: Cache):
     assert len(names) == 2
 
 
+def test_search_by_name_puts_exact_then_prefix_then_contains_and_counts_all(cache: Cache):
+    """MCP `search_companies` 와 같은 순서 — 맞은 정도 → 이름 길이 → 이름순. 지표로 줄 세우지 않는다."""
+    cache.save_corp_codes(
+        [
+            CorpCode(corp_code="1", corp_name="제일삼성", stock_code="000001"),
+            CorpCode(corp_code="2", corp_name="삼성바이오로직스", stock_code="207940"),
+            CorpCode(corp_code="3", corp_name="삼성전자", stock_code="005930"),
+            CorpCode(corp_code="4", corp_name="삼성", stock_code="000004"),
+            CorpCode(corp_code="5", corp_name="삼성SDI", stock_code="006400"),
+        ]
+    )
+    names = [c.corp_name for c in cache.search_by_name("삼성")]
+    assert names == ["삼성", "삼성전자", "삼성SDI", "삼성바이오로직스", "제일삼성"]
+    assert [c.corp_name for c in cache.search_by_name("삼성", limit=2)] == ["삼성", "삼성전자"]
+    assert cache.count_by_name("삼성") == 5
+    assert cache.count_by_name("  ") == 0
+
+
 def test_save_corp_codes_replaces_previous_snapshot(cache: Cache):
     cache.save_corp_codes([CorpCode(corp_code="1", corp_name="옛이름", stock_code="000001")])
     cache.save_corp_codes([CorpCode(corp_code="1", corp_name="새이름", stock_code="000001")])
@@ -295,6 +313,23 @@ def test_reopening_purges_foreign_currency_money_metrics(tmp_path):
         assert values["fcf"] == [7.0]
         assert sorted(values["roe"]) == [10.0, 12.0]
         assert c.get_meta(_MIGRATION_FOREIGN_MONEY) == "done"
+
+
+def test_bulk_metric_values_replace_only_the_given_companies(tmp_path):
+    """묶음 쓰기도 회사 하나씩 갈아끼운 것과 같은 결과 — 빈 값은 지난 행만 지운다."""
+    with Cache(tmp_path / "m.duckdb") as c:
+        c.save_metric_values("A", 2024, {"roe": 1.0, "fcf": 2.0})
+        c.save_metric_values("B", 2024, {"roe": 3.0})
+        c.save_metric_values("C", 2024, {"roe": 4.0})
+        c.save_metric_values("A", 2023, {"roe": 9.0})
+
+        assert c.save_metric_values_bulk(2024, {"A": {"roe": 5.0}, "B": {}}) == 1
+        assert c.save_metric_values_bulk(2024, {}) == 0
+
+        rows = c.conn.execute(
+            "SELECT corp_code, bsns_year, metric_key, value FROM metric_values ORDER BY 1, 2, 3"
+        ).fetchall()
+    assert rows == [("A", 2023, "roe", 9.0), ("A", 2024, "roe", 5.0), ("C", 2024, "roe", 4.0)]
 
 
 def _listed(corp_code: str, name: str, stock_code: str, market: Market | None, industry: str = "264"):

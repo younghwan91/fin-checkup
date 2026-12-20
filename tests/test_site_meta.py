@@ -257,3 +257,87 @@ def test_pages_workflow_runs_the_seo_guard():
 
     workflow = (Path(__file__).parents[1] / ".github/workflows/pages.yml").read_text(encoding="utf-8")
     assert "fin_checkup.cli site check site-out" in workflow
+
+
+REPO_URL = "https://github.com/younghwan91/fin-checkup"
+REPO_FACT = "이 사이트의 계산 코드는 모두 공개돼 있습니다(MIT)"
+STAR_PHRASE = "쓸 만했다면 ⭐ 로 표시해 둘 수 있습니다"
+# ⭐ 를 말해도 되는 페이지 — 회사 숫자가 없는 곳만. 빨간불을 본 직후의 부탁이 되지 않게
+# 회사·섹터·지표·시장·비교 페이지에는 두지 않는다 (DESIGN.md R1, docs/REGULATORY.md).
+STAR_PAGES = frozenset({"index.html", "learn/index.html", "agents/index.html"})
+# 스타 요청으로 읽히는 말. "스타일·스타트" 는 아니다.
+STAR_ASK = re.compile(r"⭐|★|(?<![가-힣])스타(?![일트])|\bstar(?:s|red|ring)?\b", re.IGNORECASE)
+
+
+def visible_text(text: str) -> str:
+    """태그·속성을 뺀 본문 글자 + 사람이 읽는 속성(aria-label·title·alt)."""
+    attrs = " ".join(re.findall(r'\b(?:aria-label|title|alt)="([^"]*)"', text))
+    body = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.DOTALL)
+    return html.unescape(re.sub(r"<[^>]+>", " ", body) + " " + attrs)
+
+
+async def test_every_page_links_the_repo_for_stars(out):
+    """레포로 가는 길(머리글 아이콘 + 꼬리글 사실 문장)은 전 페이지에, ⭐ 구절은 허용 목록에만."""
+    pages = [p.relative_to(out).as_posix() for p in html_pages(out)]
+    assert STAR_PAGES <= set(pages)
+    for path in pages:
+        text = read(out, path)
+        assert f'class="fc-star" href="{REPO_URL}"' in text, path
+        assert 'aria-label="GitHub 소스 코드 보기 (MIT)"' in text, path
+        assert 'title="GitHub 소스 코드 보기 (MIT)"' in text, path
+        note = re.search(r'<p class="fc-star-note">(.*?)</p>', text, re.DOTALL)
+        assert note, path
+        assert REPO_FACT in note.group(1), path
+        assert f'href="{REPO_URL}/issues/new/choose"' in note.group(1), path
+        words = visible_text(text)
+        if path in STAR_PAGES:
+            assert STAR_PHRASE in words, path
+            assert len(STAR_ASK.findall(words)) == 1, path
+        else:
+            assert not STAR_ASK.search(words), f"{path}: {STAR_ASK.search(words).group(0)!r}"
+
+
+async def test_repo_links_send_only_the_origin(out):
+    """페이지 전체는 no-referrer, 레포 링크만 출처 도메인을 넘긴다 (DESIGN.md T6, docs/PRIVACY.md).
+
+    origin 은 `https://<사이트>/` 까지만 — 어느 회사 페이지에서 왔는지는 넘어가지 않는다.
+    """
+    anchor = re.compile(r"<a\b[^>]*>")
+    for p in html_pages(out):
+        path = p.relative_to(out).as_posix()
+        text = read(out, path)
+        assert '<meta name="referrer" content="no-referrer">' in text, path
+        for tag in anchor.findall(text):
+            to_repo = re.search(rf'href="{re.escape(REPO_URL)}(?:[/?#][^"]*)?"', tag)
+            has_origin = 'referrerpolicy="origin"' in tag
+            assert bool(to_repo) == has_origin, f"{path}: {tag}"
+
+
+async def test_static_json_has_no_star_request(out):
+    """정적 API·빌드 정보(JSON)는 기계가 읽는 응답이다 — 스타 요청 문구를 싣지 않는다."""
+    files = sorted(out.rglob("*.json"))
+    assert files
+    for f in files:
+        assert not STAR_ASK.search(f.read_text(encoding="utf-8")), f.relative_to(out).as_posix()
+
+
+def test_runtime_answers_have_no_star_request():
+    """MCP 도구 결과·서버 안내, API 응답, 알림 문구, 면책·표시 지침에 스타 요청이 없다.
+
+    도구 결과를 받은 에이전트가 사용자에게 스타를 부탁하게 되면 안 된다 — 레포 주소는 출처 링크로만.
+    """
+    from pathlib import Path
+
+    src = Path(__file__).parents[1] / "src/fin_checkup"
+    files = [
+        *sorted((src / "mcp").rglob("*.py")),
+        *sorted((src / "api").rglob("*.py")),
+        *sorted((src / "alerts").rglob("*.py")),
+        src / "disclaimer.py",
+        src / "presentation.py",
+        src / "service.py",
+    ]
+    assert len(files) > 6
+    for f in files:
+        hit = STAR_ASK.search(f.read_text(encoding="utf-8"))
+        assert not hit, f"{f.relative_to(src)}: {hit.group(0)!r}"
