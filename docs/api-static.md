@@ -48,7 +48,7 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 |---|---|
 | `key` · `label` · `category` | 지표 키(`debt_ratio` …) · 이름 · 묶음(수익성·안정성 …) |
 | `value` · `unit` | 값과 단위(`%`·`배`·`money`). 금액(`money`)의 통화는 `currency`. **값이 없으면 `null`** — 0 으로 채우지 않는다 |
-| `value_text` | 화면과 같은 표시 문자열(`66.67%`·`1.2조원`). 값이 없으면 `—` |
+| `value_text` | 화면과 같은 표시 문자열(`66.67%`·`1.2조원`). 값이 없으면 `—` 대신 상태를 적는다: ⚫ `데이터 없음`, 값 없는 ⊘ `판정 안 함`, 값 없이 판정된 신호는 사유(`적자 지속`·`흑자 전환`·`자본잠식` 등) |
 | `signal` | `key`(`green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `emoji`(🟢🟡🔴⚪⊘⚫) · `label` |
 | `formula` | 계산식 |
 | `thresholds` | `good` · `warn` · `higher_is_better`. 절대 기준이 없거나(⚪) 업종에 맞지 않으면(⊘) `null` |
@@ -66,6 +66,15 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 값 · 작년 · 비교군 중앙값 · 계산식 · 경계값) · 메모(⊘ 대신 볼 것, ⚫ 무엇이 없었는지) · 위험 신호 · 최근 위험 공시 ·
 출처·면책. 경계값 칸은 그 지표에 쓰인 경계를 기호로 줄인 것(`🟢 ≥7% · 🟡 ≥0% · 🔴 <0%`). 회사 HTML 은
 `<link rel="alternate" type="text/markdown" href="index.md">` 로 이 파일을 알린다. 에이전트용 사이트 안내는 `/llms.txt`.
+
+## `api/market/history.json` (2026-12 추가)
+
+시장 전체 집계 이력 — `schema_version` · `disclaimer` · `rows[]`(오래된 것부터). 한 줄은 `built_on` · `fiscal_year` ·
+`snapshot`(스냅샷 날짜, 없으면 null) · `git_sha`(그 빌드의 코드 — 숫자가 뛴 원인이 데이터인지 계산식인지 가린다) ·
+`companies` · `signals`(지표 → `green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown` 회사 수) · `median`(지표 →
+값이 있는 회사만의 중앙값, 표본이 모자라면 null). 숫자는 `/market/` 을 그리는 분포 그대로이고, 값이 없는 회사(⚫)는
+`unknown` 에만 센다 — 0 으로 채우지 않는다. 빌드가 라이브의 지난 파일을 받아 `signals`·`median` 이 바뀐 날만 한 줄
+붙인다(붙이기만 한다, `src/fin_checkup/site/history.py`). 2026-12 에 시작해서 그 전 기록은 없다.
 
 ## `data/disclosures.json` (빌드에 공시 파일을 넘겼을 때만)
 

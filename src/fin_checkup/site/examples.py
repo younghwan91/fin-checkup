@@ -8,7 +8,8 @@
    업종의 회사를 매출액 큰 순서로 보며 계산할 수 있는 첫 회사를 쓴다.
 
 매출액이 같으면 종목코드순. 원화가 아닌 회사는 빼서 금액 자릿수를 맞춘다.
-모집단은 이 빌드의 회사(`site.companies`).
+모집단은 기준 사업연도 숫자로 그린 회사(`site.current_companies`) — 예시 문장이 "<기준연도> 사업연도"
+라고 적는다.
 """
 
 from __future__ import annotations
@@ -68,7 +69,7 @@ def by_revenue(site: Site) -> list[CompanyEntry]:
     if _MEMO is not None and _MEMO[0] is site:
         return _MEMO[1]
     ranked = sorted(
-        (e for e in site.companies if e.checkup.result.currency == "KRW" and _revenue(e) is not None),
+        (e for e in site.current_companies if e.checkup.result.currency == "KRW" and _revenue(e) is not None),
         key=lambda e: (-(_revenue(e) or 0.0), e.stock_code),
     )
     _MEMO = (site, ranked)

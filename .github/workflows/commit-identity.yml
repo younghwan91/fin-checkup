@@ -14,8 +14,10 @@ name: Commit Identity Guard
 #
 # 외부 기여자: 이 가드가 막으려는 건 *레포 주인 세션*이 신원을 덮어쓰는 사고다. 포크에서 온 PR 의
 # 커밋은 기여자 본인의 신원이라 허용 목록에 있을 수 없다(2026-11-21 첫 외부 PR #69 가 그렇게 막혔다).
-# 그래서 포크 PR 은 통과시키고, main 에 push 된 커밋 중 허용 목록 밖인 것은 포크 PR 로 병합된
-# 커밋일 때만 통과시킨다. 이 레포 브랜치에서 만든 커밋은 여전히 허용 목록 그대로다.
+# 그래서 포크 PR 은 통과시키고, 허용 목록 밖 커밋은 포크 PR 로 병합된 커밋일 때만 통과시킨다 —
+# push 든 같은 레포 PR 이든. git flow 에선 포크 PR 이 develop 에 squash 로 들어가고, 그 커밋이
+# release/x.y.z → main PR 의 범위에 다시 나온다(2026-12-21 v0.3.0 PR 이 #198 커밋에 막혔다).
+# 이 레포 브랜치에서 만든 커밋은 여전히 허용 목록 그대로다.
 
 on:
   push:
@@ -94,7 +96,7 @@ jobs:
             exit 0
           fi
 
-          # 이 커밋이 포크에서 온 PR 로 병합된 것인지 (push 이벤트에서 외부 기여 커밋을 가려낸다)
+          # 이 커밋이 포크에서 온 PR 로 병합된 것인지 (push·같은 레포 PR 범위에 섞인 외부 기여 커밋을 가려낸다)
           from_fork_pr() {
             gh api "repos/$REPO/commits/$1/pulls" \
               --jq "[.[] | select(.merged_at != null and .head.repo.full_name != \"$REPO\")] | length" \
@@ -106,7 +108,7 @@ jobs:
             [ -z "$sha" ] && continue
             for email in "$author" "$committer"; do
               if ! echo "$ALLOWED" | grep -Fxq "$email"; then
-                if [ "${{ github.event_name }}" = "push" ] && from_fork_pr "$sha"; then
+                if from_fork_pr "$sha"; then
                   echo "${sha:0:8} 외부 기여(포크 PR 병합) 커밋: $email  ($subject)"
                   continue
                 fi
