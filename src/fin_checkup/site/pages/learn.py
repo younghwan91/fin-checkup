@@ -45,8 +45,16 @@ MEANINGS: dict[Signal, str] = {
     Signal.YELLOW: "주의 구간에 있어요. 경계값과 작년 값을 함께 보세요.",
     Signal.RED: "위험 구간에 있어요. 어떤 계산식으로 왜 그 구간인지 지표 옆에 적혀 있어요.",
     Signal.NEUTRAL: "값은 쟀지만 절대 기준이 없는 지표예요(업종마다 크게 다른 회전율 등).",
-    Signal.NOT_APPLICABLE: "이 업종에는 맞지 않아 판정하지 않는 지표예요. 대신 볼 것을 함께 적어요.",
-    Signal.UNKNOWN: "공시에서 필요한 계정을 찾지 못했어요. 0으로 채우지 않아요.",
+    Signal.NOT_APPLICABLE: (
+        "계산은 되지만 이 회사에는 뜻이 없어 판정하지 않는 지표예요"
+        "(업종에 맞지 않거나, 적자라 비율이 뜻을 잃는 경우). "
+        "이유와 대신 볼 것을 함께 적어요."
+    ),
+    Signal.UNKNOWN: (
+        "값을 낼 수 없는 지표예요 — 계정을 찾지 못했거나, "
+        "매출액 0·첫 사업연도·자본잠식처럼 계산이 성립하지 않는 경우예요. "
+        "이유를 함께 적고, 0으로 채우지 않아요."
+    ),
 }
 
 LEGEND = tuple(LegendItem(SignalView.of(signal), MEANINGS[signal]) for signal in Signal)

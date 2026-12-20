@@ -202,7 +202,7 @@ BULK_CHUNK = 2000
 #: (metrics.engine 의 MONEY 지표와 같아야 한다. storage 가 metrics 를 import 하지 않으려고 적어둔다.)
 _MONEY_METRIC_KEYS = ("operating_cash_flow", "fcf")
 _MIGRATION_FOREIGN_MONEY = "migrations.metric_values_foreign_money"
-#: 이자보상배율은 2026-11 까지 이자비용이 없으면 금융원가로 계산돼 대조군에 들어갔다(2024 상장사 94%).
+#: 이자보상배율은 2026-11 까지 이자비용이 없으면 금융원가로 계산돼 대조군에 들어갔다(2024 상장사 대부분, 96%).
 #: 이제 금융원가 대체값은 대조군에서 빠지므로 옛 값을 지우고 `cli backfill` 로 다시 채운다.
 _MIGRATION_INTEREST_SOURCE = "migrations.metric_values_interest_source"
 #: 매출채권회전율은 2026-11 까지 합계 태그(TradeAndOtherCurrentReceivables)를 먼저 잡아, 그 태그를
