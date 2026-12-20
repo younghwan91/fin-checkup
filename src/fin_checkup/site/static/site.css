@@ -700,6 +700,25 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-ch .fc-ch-band-label { font-size: 10px; }
 .fc-ch-edge { stroke: var(--ink-muted); stroke-width: 1; }
 
+/* 신호 자·작년→올해 덤벨·5년 선 (charts.signal_ruler_svg · dumbbell_svg · spark5_svg). viewBox 폭 340 으로 그리고
+   키우기만 한다 — 390px 화면에서 그림 글자가 11px 그대로. 업종은 회색, 이 회사는 신호 모양(● ▲ ■ ▬). ⚫ 는 점이 없다. */
+.fc-ru { max-width: 27.5rem; }
+.fc-ru-zone { fill: var(--sig); fill-opacity: .24; }
+.fc-ru-spark5 .fc-ru-zone { fill-opacity: .16; }
+.fc-ru-track { fill: var(--surface-sunk); stroke: var(--border); stroke-width: 1; }
+.fc-ru-track-none { fill: none; stroke: var(--sig-unknown); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fc-ru-mark { fill: var(--sig); stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
+.fc-ru-mark.sig-yellow { stroke: var(--sig-yellow-edge); stroke-width: 1.2; }
+.fc-ru-prev { fill: var(--surface); stroke: var(--ink-muted); stroke-width: 1.6; }
+.fc-ru-link { stroke: var(--ink-muted); stroke-width: 2; }
+.fc-ru-line { fill: none; stroke: var(--ink-muted); stroke-width: 1.5; }
+.fc-ru-dot { fill: var(--ink-muted); fill-opacity: .6; }
+.fc-ru-box { fill: var(--chart-box); stroke: var(--ink-muted); stroke-width: 1.2; }
+.fc-ru-median { stroke: var(--ink); stroke-width: 2; }
+.fc-ru-arrow { fill: none; stroke: var(--ink); stroke-width: 1.6; }
+.fc-ch .fc-ru-value, .fc-ch .fc-ru-latest { fill: var(--ink); font-weight: 650; }
+.fc-ch .fc-ru-zone-label { fill: var(--ink); }
+
 .fc-peer { margin: .65rem 0 0; }
 .fc-peer-head { font-size: .78rem; color: var(--ink-muted); margin-bottom: .25rem; }
 .fc-peer-head b { color: var(--ink); font-weight: 600; }

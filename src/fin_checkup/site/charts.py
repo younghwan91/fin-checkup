@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -26,11 +27,11 @@ from markupsafe import Markup
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.format import chart_scale, format_metric, format_money, format_value
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, CheckupResult, Metric, checkup
-from fin_checkup.metrics.peers import PeerStat, peer_position
+from fin_checkup.metrics.peers import MIN_PEERS, PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
 from fin_checkup.models import Financials
-from fin_checkup.presentation import NO_DATA_TEXT, value_text
+from fin_checkup.presentation import JUDGED_FALLBACK, NO_DATA_TEXT, band_text, judged_reason, value_text
 from fin_checkup.service import Checkup
 from fin_checkup.theme import SIGNAL_COLORS
 
@@ -763,7 +764,15 @@ def _band_segments(band: Band, lo: float, hi: float) -> list[tuple[float, float,
 
 
 def _edge_labels(
-    edges: list[float], lo: float, hi: float, x: Callable[[float], float], unit: str, currency: str
+    edges: list[float],
+    lo: float,
+    hi: float,
+    x: Callable[[float], float],
+    unit: str,
+    currency: str,
+    *,
+    width: float = STRIP_W,
+    rows: tuple[int, int] = (_TICK_ROW, _TICK_ROW_2),
 ) -> list[tuple[str, str, float, str, int]]:
     """경계값 이름표 (class, 글자, x, text-anchor, y). 경계값은 하나도 빼지 않는다.
 
@@ -778,10 +787,14 @@ def _edge_labels(
         x: 값 → 그림 x.
         unit: `MONEY` 또는 지표 단위.
         currency: 금액 통화.
+        width: 그림 폭(오른쪽 끝 이름표 자리). 기본은 분포 띠 폭.
+        rows: (윗줄 y, 겹칠 때 쓰는 아랫줄 y).
 
     Returns:
         (class, 글자, x, text-anchor, y) 이름표들.
     """
+    row, row_2 = rows
+
     def text(values: list[float]) -> str:
         """경계값 여럿을 '·' 로 이은 글자.
 
@@ -803,15 +816,15 @@ def _edge_labels(
     labels: list[tuple[str, str, float, str, int]] = []
     left = [e for e in edges if e <= lo]
     if left:
-        labels.append(("fc-ch-off", f"← 경계 {text(left)}", 0.0, "start", _TICK_ROW))
+        labels.append(("fc-ch-off", f"← 경계 {text(left)}", 0.0, "start", row))
     for group in groups:
         label = text(group)
         half = _label_width(label) / 2
         centre = sum(x(e) for e in group) / len(group)
-        labels.append(("fc-ch-tick", label, min(max(centre, half), STRIP_W - half), "middle", _TICK_ROW))
+        labels.append(("fc-ch-tick", label, min(max(centre, half), width - half), "middle", row))
     right = [e for e in edges if e >= hi]
     if right:
-        labels.append(("fc-ch-off", f"경계 {text(right)} →", float(STRIP_W), "end", _TICK_ROW))
+        labels.append(("fc-ch-off", f"경계 {text(right)} →", float(width), "end", row))
 
     def span(label: tuple[str, str, float, str, int]) -> tuple[float, float]:
         """이름표가 차지하는 가로 범위 (text-anchor 를 따른다).
@@ -829,10 +842,8 @@ def _edge_labels(
     placed: list[tuple[str, str, float, str, int]] = []
     for label in labels:
         a, b = span(label)
-        clash = any(
-            p[4] == _TICK_ROW and span(p)[0] < b + 4 and a - 4 < span(p)[1] for p in placed
-        )
-        placed.append((*label[:4], _TICK_ROW_2) if clash else label)
+        clash = any(p[4] == row and span(p)[0] < b + 4 and a - 4 < span(p)[1] for p in placed)
+        placed.append((*label[:4], row_2) if clash else label)
     return placed
 
 
@@ -1573,3 +1584,955 @@ def sector_heatmap_svg(rows: Sequence[SectorHeatRow]) -> Markup:
             )
     parts.append("</svg>")
     return Markup("".join(parts))
+
+
+# ── 신호 자 · 작년→올해 덤벨 · 5년 선 (viz 레인 R1) ─────────────────
+#
+# 한 지표의 "숫자 → 경계값 → 색" 을 한 축에 놓는다 (`viz/ui.md` S1·S2, `viz/ds.md` E1·E2·E6·E9).
+# - 구간 = 옅은 신호색 띠, 이 회사 = 신호 모양(● ▲ ■ ▬), 업종 = 회색(점·가운데 50% 상자·중앙값).
+# - ⚫ 는 점으로 그리지 않는다(0 자리에도, 어디에도).
+# - ⊘ 는 분포·자·5년 선 어디에도 올리지 않는다 — 함수가 None.
+# - 축은 지표마다(로그·대칭로그·선형). 업종 값 범위 밖은 지우지 않고 끝에 "N곳 밖" 으로 센다.
+# - viewBox 폭 340 기준 — 390px 화면에서 글자가 11px 그대로다(`.fc-ru` 최대 폭 27.5rem).
+
+#: 그림 폭(viewBox). 휴대폰 본문 폭에 맞춰 그리고 넓은 화면에서는 키우기만 한다.
+RULER_W = 340
+_RU_X0, _RU_X1 = 14.0, RULER_W - 14.0
+#: 업종 점을 하나씩(점 하나 = 1곳) 찍되 가운데 50% 상자·위치 문구는 쓰지 않는 표본 상한(미만). DS E1:
+#: n 5~9 에서는 "가운데 50% 위/안/아래" 판정이 부트스트랩으로 다섯에 하나꼴(21.8%) 뒤집힌다.
+RULER_BOX_MIN = 10
+#: 이 표본부터는 점 하나 = 5%(20개 분위 점), 축은 1~99% 로 자른다(DS E1·E2).
+RULER_QUANTILE_DOTS_MIN = 30
+#: 지표별 축(DS §1 의 '권하는 축'). (종류, 대칭로그의 선형 구간 폭). 없으면 선형.
+#: 로그축은 그릴 값이 모두 양수일 때만 쓰고, 아니면 대칭로그(폭 1)로 바꾼다.
+RULER_SCALES: dict[str, tuple[str, float]] = {
+    "debt_ratio": ("log", 0.0),
+    "current_ratio": ("log", 0.0),
+    "inventory_turnover": ("log", 0.0),
+    "receivable_turnover": ("log", 0.0),
+    "interest_coverage": ("symlog", 1.0),
+    "operating_income_growth": ("symlog", 10.0),
+    "net_income_growth": ("symlog", 10.0),
+    "operating_cash_flow": ("symlog", 1e9),
+    "fcf": ("symlog", 1e9),
+}
+_SPARK_LABEL = {
+    "no_year": "미수집",
+    "unit_suspect": "단위 의심",
+    "other_currency": "통화 다름",
+}
+
+
+@dataclass(frozen=True)
+class _Scale:
+    """값 → 그림 공간 변환. 같은 간격의 그림 공간이 같은 폭이다(DS E9)."""
+
+    kind: str
+    linthresh: float = 1.0
+
+    def t(self, v: float) -> float:
+        """값을 그림 공간으로.
+
+        Args:
+            v: 값.
+
+        Returns:
+            변환한 값.
+        """
+        if self.kind == "log":
+            return math.log10(v)
+        if self.kind == "symlog":
+            return math.copysign(math.log10(1 + abs(v) / self.linthresh), v)
+        return v
+
+    def inv(self, t: float) -> float:
+        """그림 공간을 값으로 되돌린다.
+
+        Args:
+            t: 변환한 값.
+
+        Returns:
+            원래 값.
+        """
+        if self.kind == "log":
+            return 10**t
+        if self.kind == "symlog":
+            return math.copysign(self.linthresh * (10 ** abs(t) - 1), t)
+        return t
+
+
+def _ruler_scale(key: str, values: Sequence[float], currency: str) -> _Scale:
+    """지표 key 와 그릴 값들로 축 종류를 고른다.
+
+    Args:
+        key: 지표 key.
+        values: 축에 놓일 값 전부(업종 값·경계값·이 회사·작년).
+        currency: 금액 통화 — 원화가 아니면 대칭로그 선형 구간을 1,000 분의 1 로.
+
+    Returns:
+        축.
+    """
+    kind, linthresh = RULER_SCALES.get(key, ("linear", 1.0))
+    if kind == "log" and any(v <= 0 for v in values):
+        return _Scale("symlog", 1.0)
+    if kind == "symlog" and linthresh >= 1e9 and currency != "KRW":
+        linthresh /= 1000
+    return _Scale(kind, linthresh)
+
+
+def _quantile(sorted_values: Sequence[float], f: float) -> float:
+    """선형 보간 분위수 — `statistics.quantiles(method="inclusive")` 와 같은 정의.
+
+    Args:
+        sorted_values: 오름차순 값(하나 이상).
+        f: 0~1.
+
+    Returns:
+        분위수.
+    """
+    pos = f * (len(sorted_values) - 1)
+    i = int(math.floor(pos))
+    j = min(i + 1, len(sorted_values) - 1)
+    return sorted_values[i] + (sorted_values[j] - sorted_values[i]) * (pos - i)
+
+
+@dataclass(frozen=True)
+class _RulerPeers:
+    """자에 그릴 대조군 — 값 목록이 있으면 점까지, 없으면 `PeerStat` 의 분위수만."""
+
+    n: int
+    scope: PeerScope
+    values: tuple[float, ...]
+    q1: float | None
+    median: float | None
+    q3: float | None
+    p10: float | None
+    p90: float | None
+
+    @property
+    def boxed(self) -> bool:
+        """가운데 50% 상자·중앙값·위치 문구를 쓸 만큼 큰가(DS E1).
+
+        Returns:
+            n 이 `RULER_BOX_MIN` 이상이고 사분위가 있으면 True.
+        """
+        return self.n >= RULER_BOX_MIN and self.q1 is not None and self.q3 is not None
+
+    @property
+    def scope_text(self) -> str:
+        """대조군 이름.
+
+        Returns:
+            "같은 업종" 또는 "전체 상장사".
+        """
+        return "전체 상장사" if self.scope is PeerScope.MARKET else "같은 업종"
+
+    def span(self) -> tuple[float, float] | None:
+        """축을 정할 대조군 범위 — n≥30 이면 1~99%, 그보다 작으면 최솟값~최댓값, 값이 없으면 10~90%.
+
+        Returns:
+            (왼쪽, 오른쪽) 값, 그릴 것이 없으면 None.
+        """
+        if self.values:
+            if self.n >= RULER_QUANTILE_DOTS_MIN:
+                return _quantile(self.values, 0.01), _quantile(self.values, 0.99)
+            return self.values[0], self.values[-1]
+        if self.p10 is not None and self.p90 is not None and self.boxed:
+            return self.p10, self.p90
+        return None
+
+    def dots(self) -> list[float]:
+        """점 자리 — n≥30 이면 20개 분위(점 하나 = 5%), 그보다 작으면 회사마다 하나.
+
+        Returns:
+            점 값들(오름차순).
+        """
+        if not self.values:
+            return []
+        if self.n >= RULER_QUANTILE_DOTS_MIN:
+            return [_quantile(self.values, (i + 0.5) / 20) for i in range(20)]
+        return list(self.values)
+
+
+def _ruler_peers(
+    metric: Metric, stat: PeerStat | None, peer_values: Sequence[float] | None
+) -> _RulerPeers | None:
+    """자에 그릴 대조군. ⊘·⚫·대체 계정 지표, `MIN_PEERS` 미만 표본은 그리지 않는다.
+
+    값 목록(`peer_values`, 자기 회사 제외)이 있으면 점·"N곳 밖" 을 그린다. `PeerStat` 만 있으면 사분위 상자와
+    10~90% 선만 그린다(n 5~9 는 아무것도 그리지 않는다 — 점이 없으면 상자도 그리지 않는 구간이다).
+
+    Args:
+        metric: 이 회사 지표.
+        stat: 대조군 분포(사분위·범위·표본 수).
+        peer_values: 대조군 값 목록.
+
+    Returns:
+        대조군, 그릴 것이 없으면 None.
+    """
+    if metric.signal is Signal.NOT_APPLICABLE or metric.proxy:
+        return None
+    values = tuple(sorted(v for v in (peer_values or ()) if v is not None and math.isfinite(v)))
+    n = len(values) if peer_values is not None else (stat.sample_size if stat else 0)
+    if n < MIN_PEERS:
+        return None
+    scope = stat.scope if stat is not None else PeerScope.INDUSTRY
+    if stat is not None and stat.q1 is not None and stat.q3 is not None:
+        q1, median, q3 = stat.q1, stat.median, stat.q3
+    elif values:
+        q1, _, q3 = statistics.quantiles(values, n=4, method="inclusive")
+        median = statistics.median(values)
+    else:
+        q1 = median = q3 = None
+    p10 = stat.p10 if stat is not None else None
+    p90 = stat.p90 if stat is not None else None
+    return _RulerPeers(n, scope, values, q1, median, q3, p10, p90)
+
+
+def _judged_band(metric: Metric) -> Band | None:
+    """구간 띠를 그릴 경계값 — 판정에 쓰인 경계만. ⚪·⊘·대체 계정 지표는 None.
+
+    Args:
+        metric: 지표.
+
+    Returns:
+        경계값, 띠를 그리지 않으면 None.
+    """
+    if metric.band is None or metric.proxy or metric.signal in (Signal.NEUTRAL, Signal.NOT_APPLICABLE):
+        return None
+    return metric.band
+
+
+@dataclass(frozen=True)
+class _RulerAxis:
+    """자·덤벨이 함께 쓰는 축 — 같은 인자로 만들면 두 그림의 x 가 같다."""
+
+    scale: _Scale
+    lo: float
+    hi: float
+
+    @property
+    def lo_value(self) -> float:
+        """왼쪽 끝 값.
+
+        Returns:
+            원래 값.
+        """
+        return self.scale.inv(self.lo)
+
+    @property
+    def hi_value(self) -> float:
+        """오른쪽 끝 값.
+
+        Returns:
+            원래 값.
+        """
+        return self.scale.inv(self.hi)
+
+    def side(self, v: float) -> int:
+        """값이 축 밖이면 그쪽.
+
+        Args:
+            v: 값.
+
+        Returns:
+            왼쪽 밖 -1, 안 0, 오른쪽 밖 1.
+        """
+        t = self.scale.t(v)
+        return -1 if t < self.lo else 1 if t > self.hi else 0
+
+    def x(self, v: float) -> float:
+        """값 → 그림 x. 축 밖은 끝에 붙인다.
+
+        Args:
+            v: 값.
+
+        Returns:
+            viewBox 안 x.
+        """
+        t = min(max(self.scale.t(v), self.lo), self.hi)
+        return _RU_X0 + (t - self.lo) / (self.hi - self.lo) * (_RU_X1 - _RU_X0)
+
+
+def _ruler_axis(
+    metric: Metric, peers: _RulerPeers | None, previous: float | None, currency: str
+) -> _RulerAxis:
+    """자·덤벨의 축. 대조군이 있으면 그 범위가 몸통이고, 너무 먼 값은 넣지 않고 끝에 화살표로 둔다.
+
+    `peer_strip` 과 같은 규칙(`_NEAR`) — 이 회사·작년 값은 범위 가까이 있을 때만, 경계값은 가까이 있거나
+    이 회사와 대조군 사이에 있을 때만 범위에 넣는다. 대조군이 없으면 경계값·이 회사·작년을 모두 넣는다.
+
+    Args:
+        metric: 이 회사 지표.
+        peers: 대조군.
+        previous: 작년 값.
+        currency: 금액 통화.
+
+    Returns:
+        축.
+    """
+    band = _judged_band(metric)
+    edges = _band_edges(band)
+    marks = [v for v in (metric.value, previous) if v is not None]
+    span = peers.span() if peers is not None else None
+    every = [*edges, *marks, *(peers.values if peers else ()), *(span or ())]
+    scale = _ruler_scale(metric.key, every, currency)
+
+    if span is None:
+        ts = [scale.t(v) for v in (*edges, *marks)] or [0.0]
+        lo, hi = min(ts), max(ts)
+    else:
+        lo, hi = scale.t(span[0]), scale.t(span[1])
+        tmarks = [scale.t(v) for v in marks]
+        for t in tmarks:
+            if _near(t, lo, hi):
+                lo, hi = min(lo, t), max(hi, t)
+        for e in edges:
+            te = scale.t(e)
+            between = any(min(t, lo) < te < max(t, hi) and not lo <= te <= hi for t in tmarks)
+            if _near(te, lo, hi) or between:
+                lo, hi = min(lo, te), max(hi, te)
+        for t in tmarks:
+            if _near(t, lo, hi):
+                lo, hi = min(lo, t), max(hi, t)
+    if hi - lo <= 1e-12:
+        half = abs(hi) * 0.5 or 1.0
+        lo, hi = lo - half, hi + half
+    pad = (hi - lo) * 0.06
+    return _RulerAxis(scale, lo - pad, hi + pad)
+
+
+def _ru_mark(signal: Signal, x: float, y: float, r: float) -> str:
+    """이 회사 신호 모양 — ● 정상 · ▲ 주의 · ■ 위험 · ▬ 측정값. 색은 `sig-<신호>` 클래스(CSS)로.
+
+    Args:
+        signal: 신호(⚫·⊘ 는 그리지 않는다).
+        x: 중심 x.
+        y: 중심 y.
+        r: 반지름 크기.
+
+    Returns:
+        SVG 조각.
+
+    Raises:
+        ValueError: ⚫·⊘ 를 점으로 그리려 할 때 — ⚫ 는 0 이 아니고, ⊘ 는 분포 밖이다.
+    """
+    if signal in (Signal.UNKNOWN, Signal.NOT_APPLICABLE):
+        raise ValueError(f"{signal.value} 는 그림 위 점으로 그리지 않는다")
+    cls = f"fc-ru-mark sig-{signal.value}"
+    if signal is Signal.GREEN:
+        return f'<circle class="{cls}" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}"/>'
+    if signal is Signal.YELLOW:
+        s = r * 1.25
+        return (
+            f'<polygon class="{cls}" points="{x:.1f},{y - s:.1f} {x + s:.1f},{y + s * 0.8:.1f} '
+            f'{x - s:.1f},{y + s * 0.8:.1f}"/>'
+        )
+    if signal is Signal.RED:
+        return (
+            f'<rect class="{cls}" x="{x - r:.1f}" y="{y - r:.1f}" width="{2 * r:.1f}" '
+            f'height="{2 * r:.1f}" rx="1.5"/>'
+        )
+    return (
+        f'<rect class="{cls}" x="{x - r * 1.3:.1f}" y="{y - r * 0.5:.1f}" width="{r * 2.6:.1f}" '
+        f'height="{r:.1f}" rx="1.5"/>'
+    )
+
+
+def _ru_arrow(side: int, y: float) -> str:
+    """축 밖 화살표 — 이 회사·작년 값이 그쪽 끝 너머에 있다.
+
+    Args:
+        side: -1 왼쪽, 1 오른쪽.
+        y: 줄 y.
+
+    Returns:
+        SVG 조각.
+    """
+    tip = RULER_W - 2.0 if side > 0 else 2.0
+    back = tip - 7 * side
+    return f'<path class="fc-ru-arrow" d="M{back:.1f},{y - 5:.1f}L{tip:.1f},{y:.1f}L{back:.1f},{y + 5:.1f}"/>'
+
+
+def _anchor(x: float, text: str) -> tuple[float, str]:
+    """이름표가 그림 밖으로 나가지 않는 자리.
+
+    Args:
+        x: 가리킬 x.
+        text: 이름표 글자.
+
+    Returns:
+        (x, text-anchor).
+    """
+    w = _label_width(text)
+    if x - w / 2 < 4:
+        return 4.0, "start"
+    if x + w / 2 > RULER_W - 4:
+        return RULER_W - 4.0, "end"
+    return x, "middle"
+
+
+def _ru_open(cls: str, cid: str, title: str, desc: str, height: float) -> list[str]:
+    """그림 여는 태그와 제목·설명(값을 글로 다 적는다).
+
+    Args:
+        cls: 그림 종류 클래스.
+        cid: 이스케이프 전 그림 id.
+        title: 제목.
+        desc: 설명.
+        height: viewBox 높이.
+
+    Returns:
+        SVG 조각 셋.
+    """
+    c = _esc(cid)
+    return [
+        f'<svg class="fc-ch fc-ru {cls}" viewBox="0 0 {RULER_W} {height:.0f}" role="img" '
+        f'aria-labelledby="{c}-t {c}-d" xmlns="http://www.w3.org/2000/svg">',
+        f'<title id="{c}-t">{_esc(title)}</title>',
+        f'<desc id="{c}-d">{_esc(desc)}</desc>',
+    ]
+
+
+def _ru_track(
+    parts: list[str],
+    metric: Metric,
+    axis: _RulerAxis,
+    y: float,
+    h: float,
+    currency: str,
+    avoid: Sequence[float] = (),
+) -> tuple[int, ...]:
+    """구간 띠(판정 지표) 또는 회색 트랙(⚪) 또는 점선 빈 트랙(⚫)과 경계값 이름표를 붙인다.
+
+    Args:
+        parts: SVG 조각들.
+        metric: 지표.
+        axis: 축.
+        y: 트랙 가운데 y.
+        h: 트랙 높이.
+        currency: 금액 통화.
+        avoid: 트랙 위에 모양이 놓일 x 들 — 구간 이름(정상·주의·위험)을 그 자리에 쓰지 않는다.
+
+    Returns:
+        경계값 이름표가 쓴 줄들의 y.
+    """
+    band = _judged_band(metric)
+    top = y - h / 2
+    if metric.signal is Signal.UNKNOWN:
+        parts.append(
+            f'<rect class="fc-ru-track-none" x="{_RU_X0:.1f}" y="{top:.1f}" '
+            f'width="{_RU_X1 - _RU_X0:.1f}" height="{h:.1f}" rx="{h / 2:.1f}"/>'
+        )
+        return ()
+    if band is None:
+        parts.append(
+            f'<rect class="fc-ru-track" x="{_RU_X0:.1f}" y="{top:.1f}" '
+            f'width="{_RU_X1 - _RU_X0:.1f}" height="{h:.1f}" rx="{h / 2:.1f}"/>'
+        )
+        return ()
+    lo, hi = axis.lo_value, axis.hi_value
+    segments = _band_segments(band, lo, hi)
+    for i, (a, b, signal) in enumerate(segments):
+        x0 = axis.x(a) + (1 if i else 0)
+        x1 = axis.x(b) - (1 if i < len(segments) - 1 else 0)
+        parts.append(
+            f'<rect class="fc-ru-zone sig-{signal.value}" x="{x0:.1f}" y="{top:.1f}" '
+            f'width="{max(x1 - x0, 0):.1f}" height="{h:.1f}" rx="2"/>'
+        )
+        lx = _zone_label_x(signal.label, x0, x1, avoid) if h >= 12 else None
+        if lx is not None:
+            parts.append(
+                f'<text class="fc-ru-zone-label" x="{lx:.1f}" y="{y + 4:.1f}" '
+                f'text-anchor="middle">{_esc(signal.label)}</text>'
+            )
+    edges = _band_edges(band)
+    for edge in edges:
+        if lo < edge < hi:
+            xe = axis.x(edge)
+            parts.append(
+                f'<line class="fc-ch-edge" x1="{xe:.1f}" x2="{xe:.1f}" '
+                f'y1="{top - 3:.1f}" y2="{top + h + 3:.1f}"/>'
+            )
+    row = int(top + h + 17)
+    labels = _edge_labels(
+        edges, lo, hi, axis.x, metric.unit, currency, width=RULER_W, rows=(row, row + 13)
+    )
+    for cls, text, lx, anchor, ly in labels:
+        parts.append(f'<text class="{cls}" x="{lx:.1f}" y="{ly}" text-anchor="{anchor}">{_esc(text)}</text>')
+    return tuple(sorted({ly for *_, ly in labels}))
+
+
+def _zone_label_x(label: str, x0: float, x1: float, avoid: Sequence[float]) -> float | None:
+    """구간 이름을 쓸 x — 가운데, 안 되면 왼쪽 끝·오른쪽 끝. 구간이 좁거나 모양과 겹치면 None.
+
+    Args:
+        label: 구간 이름.
+        x0: 구간 왼쪽 x.
+        x1: 구간 오른쪽 x.
+        avoid: 모양이 놓인 x 들(반지름 + 여백만큼 비운다).
+
+    Returns:
+        이름표 가운데 x, 쓸 자리가 없으면 None.
+    """
+    half = _label_width(label) / 2
+    if x1 - x0 < 2 * half + 12:
+        return None
+    for cx in ((x0 + x1) / 2, x0 + half + 5, x1 - half - 5):
+        if all(abs(cx - a) > half + 10 for a in avoid):
+            return cx
+    return None
+
+
+@dataclass(frozen=True)
+class SignalRuler:
+    """신호 자 — 그림과, 화면·머리 문장이 같이 쓸 사실들."""
+
+    svg: Markup
+    #: 그린 대조군 곳 수(없으면 0).
+    peer_count: int
+    #: 가운데 50% 위·안·아래. 대조군이 10곳 미만이거나(DS E1) 값이 없으면 None — 말하지 않는다.
+    position: PeerPosition | None
+    #: 축 밖으로 센 대조군 (왼쪽, 오른쪽) 곳 수.
+    outside: tuple[int, int] = (0, 0)
+
+
+def _fmt(value: float, metric: Metric, currency: str) -> str:
+    """본문과 같은 값 글자.
+
+    Args:
+        value: 값.
+        metric: 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        값 글자.
+    """
+    return format_value(value, metric.unit, currency)
+
+
+def signal_ruler_svg(
+    metric: Metric,
+    *,
+    chart_id: str,
+    stat: PeerStat | None = None,
+    peer_values: Sequence[float] | None = None,
+    delta: SelfDelta | None = None,
+    currency: str = "KRW",
+) -> SignalRuler | None:
+    """신호 자(full) — 경계 구간 띠 위에 이 회사 신호 모양, 위에 업종(회색 점·가운데 50% 상자·중앙값).
+
+    - ⊘ 이면 None. 판정하지 않는 지표를 분포 위에 올리면 판정처럼 읽힌다.
+    - ⚫ 이면 점선 빈 트랙에 점이 없다("데이터 없음 (0이 아님)"). 업종 분포는 그대로 그린다.
+    - 값 없이 판정된 신호(자본잠식·적자 지속 …)는 구간 띠만 있고 점이 없다 — 숫자가 없으니 자리가 없다.
+    - 대조군 표본(DS E1): 5곳 미만 그리지 않음 · 5~9 점만(위치 문구 없음) · 10~29 점 + 상자 ·
+      30 이상 20개 분위 점 + 상자.
+    - 축은 지표마다(`RULER_SCALES`). 대조군 범위(30곳 이상은 1~99%) 밖은 끝에 "← N곳 밖 · N곳 밖 →".
+    - `delta` 를 주면 작년 값도 축 범위에 넣는다 — 같은 인자로 `dumbbell_svg` 를 그리면 두 그림의 축이 같다.
+
+    Args:
+        metric: 이 회사 지표.
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+        stat: 대조군 분포(`Checkup.peers`). 사분위·중앙값은 여기 것을 쓴다 — JSON `peer.position` 과
+            같은 자리.
+        peer_values: 대조군 값 목록(자기 회사 제외). 있으면 점과 "N곳 밖" 을 그린다.
+        delta: 작년의 자기 자신(축 범위만 맞춘다).
+        currency: 금액 통화.
+
+    Returns:
+        신호 자, ⊘ 이면 None.
+    """
+    if metric.signal is Signal.NOT_APPLICABLE:
+        return None
+    peers = _ruler_peers(metric, stat, peer_values)
+    previous = delta.previous if delta is not None else None
+    axis = _ruler_axis(metric, peers, previous, currency)
+    value = metric.value
+    signal = metric.signal
+
+    body: list[str] = []
+    desc: list[str] = [f"경계값: {band_text(metric)}"]
+    y = 0.0
+    outside = (0, 0)
+    position: PeerPosition | None = None
+    if peers is not None:
+        dots = peers.dots()
+        if peers.n >= RULER_QUANTILE_DOTS_MIN and dots:
+            caption = f"{peers.scope_text} {peers.n:,}곳 · 점 하나 = 5%"
+        elif dots:
+            caption = f"{peers.scope_text} {peers.n:,}곳 · 점 하나 = 1곳"
+        elif peers.boxed:
+            caption = f"{peers.scope_text} {peers.n:,}곳 · 선 = 10~90%"
+        else:
+            caption = f"{peers.scope_text} {peers.n:,}곳 — 곳 수가 적어 분포를 그리지 않습니다"
+        if peers.boxed:
+            caption += " · 상자 = 가운데 50%"
+        body.append(f'<text class="fc-ru-caption" x="4" y="{y + 12:.0f}">{_esc(caption)}</text>')
+        y += 18
+        drawn = bool(dots) or peers.boxed
+        if drawn:
+            py = y + 12
+            body.append(f'<g class="fc-ru-peers"><title>{_esc(caption)}</title>')
+            if peers.boxed:
+                assert peers.q1 is not None and peers.q3 is not None
+                if not dots and peers.p10 is not None and peers.p90 is not None:
+                    body.append(
+                        f'<line class="fc-ch-whisker" x1="{axis.x(peers.p10):.1f}" '
+                        f'x2="{axis.x(peers.p90):.1f}" y1="{py:.1f}" y2="{py:.1f}"/>'
+                    )
+                x1, x3 = axis.x(peers.q1), axis.x(peers.q3)
+                body.append(
+                    f'<rect class="fc-ru-box" x="{x1:.1f}" y="{py - 7:.1f}" width="{max(x3 - x1, 1.5):.1f}" '
+                    f'height="14" rx="3"/>'
+                )
+            last_x, row = -99.0, 0
+            for d in dots:
+                if axis.side(d):
+                    continue
+                dx = axis.x(d)
+                row = (row + 1) % 3 if dx - last_x < 5 else 0
+                last_x = dx
+                dy = py + (0, -4, 4)[row]
+                body.append(f'<circle class="fc-ru-dot" cx="{dx:.1f}" cy="{dy:.1f}" r="2.4"/>')
+            if peers.boxed and peers.median is not None:
+                xm = axis.x(peers.median)
+                body.append(
+                    f'<line class="fc-ru-median" x1="{xm:.1f}" x2="{xm:.1f}" '
+                    f'y1="{py - 9:.1f}" y2="{py + 9:.1f}"/>'
+                )
+            body.append("</g>")
+            y += 24
+        if peers.values:
+            left = sum(1 for v in peers.values if axis.side(v) < 0)
+            right = sum(1 for v in peers.values if axis.side(v) > 0)
+            outside = (left, right)
+            if left or right:
+                if left:
+                    body.append(f'<text class="fc-ru-out" x="4" y="{y + 10:.0f}">← {left:,}곳 밖</text>')
+                if right:
+                    body.append(
+                        f'<text class="fc-ru-out" x="{RULER_W - 4}" y="{y + 10:.0f}" text-anchor="end">'
+                        f"{right:,}곳 밖 →</text>"
+                    )
+                y += 14
+        if peers.boxed:
+            assert peers.q1 is not None and peers.q3 is not None and peers.median is not None
+            desc.append(
+                f"{peers.scope_text} {peers.n:,}곳의 가운데 50%는 {_fmt(peers.q1, metric, currency)}"
+                f"~{_fmt(peers.q3, metric, currency)}, 중앙값 {_fmt(peers.median, metric, currency)}"
+            )
+            if value is not None:
+                position = peer_position(value, peers.q1, peers.q3)
+        elif dots:
+            desc.append(
+                f"{peers.scope_text} {peers.n}곳 — 점 하나가 한 곳. 곳 수가 적어 가운데 50%와 견주지 않습니다"
+            )
+        else:
+            desc.append(f"{peers.scope_text} {peers.n}곳 — 곳 수가 적어 분포를 그리지 않습니다")
+        if outside != (0, 0):
+            desc.append(f"그림 범위 밖 왼쪽 {outside[0]:,}곳, 오른쪽 {outside[1]:,}곳")
+
+    ty = y + 14
+    on_track = [axis.x(value)] if value is not None and signal is not Signal.UNKNOWN else []
+    rows = _ru_track(body, metric, axis, ty, 14, currency, on_track)
+    label_y = (max(rows) if rows else ty + 7) + 16
+    if value is not None and signal is not Signal.UNKNOWN:
+        side = axis.side(value)
+        mx = axis.x(value)
+        if side:
+            body.append(_ru_arrow(side, ty))
+        body.append(_ru_mark(signal, mx, ty, 7))
+        text = f"이 회사 {_fmt(value, metric, currency)}" + (" (축 밖)" if side else "")
+        lx, anchor = _anchor(mx, text)
+        far = " (그림 범위 밖)" if side else ""
+        desc.append(f"이 회사 {_fmt(value, metric, currency)} — {signal.label}{far}")
+    elif signal is Signal.UNKNOWN:
+        text, lx, anchor = "이 회사: 데이터 없음 (0이 아님)", 4.0, "start"
+        desc.append("이 회사: 데이터 없음 (0이 아님) — 점을 찍지 않습니다")
+    else:
+        reason = judged_reason(metric)
+        reason = "" if reason == JUDGED_FALLBACK else f" ({reason})"
+        text, lx, anchor = f"이 회사: 값 없이 {signal.label} 판정{reason}", 4.0, "start"
+        desc.append(f"이 회사: 숫자 없이 {signal.label} 판정{reason}")
+    if position is not None:
+        desc.append(f"이 회사 값은 {position.text}")
+    body.append(
+        f'<text class="fc-ru-value" x="{lx:.1f}" y="{label_y:.0f}" text-anchor="{anchor}">{_esc(text)}</text>'
+    )
+    body.append("</svg>")
+
+    title = f"{metric.label} {value_text(metric, currency)} — {signal.label}"
+    parts = _ru_open("fc-ru-full", chart_id, title, ". ".join(desc) + ".", label_y + 6)
+    return SignalRuler(
+        Markup("".join(parts + body)), peers.n if peers else 0, position, outside
+    )
+
+
+def dumbbell_svg(
+    metric: Metric,
+    delta: SelfDelta | None,
+    *,
+    chart_id: str,
+    stat: PeerStat | None = None,
+    peer_values: Sequence[float] | None = None,
+    currency: str = "KRW",
+) -> Markup | None:
+    """작년 → 올해 덤벨(DS E6) — 같은 구간 띠 위에 작년 빈 점, 올해 신호 모양, 둘을 잇는 선.
+
+    막대 높이로 견주지 않는다. "유의"·"크게" 같은 평가 말도 없다 — 두 값과 움직인 크기만.
+    `stat`·`peer_values` 는 축만 맞춘다(점은 그리지 않는다) — `signal_ruler_svg` 와 같은 인자를 주면
+    축이 같다.
+
+    Args:
+        metric: 올해 지표.
+        delta: 작년의 자기 자신(`Checkup.deltas`).
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+        stat: 대조군 분포(축 범위용).
+        peer_values: 대조군 값 목록(축 범위용).
+        currency: 금액 통화.
+
+    Returns:
+        SVG, ⊘·⚫·작년이나 올해 값이 없으면 None.
+    """
+    if (
+        delta is None
+        or metric.value is None
+        or metric.signal in (Signal.NOT_APPLICABLE, Signal.UNKNOWN)
+    ):
+        return None
+    peers = _ruler_peers(metric, stat, peer_values)
+    axis = _ruler_axis(metric, peers, delta.previous, currency)
+    ty = 30.0
+    body: list[str] = []
+    rows = _ru_track(body, metric, axis, ty, 10, currency)
+    xp, xc = axis.x(delta.previous), axis.x(metric.value)
+    sp, sc = axis.side(delta.previous), axis.side(metric.value)
+    body.append(f'<line class="fc-ru-link" x1="{xp:.1f}" x2="{xc:.1f}" y1="{ty:.1f}" y2="{ty:.1f}"/>')
+    for side in {sp, sc} - {0}:
+        body.append(_ru_arrow(side, ty))
+    body.append(f'<circle class="fc-ru-prev" cx="{xp:.1f}" cy="{ty:.1f}" r="5"/>')
+    body.append(_ru_mark(metric.signal, xc, ty, 6))
+    before = f"작년 {delta.before_text}" + (" (축 밖)" if sp else "")
+    after = f"올해 {delta.after_text}" + (" (축 밖)" if sc else "")
+    bx, ba = _anchor(xp, before)
+    body.append(
+        f'<text class="fc-ru-prev-label" x="{bx:.1f}" y="12" text-anchor="{ba}">{_esc(before)}</text>'
+    )
+    label_y = (max(rows) if rows else ty + 5) + 16
+    ax_, aa = _anchor(xc, after)
+    body.append(
+        f'<text class="fc-ru-value" x="{ax_:.1f}" y="{label_y:.0f}" text-anchor="{aa}">{_esc(after)}</text>'
+    )
+    body.append("</svg>")
+    title = f"{metric.label} 작년 → 올해"
+    desc = f"{delta.summary}. 경계값: {band_text(metric)}. 올해 신호: {metric.signal.label}."
+    return Markup("".join(_ru_open("fc-ru-dumbbell", chart_id, title, desc, label_y + 6) + body))
+
+
+@dataclass(frozen=True)
+class SparkYear:
+    """5년 선의 한 해 — 값이 없으면 그 이유를 글자로(0 으로 내리지 않는다)."""
+
+    year: int
+    #: 그해 신호. 수집 안 됨·단위 의심·통화 다름이면 None.
+    signal: Signal | None
+    #: 그릴 값. ⚫·⊘·값 없이 판정·수집 안 됨이면 None.
+    value: float | None
+    #: 칸 글자 — 값("13.07%") 또는 "미수집"·"데이터 없음"·"해당 없음"·"적자 지속" 같은 이유.
+    text: str
+
+
+def zone_spark_years(data: Checkup, years: int = 5) -> dict[str, tuple[SparkYear, ...]]:
+    """지표 key → 최근 `years` 개 사업연도(최신 포함)의 값·신호. 해마다 엔진을 한 번씩만 돌린다.
+
+    판정은 `signal_heatmap` 과 같다(그해 재무 + 작년 재무, 같은 업종) — 5년 선과 요약표 칸이 같은 신호를 낸다.
+
+    Args:
+        data: 회사 진단 결과.
+        years: 칸 수.
+
+    Returns:
+        지표 key → 해마다 한 칸. 재무 이력이 없으면 빈 dict.
+    """
+    if not data.history:
+        return {}
+    by_year = {f.bsns_year: f for f in data.history}
+    latest = max(by_year)
+    currency = by_year[latest].currency
+    span = range(latest - years + 1, latest + 1)
+    sector = data.result.sector
+    yearly = {
+        y: checkup(by_year[y], by_year.get(y - 1), sector=sector)
+        for y in span
+        if y in by_year and not by_year[y].unit_suspect
+    }
+    out: dict[str, tuple[SparkYear, ...]] = {}
+    for spec in METRIC_DEFS:
+        cells: list[SparkYear] = []
+        for y in span:
+            if y not in by_year:
+                cells.append(SparkYear(y, None, None, _SPARK_LABEL["no_year"]))
+                continue
+            if y not in yearly:
+                cells.append(SparkYear(y, None, None, _SPARK_LABEL["unit_suspect"]))
+                continue
+            m = yearly[y].by_key(spec.key)
+            if m is None:
+                cells.append(SparkYear(y, Signal.UNKNOWN, None, NO_DATA_TEXT))
+            elif m.signal is Signal.NOT_APPLICABLE:
+                cells.append(SparkYear(y, m.signal, None, Signal.NOT_APPLICABLE.label))
+            elif m.value is None:
+                text = NO_DATA_TEXT if m.signal is Signal.UNKNOWN else judged_reason(m)
+                text = "값 없이 판정" if text == JUDGED_FALLBACK else text
+                cells.append(SparkYear(y, m.signal, None, text))
+            elif m.unit == MONEY and by_year[y].currency != currency:
+                cells.append(SparkYear(y, None, None, _SPARK_LABEL["other_currency"]))
+            else:
+                cells.append(SparkYear(y, m.signal, m.value, value_text(m, currency)))
+        out[spec.key] = tuple(cells)
+    return out
+
+
+_SP_TOP, _SP_BOTTOM = 10.0, 58.0
+_SP_X0, _SP_X1 = 26.0, 282.0
+_SP_YEAR_Y = 76
+SPARK_H = 84
+
+
+def spark5_svg(
+    metric: Metric, points: Sequence[SparkYear], *, chart_id: str, currency: str = "KRW"
+) -> Markup | None:
+    """5년 선(S2 큰 판) — 배경에 올해 경계 구간 띠, 회색 선, 해마다 그해 신호 모양, 아래에 연도.
+
+    - 값이 없는 해는 선을 끊고 모양 없이 그 자리에 이유 글자("미수집"·"데이터 없음"·"해당 없음"·"적자 지속").
+      0 으로 내리거나 건너 잇지 않는다.
+    - 축 종류는 `RULER_SCALES`(지표별). 다른 해와 동떨어진 값 하나는 끝에 붙이고 화살표를 단다.
+    - ⊘(올해) 이면 None. ⚪ 은 띠 없이 선만.
+
+    Args:
+        metric: 올해 지표(경계값·단위·이름).
+        points: 해마다 한 칸(`zone_spark_years`), 오래된 해부터.
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+        currency: 금액 통화.
+
+    Returns:
+        SVG, ⊘ 이거나 칸이 없으면 None.
+    """
+    if metric.signal is Signal.NOT_APPLICABLE or not points:
+        return None
+    band = _judged_band(metric)
+    edges = _band_edges(band)
+    present = {i: p.value for i, p in enumerate(points) if p.value is not None}
+    scale = _ruler_scale(metric.key, [*edges, *present.values()], currency)
+    tvals = {i: scale.t(v) for i, v in present.items()}
+    tedges = [scale.t(e) for e in edges]
+
+    # 동떨어진 값(다른 값·경계값 범위 폭의 60% 넘게 밖)은 범위에 넣지 않고 끝에 붙인다.
+    pinned: set[int] = set()
+    if len(tvals) >= 3:
+        for i, t in tvals.items():
+            rest = [v for j, v in tvals.items() if j != i] + tedges
+            lo, hi = min(rest), max(rest)
+            if hi > lo and not _near(t, lo, hi):
+                pinned.add(i)
+    core = [t for i, t in tvals.items() if i not in pinned] + tedges or [0.0]
+    lo, hi = min(core), max(core)
+    if hi - lo <= 1e-12:
+        half = abs(hi) * 0.5 or 1.0
+        lo, hi = lo - half, hi + half
+    pad = (hi - lo) * 0.12
+    lo, hi = lo - pad, hi + pad
+
+    def ys(t: float) -> float:
+        """그림 공간 값 → y (범위 밖은 끝에).
+
+        Args:
+            t: 그림 공간 값.
+
+        Returns:
+            viewBox 안 y.
+        """
+        t = min(max(t, lo), hi)
+        return _SP_BOTTOM - (t - lo) / (hi - lo) * (_SP_BOTTOM - _SP_TOP)
+
+    n = len(points)
+
+    def xs(i: int) -> float:
+        """칸 → x.
+
+        Args:
+            i: 칸 번호.
+
+        Returns:
+            viewBox 안 x.
+        """
+        return (_SP_X0 + _SP_X1) / 2 if n == 1 else _SP_X0 + i * (_SP_X1 - _SP_X0) / (n - 1)
+
+    body: list[str] = []
+    if band is not None:
+        for a, b, signal in _band_segments(band, scale.inv(lo), scale.inv(hi)):
+            y0, y1 = ys(scale.t(b)), ys(scale.t(a))
+            body.append(
+                f'<rect class="fc-ru-zone sig-{signal.value}" x="0" y="{y0:.1f}" width="300" '
+                f'height="{max(y1 - y0, 0):.1f}"/>'
+            )
+        for e, te in zip(edges, tedges, strict=True):
+            if lo < te < hi:
+                ye = ys(te)
+                body.append(f'<line class="fc-ch-edge" x1="0" x2="300" y1="{ye:.1f}" y2="{ye:.1f}"/>')
+                body.append(
+                    f'<text class="fc-ch-tick" x="{RULER_W - 2}" y="{ye + 4:.1f}" text-anchor="end">'
+                    f"{_esc(_value_text(e, metric.unit, currency))}</text>"
+                )
+    segment: list[str] = []
+    for i in range(len(points)):
+        if i in tvals:
+            segment.append(f"{xs(i):.1f},{ys(tvals[i]):.1f}")
+            continue
+        if len(segment) > 1:
+            body.append(f'<polyline class="fc-ru-line" points="{" ".join(segment)}"/>')
+        segment = []
+    if len(segment) > 1:
+        body.append(f'<polyline class="fc-ru-line" points="{" ".join(segment)}"/>')
+    for i, p in enumerate(points):
+        x = xs(i)
+        last = i == n - 1
+        if i in tvals and p.signal is not None and p.signal not in (Signal.UNKNOWN, Signal.NOT_APPLICABLE):
+            t = tvals[i]
+            body.append(_ru_mark(p.signal, x, ys(t), 4.6 if last else 3.6))
+            if i in pinned:
+                up = t > hi
+                tip = 2.0 if up else _SP_BOTTOM + 6
+                base = tip + (4 if up else -4)
+                body.append(
+                    f'<path class="fc-ru-arrow" d="M{x - 4:.1f},{base:.1f}L{x:.1f},{tip:.1f}'
+                    f'L{x + 4:.1f},{base:.1f}"/>'
+                )
+        else:
+            body.append(
+                f'<text class="fc-ru-gap" x="{x:.1f}" y="{(_SP_TOP + _SP_BOTTOM) / 2 + 4:.1f}" '
+                f'text-anchor="middle">{_esc(p.text)}</text>'
+            )
+        cls = "fc-ru-year fc-ru-latest" if last else "fc-ru-year"
+        body.append(f'<text class="{cls}" x="{x:.1f}" y="{_SP_YEAR_Y}" text-anchor="middle">{p.year}</text>')
+    body.append("</svg>")
+
+    def cell(p: SparkYear) -> str:
+        """한 해를 글로.
+
+        Args:
+            p: 한 해.
+
+        Returns:
+            "2024 정상 13.07%" · "2022 미수집".
+        """
+        if p.value is not None and p.signal is not None:
+            return f"{p.year} {p.signal.label} {p.text}"
+        if p.signal is not None and p.signal not in (Signal.UNKNOWN, Signal.NOT_APPLICABLE):
+            return f"{p.year} {p.signal.label} ({p.text}, 값 없이 판정)"
+        return f"{p.year} {p.text}"
+
+    years = f"{points[0].year}~{points[-1].year}" if n > 1 else str(points[0].year)
+    title = f"{metric.label} {years}"
+    desc = f"{' · '.join(cell(p) for p in points)}. 경계값(올해 기준): {band_text(metric)}."
+    return Markup("".join(_ru_open("fc-ru-spark5", chart_id, title, desc, SPARK_H) + body))
