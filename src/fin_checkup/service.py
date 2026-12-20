@@ -28,7 +28,7 @@ from fin_checkup.metrics.peers import (
     self_delta,
 )
 from fin_checkup.metrics.redflags import RedFlag, detect_red_flags
-from fin_checkup.metrics.sector import Sector, peer_group_for, sector_for
+from fin_checkup.metrics.sector import SPLIT_PEER_GROUPS, Sector, peer_group_for, sector_for
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.metrics.units import mark_unit_suspects, pair_scale
 from fin_checkup.models import Company, CorpCode, Financials, FsDiv, Market, RawStatements, ReportCode
@@ -108,6 +108,9 @@ class CheckupService:
         self.calls_made = 0
         #: 정하면 이 수를 넘는 요청은 보내기 전에 `CallBudgetExhausted` 로 멈춘다.
         self.call_limit: int | None = None
+        #: (corp_code, 사업연도) → 금융회사로 판정되는가. 나눠 쓰는 묶음(`SPLIT_PEER_GROUPS`)의 대조군을
+        #: 고를 때 쓴다 — 사이트 빌드에서 같은 묶음 회사마다 묶음 전체를 다시 정규화하지 않으려고.
+        self._financial_side: dict[tuple[str, int], bool] = {}
 
     def _client(self) -> DartClient | None:
         """호출 수를 세는 DART 클라이언트를 만든다.
@@ -519,6 +522,10 @@ class CheckupService:
         industry_codes = [
             code for code in self.cache.list_by_industry(group) if code != company.corp_code
         ]
+        if group in SPLIT_PEER_GROUPS:
+            # 은행·금융지주는 은행·금융지주끼리, 비금융 지주는 비금융끼리 (`SPLIT_PEER_GROUPS`).
+            sides = self._financial_sides(industry_codes, bsns_year)
+            industry_codes = [code for code in industry_codes if sides.get(code) is sector.is_financial]
         # 대조군 금액은 원화다. 달러로 공시하는 기업의 FCF 를 거기 견주면 자릿수가 다르다.
         comparable = [m for m in result.metrics if _comparable(m, result.currency)]
 
@@ -554,6 +561,34 @@ class CheckupService:
             if stat is not None:
                 stats[metric.key] = stat
         return stats
+
+    def _financial_sides(self, corp_codes: list[str], bsns_year: int) -> dict[str, bool]:
+        """회사마다 그해 재무로 금융회사 판정을 받는가(`sector_for(...).is_financial`).
+
+        그해 사업보고서가 캐시에 없는 회사는 빠진다 — 대조군 값도 없다.
+
+        Args:
+            corp_codes: 볼 회사들.
+            bsns_year: 사업연도.
+
+        Returns:
+            corp_code → 금융회사면 True.
+        """
+        missing = [code for code in corp_codes if (code, bsns_year) not in self._financial_side]
+        if missing:
+            for code, raw in self.cache.get_statements_bulk(missing, bsns_year).items():
+                peer = self.cache.get_company(code)
+                sector = sector_for(
+                    peer.industry_code if peer else None,
+                    peer.corp_name if peer else None,
+                    normalize_statements(raw),
+                )
+                self._financial_side[(code, bsns_year)] = sector.is_financial
+        return {
+            code: self._financial_side[(code, bsns_year)]
+            for code in corp_codes
+            if (code, bsns_year) in self._financial_side
+        }
 
     def _collect_peer_values(
         self,
