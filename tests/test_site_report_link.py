@@ -37,7 +37,8 @@ async def test_every_company_page_links_a_prefilled_data_report(tmp_path):
     for page in pages:
         code = page.parent.name
         text = page.read_text(encoding="utf-8")
-        links = [html.unescape(h) for h in re.findall(r'href="([^"]*issues/new[^"]*)"', text)]
+        # 꼬리말의 일반 '문제 알리기'(issues/new/choose)는 모든 페이지에 있다 — 채운 양식은 그와 따로 하나.
+        links = [html.unescape(h) for h in re.findall(r'href="([^"]*issues/new\?[^"]*)"', text)]
         assert len(links) == 1, (code, links)
         url = urlsplit(links[0])
         assert f"{url.scheme}://{url.netloc}{url.path}" == ISSUE_NEW

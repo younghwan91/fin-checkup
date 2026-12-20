@@ -87,6 +87,7 @@ uvx pre-commit run --all-files              # 전체 파일에 한 번 돌려 �
 | `lint` | `uv run ruff check src tests scripts` | 막습니다 |
 | `test (3.11)` · `test (3.13)` | `uv run pytest -q` (한국어 글꼴을 깔고 그리기 테스트까지) | 막습니다 |
 | `mcpb` | Claude Desktop 번들을 만들어 띄워 봅니다 | 막습니다 |
+| `package` | 휠·소스 배포본을 만들어 `twine check` 로 검사하고, 잠금 없이 새 가상환경에 깔아 띄워 봅니다. `README.pypi.md` 가 `README.md` 와 어긋나면 `uv run python scripts/pypi_readme.py` 로 다시 만듭니다 | 아직 막지 않습니다 |
 | `check-identity` | 저장소 주인의 커밋 신원이 바뀌지 않았는지 봅니다. 포크에서 온 PR 은 기여자 본인의 이메일 그대로 통과합니다 | 막습니다 |
 | `typecheck` | `mypy src/fin_checkup` (설정은 `pyproject.toml` 의 `[tool.mypy]`) | 아직 막지 않습니다 |
 
