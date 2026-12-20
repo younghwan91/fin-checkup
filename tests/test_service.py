@@ -103,6 +103,22 @@ async def test_search_by_name(service, cache):
     assert [c.corp_name for c in service.search("삼성")] == ["삼성전자"]
 
 
+async def test_resolve_counts_every_match_not_just_the_candidates_shown(service, cache):
+    from fin_checkup.service import CANDIDATE_LIMIT
+
+    cache.save_corp_codes(
+        [
+            CorpCode(corp_code=f"c{i}", corp_name=f"삼성스팩{i:02d}호", stock_code=f"9{i:05d}")
+            for i in range(12)
+        ]
+        + [SAMSUNG]
+    )
+    found = service.resolve("삼성")
+    assert found.corp is None and found.total == 13
+    assert len(found.candidates) == CANDIDATE_LIMIT and found.candidates[0].corp_name == "삼성전자"
+    assert service.resolve("삼성전자").corp == SAMSUNG
+
+
 async def test_search_empty_keyword(service):
     assert service.search("   ") == []
 

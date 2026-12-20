@@ -23,13 +23,14 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 |---|---|
 | `schema_version` | 스키마 판. 필드를 빼거나 뜻을 바꿀 때만 오른다 (더하는 건 그대로) |
 | `disclaimer` · `built_on` · `fiscal_year` | 면책 문구 · 빌드 날짜(KST) · 데이터 사업연도 |
+| `source_code` | 계산식·경계값을 만든 코드의 저장소 주소 (MIT). `build.json` 에도 같은 값 (2026-12 추가) |
 | `companies[]` | `stock_code` · `name` · `market` · `json`(회사 파일 경로) · `page`(회사 페이지 경로), 종목코드순 |
 
 ## `api/c/<종목코드>.json`
 
 | 필드 | 뜻 |
 |---|---|
-| `schema_version` · `disclaimer` · `built_on` · `fiscal_year` | 위와 같다 |
+| `schema_version` · `disclaimer` · `built_on` · `fiscal_year` · `source_code` | 위와 같다 |
 | `summary_ko` | 측정 결과를 평이한 한국어 사실 문단으로 — 어느 보고서로 쟀는지, 신호 개수, 🔴·🟡 구간 지표와 값, ⊘·⚫ 지표, 위험 신호. 평가·권유는 없다 (`explain/summary.py`) |
 | `agent_guidance` | AI 에이전트가 이 값을 사람에게 전하는 법 — 고정 문장(영어), 모든 회사 같음 (`explain/agents.py`) |
 | `company` | `name` · `stock_code` · `corp_code` · `market` · `industry_code`(KSIC) · `peer_group`(KSIC 앞 두 자리, 업종 비교 단위) · `sector`(`general`·`financial`·`banking`·`real_estate` — `banking` 은 은행·증권·금융지주, 2026-11 추가) · `sector_label` · `page` |
