@@ -29,6 +29,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from fin_checkup import __version__
 from fin_checkup.mcp.settings import DEFAULT_BASE_URL, DEFAULT_TTL_SECONDS, McpSettings
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 #: 디스크 캐시 파일 상한. 회사 JSON 하나가 ~13KB 라 이 정도면 수 MB 다.
 DISK_CACHE_MAX_FILES = 400
-USER_AGENT = "fin-checkup-mcp/0.1 (+https://github.com/younghwan91/fin-checkup)"
+USER_AGENT = f"fin-checkup-mcp/{__version__} (+https://github.com/younghwan91/fin-checkup)"
 
 
 class SourceError(RuntimeError):

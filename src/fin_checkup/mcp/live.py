@@ -25,6 +25,7 @@ from typing import Any
 import httpx
 
 from fin_checkup.mcp.client import Fetched, NotFound, SiteSource, SourceError
+from fin_checkup.onboarding import SETUP_ANYWHERE
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +181,7 @@ class DartLiveSource:
         if not self.has_key:
             raise SourceError(
                 "DART 인증키가 설정되지 않아 DART 에서 받아 올 수 없습니다. 사용자가 직접 터미널에서 "
-                "`fin-checkup setup` 을 실행해 키를 넣고 클라이언트를 다시 시작하면 됩니다 (setup_guide 도구 참고). "
+                f"`{SETUP_ANYWHERE}` 을 실행해 키를 넣고 클라이언트를 다시 시작하면 됩니다 (setup_guide 도구 참고). "
                 "키를 채팅으로 받지 마세요."
             )
 
@@ -254,7 +255,7 @@ class DartLiveSource:
             ) from exc
         except DartError as exc:
             hint = (
-                " 인증키를 확인하세요 — 사용자가 직접 `fin-checkup setup --check` 를 실행하면 됩니다."
+                f" 인증키를 확인하세요 — 사용자가 직접 `{SETUP_ANYWHERE} --check` 를 실행하면 됩니다."
                 if exc.status in {"010", "011", "012", "901"}
                 else ""
             )

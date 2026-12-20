@@ -53,6 +53,8 @@ BUNDLE_FILES: dict[str, Path] = {
     "pyproject.toml": ROOT / "pyproject.toml",
     "uv.lock": ROOT / "uv.lock",
     "README.md": ROOT / "README.md",
+    # pyproject 의 readme(PyPI 긴 설명, scripts/pypi_readme.py 가 만든다) — 없으면 번들 빌드가 멈춘다.
+    "README.pypi.md": ROOT / "README.pypi.md",
     "LICENSE": ROOT / "LICENSE",
     "src/fin_checkup": ROOT / "src" / "fin_checkup",
 }
