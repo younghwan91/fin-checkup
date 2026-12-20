@@ -495,6 +495,35 @@ def latest_quarters(rows: list[KeyAccountRow]) -> dict[str, LatestQuarter]:
     return {corp: q for corp, (_, q) in best.items()}
 
 
+#: 분기보고서 차례 → 직전 사업연도 말부터 기준일까지의 개월 수(결산이 12개월일 때).
+_MONTHS_INTO_YEAR = {ReportCode.Q1: 3, ReportCode.HALF: 6, ReportCode.Q3: 9}
+
+
+def annual_period_months(quarter: LatestQuarter | None) -> int | None:
+    """사업보고서 한 기간의 길이(개월) — 분기보고서 기준일과 직전 사업연도 말의 간격으로 가른다.
+
+    사업보고서 API 는 기간 종료일을 주지 않는다. 6개월 결산 리츠(이리츠코크렙 등 18곳)는 반기보고서가
+    직전 사업연도 말 석 달 뒤에 나온다 — 그 회사의 '사업연도' 는 반년이고, 손익·현금흐름·회전율은 1년 값이
+    아니다. 판정은 바꾸지 않고 이 길이를 머리말에 적는다.
+
+    Args:
+        quarter: 최근 분기(`latest_quarters`, 사업보고서보다 새것이 아니어도 된다).
+
+    Returns:
+        6(반기보고서가 석 달째에 나옴)·12(분기 차례와 개월 수가 맞음), 가를 수 없으면 None.
+    """
+    if quarter is None or quarter.prior_year_end is None:
+        return None
+    end, start = quarter.period_end, quarter.prior_year_end
+    months = (end.year - start.year) * 12 + end.month - start.month
+    expected = _MONTHS_INTO_YEAR.get(quarter.reprt_code)
+    if months == expected:
+        return 12
+    if quarter.reprt_code is ReportCode.HALF and months == 3:
+        return 6
+    return None
+
+
 def newer_than_annual(quarter: LatestQuarter | None, annual_year: int) -> LatestQuarter | None:
     """사업보고서보다 뒤의 분기만. 같은 사업연도의 분기는 사업보고서가 이미 담고 있다.
 
