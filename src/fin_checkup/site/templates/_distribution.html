@@ -30,7 +30,6 @@
     <p class="fc-note">값이 있는 회사가 {{ d.count }}곳이라({{ min_peers }}곳 미만) 분포를 내지 않습니다.</p>
     {% endif %}
     {% if show_signals %}
-    {% if b.signal_meter %}<div class="fc-glance-meter">{{ b.signal_meter }}</div>{% endif %}
     <ul class="fc-shares" aria-label="{{ d.spec.label }} 신호 비율">
       {% for s in d.signals if s.count %}
       <li class="sig-{{ s.signal.value }}">{{ mark(s.signal.value) }}{{ s.signal.label }} {{ s.percent }}% <small>({{ "{:,}".format(s.count) }}곳)</small></li>

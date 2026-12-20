@@ -52,8 +52,8 @@ def test_example_card_is_the_real_glance_of_that_company(out):
     card = example_card(text)
     company = html.unescape((out / "c" / "005930" / "index.html").read_text(encoding="utf-8"))
     glance = re.search(r'<section[^>]*id="glance".*?</section>', company, re.S).group(0)
-    first_group = re.search(r"<dd><ul class=\"fc-glance-list\">(.*?)</ul></dd>", glance, re.S).group(1)
-    expected = re.findall(r'<li class="sig-(\w+)"><a href="#m-(\w+)">', first_group)
+    first_group = re.search(r"<tbody>(.*?)</tbody>", glance, re.S).group(1)
+    expected = re.findall(r'<tr class="fc-sum-top sig-(\w+)" data-key="(\w+)">', first_group)
     shown = re.findall(r'<li class="sig-(\w+)"><a href="\./c/005930/#m-(\w+)">', card)
     assert expected and shown == expected
     # 신호 개수 요약도 회사 페이지와 같다.
