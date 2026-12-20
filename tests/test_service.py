@@ -307,6 +307,26 @@ async def test_backfill_precomputes_metric_values(service, cache):
     assert cache.metric_values_count(2024) == 7
 
 
+async def test_backfill_writes_metric_values_once_per_batch(service, cache, monkeypatch):
+    """회사마다 쓰지 않고 묶음마다 한 번 쓴다 (`Cache.save_metric_values_bulk`)."""
+    _seed_industry(cache, 6)
+    cache.save_company(_company("00126380"))
+    cache.save_statements(statements(2024, 1000.0))
+    writes: list[int] = []
+    bulk = cache.save_metric_values_bulk
+
+    def counted(year, values):
+        writes.append(len(values))
+        return bulk(year, values)
+
+    monkeypatch.setattr(cache, "save_metric_values_bulk", counted)
+
+    assert service.backfill_metric_values(2024, batch=3) == 7
+
+    assert writes == [3, 3, 1], "7곳을 3곳 묶음으로 — 쓰기 세 번"
+    assert cache.metric_values_count(2024) == 7
+
+
 async def test_peer_values_come_from_the_precomputed_table(service, cache, monkeypatch):
     """채워둔 뒤에는 원본을 다시 파싱하지 않아야 한다."""
     _seed_industry(cache, 6)

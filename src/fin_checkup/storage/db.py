@@ -619,13 +619,35 @@ class Cache:
         Returns:
             넣은 행 수.
         """
+        return self.save_metric_values_bulk(bsns_year, {corp_code: values})
+
+    def save_metric_values_bulk(self, bsns_year: int, values_by_corp: dict[str, dict[str, float]]) -> int:
+        """여러 회사의 그해 지표 값을 한꺼번에 갈아끼운다 — 지우기 한 번, 넣기 한 번.
+
+        회사마다 따로 쓰면 문장(=커밋)이 회사 수의 두 배라, 쓰기가 백필 시간의 3/4 을 먹었다.
+        값이 빈 회사도 넘기면 지난 계산의 행만 지워진다.
+
+        Args:
+            bsns_year: 사업연도.
+            values_by_corp: corp_code → (지표 키 → 값).
+
+        Returns:
+            넣은 행 수.
+        """
+        if not values_by_corp:
+            return 0
+        codes = list(values_by_corp)
+        placeholders = ", ".join(["?"] * len(codes))
         self.conn.execute(
-            "DELETE FROM metric_values WHERE corp_code = ? AND bsns_year = ?",
-            [corp_code, bsns_year],
+            f"DELETE FROM metric_values WHERE bsns_year = ? AND corp_code IN ({placeholders})",
+            [bsns_year, *codes],
         )
-        rows = [(corp_code, bsns_year, key, value) for key, value in values.items()]
-        self._bulk_insert("metric_values", rows, columns=4)
-        return len(rows)
+        rows = [
+            (code, bsns_year, key, value)
+            for code, values in values_by_corp.items()
+            for key, value in values.items()
+        ]
+        return self._bulk_insert("metric_values", rows, columns=4)
 
     def peer_metric_values(
         self, corp_codes: list[str], bsns_year: int, exclude: str = ""

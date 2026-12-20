@@ -297,6 +297,23 @@ def test_reopening_purges_foreign_currency_money_metrics(tmp_path):
         assert c.get_meta(_MIGRATION_FOREIGN_MONEY) == "done"
 
 
+def test_bulk_metric_values_replace_only_the_given_companies(tmp_path):
+    """묶음 쓰기도 회사 하나씩 갈아끼운 것과 같은 결과 — 빈 값은 지난 행만 지운다."""
+    with Cache(tmp_path / "m.duckdb") as c:
+        c.save_metric_values("A", 2024, {"roe": 1.0, "fcf": 2.0})
+        c.save_metric_values("B", 2024, {"roe": 3.0})
+        c.save_metric_values("C", 2024, {"roe": 4.0})
+        c.save_metric_values("A", 2023, {"roe": 9.0})
+
+        assert c.save_metric_values_bulk(2024, {"A": {"roe": 5.0}, "B": {}}) == 1
+        assert c.save_metric_values_bulk(2024, {}) == 0
+
+        rows = c.conn.execute(
+            "SELECT corp_code, bsns_year, metric_key, value FROM metric_values ORDER BY 1, 2, 3"
+        ).fetchall()
+    assert rows == [("A", 2023, "roe", 9.0), ("A", 2024, "roe", 5.0), ("C", 2024, "roe", 4.0)]
+
+
 def _listed(corp_code: str, name: str, stock_code: str, market: Market | None, industry: str = "264"):
     return Company(corp_code=corp_code, corp_name=name, stock_code=stock_code, market=market,
                    industry_code=industry)
