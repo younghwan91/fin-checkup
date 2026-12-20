@@ -47,6 +47,21 @@ MCP_COMMAND = f'uvx --from "{MCP_FROM}" fin-checkup-mcp'
 #: 저장소를 받은 사람 / 받지 않은 사람이 마법사를 띄우는 명령.
 SETUP_IN_REPO = "uv run python -m fin_checkup.cli setup"
 SETUP_ANYWHERE = f'uvx --from "{REPO_FROM}" fin-checkup setup'
+
+
+def setup_command(*args: str) -> str:
+    """이 컴퓨터에서 바로 되는 설정 명령. `fin-checkup` 이 PATH 에 있으면 짧은 것, 없으면 `uvx --from …`.
+
+    `uvx` 로 CLI 를 띄운 사람의 PATH 에는 `fin-checkup` 이 없다 — 짧은 명령만 권하면 '명령을 찾을 수 없음' 에서 막힌다.
+
+    Args:
+        args: 뒤에 붙일 인자(예: `--check`).
+
+    Returns:
+        터미널에 그대로 붙여 넣을 명령 한 줄.
+    """
+    base = "fin-checkup setup" if shutil.which("fin-checkup") else SETUP_ANYWHERE
+    return " ".join((base, *args))
 UV_INSTALL = {
     "macos_linux": "curl -LsSf https://astral.sh/uv/install.sh | sh",
     "windows": 'powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"',
