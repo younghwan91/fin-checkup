@@ -434,20 +434,43 @@ class Cache:
     def search_by_name(self, keyword: str, limit: int = 20) -> list[CorpCode]:
         """상장기업만, 이름 부분일치로 검색.
 
+        순서는 MCP `search_companies`(`mcp.core._search`)와 같다: 이름이 정확히 같음 → 앞부분 일치 →
+        이름 안 일치, 같은 단계 안에서는 짧은 이름 → 이름순. 지표로 줄 세우지 않는다. 짧은 순만 쓰면 '삼성' 에
+        '제일삼성' 같은 이름 안 일치가 앞부분 일치보다 먼저 올 수 있었다.
+
         Args:
             keyword: 회사명 일부(대소문자 무시).
             limit: 최대 건수.
 
         Returns:
-            종목코드가 있는 회사 중 이름이 짧은 순.
+            종목코드가 있는 회사, 위 순서로.
         """
+        kw = keyword.strip()
         rows = self.conn.execute(
             "SELECT corp_code, corp_name, stock_code, modify_date FROM corp_codes "
             "WHERE stock_code <> '' AND corp_name ILIKE ? "
-            "ORDER BY length(corp_name), corp_name LIMIT ?",
-            [f"%{keyword.strip()}%", limit],
+            "ORDER BY CASE WHEN lower(corp_name) = lower(?) THEN 0 WHEN corp_name ILIKE ? THEN 1 ELSE 2 END, "
+            "length(corp_name), corp_name LIMIT ?",
+            [f"%{kw}%", kw, f"{kw}%", limit],
         ).fetchall()
         return [CorpCode(**dict(zip(_CORP_FIELDS, r, strict=True))) for r in rows]
+
+    def count_by_name(self, keyword: str) -> int:
+        """`search_by_name` 이 자르기 전에 맞는 상장기업 수.
+
+        Args:
+            keyword: 회사명 일부(대소문자 무시). 비면 0.
+
+        Returns:
+            종목코드가 있고 이름에 검색어가 든 회사 수.
+        """
+        kw = keyword.strip()
+        if not kw:
+            return 0
+        row = self.conn.execute(
+            "SELECT count(*) FROM corp_codes WHERE stock_code <> '' AND corp_name ILIKE ?", [f"%{kw}%"]
+        ).fetchone()
+        return int(row[0]) if row else 0
 
     def listed_corp_codes(self) -> list[CorpCode]:
         """종목코드가 있는 회사 전부, 이름순.
