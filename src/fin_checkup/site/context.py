@@ -174,6 +174,12 @@ class Site:
     #: `cli disclosures fetch` 가 쓴 최근 위험 공시 (`site/disclosures.py` 가 검증). 없으면 None —
     #: 회사 페이지·첫 화면 공시 섹션은 생기지 않고, 피드는 공시 없이 만든다.
     disclosures: DisclosureFeed | None = None
+    #: 공시 단계가 실패했나 (`site build --disclosures-failed` 또는 공시 JSON 을 못 읽음). 그러면 첫 화면이
+    #: 공시 섹션을 빼는 대신 "불러오지 못했다" 고 말하고, build.json 의 `stages.disclosures` 가 failed 다.
+    disclosures_failed: bool = False
+    #: 수집기가 DART 를 마지막으로 확인한 날 (`site build --checked-on`). 새 데이터가 없으면 스냅샷은
+    #: 그대로라 스냅샷 날짜만 보면 묵은 것처럼 읽힌다. 꼬리의 데이터 기준 줄과 build.json 에 싣는다.
+    checked_on: date | None = None
     #: 스냅샷 manifest (`site build --snapshot`). 꼬리의 데이터 기준 줄에 날짜를 적는다.
     snapshot: SnapshotInfo | None = None
     #: 증분 빌드 캐시 (`site build --incremental`). 비싼 산출물(공유 카드 PNG)이 내용 열쇠로 재사용한다.
