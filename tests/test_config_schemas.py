@@ -23,11 +23,12 @@ from fin_checkup.mcp import core
 from fin_checkup.mcp.client import LocalSource, SiteSource, source_from_env
 from fin_checkup.mcp.schemas import (
     CompanyBrief,
+    DeltaView,
     DisclosureView,
-    LastYearView,
     MetricView,
     PeerView,
     SearchHit,
+    SignalView,
 )
 from fin_checkup.mcp.settings import DEFAULT_BASE_URL, DEFAULT_TTL_SECONDS, McpSettings
 
@@ -176,11 +177,12 @@ async def test_typed_dicts_match_the_payloads_key_for_key(site):
         assert out["status"] == "ok" and out["metrics"]
         for m in out["metrics"]:
             assert list(m) == keys(MetricView), m["key"]
+            assert list(m["signal"]) == keys(SignalView)
             if m["peer"] is not None:
                 assert list(m["peer"]) == keys(PeerView)
-            if m["last_year"] is not None:
-                assert list(m["last_year"]) == keys(LastYearView)
-        assert any(m["peer"] for m in out["metrics"]) and any(m["last_year"] for m in out["metrics"])
+            if m["delta"] is not None:
+                assert list(m["delta"]) == keys(DeltaView)
+        assert any(m["peer"] for m in out["metrics"]) and any(m["delta"] for m in out["metrics"])
         assert out["recent_risk_disclosures"]
         for item in out["recent_risk_disclosures"]:
             assert list(item) == keys(DisclosureView)

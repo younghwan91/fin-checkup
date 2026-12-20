@@ -18,10 +18,18 @@ from fin_checkup.clock import KST, kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, explainers, get_disclosure_explainer, get_explainer, why_color
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
-from fin_checkup.mcp.schemas import CompanyBrief, DisclosureView, MetricView, SearchHit
+from fin_checkup.mcp.schemas import (
+    CompanyBrief,
+    DeltaView,
+    DisclosureView,
+    MetricView,
+    PeerView,
+    SearchHit,
+    SignalView,
+)
 from fin_checkup.metrics import engine
 from fin_checkup.metrics.engine import Category, Metric
-from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
+from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.onboarding import REPO_URL, SETUP_ANYWHERE
@@ -48,10 +56,10 @@ A signal only says which threshold band a measured value falls in. It is not inv
 | 🟡 주의 | 경계값의 주의 구간 | value in the 'caution' band |
 | 🔴 위험 | 경계값의 위험 구간 | value in the 'risk' band |
 | ⚪ 측정값 | 업종마다 차이가 커서 경계값 없이 값만 보여 줌 | measured only; no absolute threshold |
-| ⊘ 해당 없음 | 이 업종에는 맞지 않는 지표(예: 은행의 유동비율) — note 의 '대신 볼 것' 참고 | not applicable to this sector; see note for what to look at instead |
+| ⊘ 해당 없음 | 이 업종에는 맞지 않는 지표(예: 은행의 유동비율) — why 의 '대신 볼 것' 참고 | not applicable to this sector; see why for what to look at instead |
 | ⚫ 데이터 없음 | 공시에서 계산에 필요한 계정을 찾지 못함. 0 이 아니다 | data missing in the filing — never treat as zero |
 
-경계값(thresholds)과 계산식(formula)은 결과의 지표마다 함께 실려 있습니다. 경계값의 근거는
+경계값(threshold_text)과 계산식(formula)은 결과의 지표마다 함께 실려 있습니다. 경계값의 근거는
 `src/fin_checkup/metrics/engine.py` 주석(실제 시장 분위수)입니다.
 """
 
@@ -64,7 +72,7 @@ fin-checkup 은 공시 수치를 공개된 재무비율 공식으로 계산한 *
 1. 사거나 팔라는 말, 특정 종목을 띄우거나 깎아내리는 말을 하지 않는다. 사용자가 "사도 돼?" 처럼 판단을 물으면
    판단은 하지 않는다고 말하고, 측정값과 읽는 법만 안내한다.
 2. 측정값은 계산식·경계값과 함께 보여 준다. 판단 근거를 감춘 종합 점수·등급·순위·"상위 N" 목록을 만들지 않는다.
-3. ⚫ 데이터 없음은 0 도, 나쁨도 아니다 — "공시에서 찾지 못함" 이라고 전한다. ⊘ 해당 없음은 note 의 '대신 볼 것' 과 함께.
+3. ⚫ 데이터 없음은 0 도, 나쁨도 아니다 — "공시에서 찾지 못함" 이라고 전한다. ⊘ 해당 없음은 why 의 '대신 볼 것' 과 함께.
 4. 결과에 없는 값·연도를 지어내거나 추정해 채우지 않는다.
 5. 위험 공시는 "어떤 공시가 떴다는 사실 + DART 원문 링크" 까지만 전한다. 해석·전망을 덧붙이지 않는다.
 6. 끝에 면책 문구(disclaimer)를 그대로 붙이고, 회사 페이지·DART 출처 링크를 함께 준다.
@@ -82,8 +90,9 @@ PRESENTATION_GUIDANCE = (
     "이 결과를 사용자에게 보여 줄 때 (how to present this result):\n"
     "1. 사실만 전한다: 회사·사업연도·보고서 기준, 지표마다 이름·값·신호(🟢정상 🟡주의 🔴위험 ⚪측정값 ⊘해당 없음 ⚫데이터 없음)"
     "·계산식(formula)·경계값(threshold_text). 묶음(category) 순서를 지킨다.\n"
-    "2. 'why' 문장은 그 색이 된 이유를 그대로 옮긴다. 동종업계 중앙값(peer)·작년 값(last_year)은 있을 때만 말한다.\n"
-    "3. ⚫ 은 공시에서 계정을 찾지 못한 것 — 0 이나 나쁨으로 바꾸지 않는다. ⊘ 는 이 업종에 맞지 않는 지표 — note 의 '대신 볼 것' 을 함께.\n"
+    "2. 'why' 문장은 그 색이 된 이유를 그대로 옮긴다. 동종업계 분포(peer.summary)·작년 대비(delta.summary)는 있을 때만, "
+    "문장 그대로 — 백분위로 순위를 만들지 않는다.\n"
+    "3. ⚫ 은 공시에서 계정을 찾지 못한 것 — 0 이나 나쁨으로 바꾸지 않는다. ⊘ 는 이 업종에 맞지 않는 지표 — why 의 '대신 볼 것' 을 함께.\n"
     "4. 결과에 없는 값·연도를 지어내지 않는다. 종합 점수·등급·순위를 만들지 않는다.\n"
     "5. 사고팔라는 말이나 종목 평가를 하지 않는다. 종목 추천이나 투자 판단은 하지 않습니다. "
     "사용자가 판단을 물으면 판단은 하지 않는다고 말하고 측정값과 읽는 법(explain_metric)만 안내한다.\n"
@@ -494,6 +503,8 @@ def _peer_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> PeerS
     if not isinstance(peer, dict) or _finite(peer.get("median")) is None:
         return None
     hib = metric.band.higher_is_better if metric.band else None  # 경계값 없는 지표는 방향을 말하지 않는다
+    # ⊘·⚫ 값은 분포에 놓지 않는다 — 사이트(`peers.peer_stats`)와 같은 규칙.
+    placed = None if metric.signal in (Signal.NOT_APPLICABLE, Signal.UNKNOWN) else metric.value
     return PeerStat(
         metric_key=metric.key,
         median=float(peer["median"]),
@@ -503,32 +514,19 @@ def _peer_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> PeerS
         higher_is_better=hib,
         unit=metric.unit,
         currency=currency,
+        p10=_finite(peer.get("p10")),
+        q1=_finite(peer.get("q1")),
+        q3=_finite(peer.get("q3")),
+        p90=_finite(peer.get("p90")),
+        value=placed,
     )
 
 
-def _delta_from_json(raw: dict[str, Any], metric: Metric, currency: str) -> SelfDelta | None:
-    """사이트 JSON 의 작년 대비 → `SelfDelta`.
-
-    Args:
-        raw: 사이트 JSON 의 지표 한 칸.
-        metric: 그 칸에서 만든 `Metric`(방향·단위).
-        currency: 통화 코드.
-
-    Returns:
-        `SelfDelta`. 작년·올해 값 중 하나라도 없으면 None.
-    """
-    delta = raw.get("delta")
-    if not isinstance(delta, dict):
-        return None
-    previous, current = _finite(delta.get("previous")), _finite(delta.get("current"))
-    if previous is None or current is None:
-        return None
-    hib = metric.band.higher_is_better if metric.band else None  # 경계값 없는 지표는 방향을 말하지 않는다
-    return SelfDelta(metric.key, previous, current, hib, metric.unit, currency)
-
-
 def _why(raw: dict[str, Any], sector: Sector | None, currency: str) -> str | None:
-    """'왜 이 색' 한 문장 — 사이트 회사 페이지·카드와 같은 함수(`why_color`).
+    """'왜 이 색' 한 문장 — 사이트 회사 페이지 카드와 같은 함수·같은 인자(`why_color`, 업종·작년 괄호 없이).
+
+    업종 분포·작년 대비는 같은 칸의 `peer.summary`·`delta.summary` 가 말한다. 괄호로 또 붙이면 한 칸에 같은
+    말이 두 번 들어간다(2026-12-14 분석: MCP 응답의 약 35% 가 중복).
 
     Args:
         raw: 사이트 JSON 의 지표 한 칸.
@@ -539,33 +537,79 @@ def _why(raw: dict[str, Any], sector: Sector | None, currency: str) -> str | Non
         한 문장. 스키마가 달라 만들 수 없으면 None.
     """
     try:
-        metric = _metric_from_json(raw)
-        return why_color(
-            metric,
-            _peer_from_json(raw, metric, currency),
-            _delta_from_json(raw, metric, currency),
-            sector=sector,
-            currency=currency,
-        )
+        return why_color(_metric_from_json(raw), sector=sector, currency=currency)
     except (KeyError, ValueError, TypeError):
         # 스키마가 바뀌어 문장을 못 만들면 비워 둔다 — 지어내지 않는다.
         return None
 
 
-def _signal_text(signal: dict[str, Any]) -> str:
-    """신호를 '🟢 정상' 처럼 이모지 + 이름으로.
+def _peer_view(raw: dict[str, Any], currency: str) -> PeerView | None:
+    """사이트 JSON 의 대조군 → 같은 이름·같은 모양의 대조군에서 문장에 필요한 필드만 (`PeerStat.to_json`).
+
+    기계용 숫자(median·percentile·p10·q1·q3·p90)는 싣지 않는다 — `summary` 가 중앙값·가운데 50% 범위를 말하고,
+    백분위 숫자는 순위로 옮겨지기 쉽다. 숫자가 필요하면 정적 JSON(`sources` 의 회사 JSON)에 그대로 있다.
+
+    옛 사이트 JSON 의 `summary` 는 "상위 N%" 였다 — 그대로 옮기면 순위 문장이 에이전트에게 간다.
+    분포(q1·q3)가 없는 옛 JSON 이면 자리 없이 중앙값만 말한다.
 
     Args:
-        signal: 사이트 JSON 의 signal(emoji·label).
+        raw: 사이트 JSON 의 지표 한 칸.
+        currency: 통화 코드.
 
     Returns:
-        앞뒤 공백을 뺀 표시 문자열.
+        대조군 객체, 없거나 읽을 수 없으면 None.
     """
-    return f"{signal.get('emoji', '')} {signal.get('label', '')}".strip()
+    try:
+        stat = _peer_from_json(raw, _metric_from_json(raw), currency)
+    except (KeyError, ValueError, TypeError):
+        return None
+    if stat is None:
+        return None
+    full = stat.to_json()
+    return {k: full[k] for k in PeerView.__annotations__}  # type: ignore[return-value]
+
+
+def _delta_view(raw: dict[str, Any]) -> DeltaView | None:
+    """사이트 JSON 의 작년 대비 → 같은 이름·같은 모양 (current 는 value 와 같아 뺀다).
+
+    Args:
+        raw: 사이트 JSON 의 지표 한 칸.
+
+    Returns:
+        작년 대비 객체, 없으면 None.
+    """
+    delta = raw.get("delta")
+    if not isinstance(delta, dict):
+        return None
+    # current 는 같은 칸의 value 와 같다 — 싣지 않는다.
+    return {
+        "previous": _finite(delta.get("previous")),
+        "improved": delta.get("improved"),
+        "summary": delta.get("summary"),
+    }
+
+
+def _signal_view(signal: dict[str, Any] | None) -> SignalView:
+    """신호 — 사이트 JSON 과 같은 `key`·`emoji`·`label` 객체. 모르는 신호면 ⚫.
+
+    Args:
+        signal: 사이트 JSON 의 signal.
+
+    Returns:
+        신호 객체.
+    """
+    try:
+        s = Signal((signal or {}).get("key"))
+    except ValueError:
+        s = Signal.UNKNOWN
+    return {"key": s.value, "emoji": s.emoji, "label": s.label}
 
 
 def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, currency: str) -> MetricView:
     """사이트 JSON 의 지표 한 칸을 `diagnose_company` 결과의 지표 한 칸으로.
+
+    정적 JSON 지표 칸과 같은 이름·같은 모양이고, 문장과 같은 말을 되풀이하는 기계용 숫자만 뺀다.
+    MCP 에만 있는 것은 why·explain_url 뿐이다 (`tests/test_mcp.py` 가 openapi 스키마로 잰다).
 
     Args:
         source: 해설 링크에 쓸 출처.
@@ -574,37 +618,29 @@ def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, cur
         currency: 통화 코드.
 
     Returns:
-        신호·값·계산식·경계값·동종업계·작년·why 를 담은 `MetricView`. 없는 값은 None.
+        정적 JSON 지표 칸과 같은 모양의 `MetricView`. 없는 값은 None.
     """
-    peer = raw.get("peer") if isinstance(raw.get("peer"), dict) else None
-    delta = raw.get("delta") if isinstance(raw.get("delta"), dict) else None
-    signal = raw.get("signal") or {}
+    signal = _signal_view(raw.get("signal"))
+    why = _why(raw, sector, currency)
+    note = raw.get("note") or ""
+    # ⊘·⚫ 는 why 가 사유와 대신 볼 것을 다시 말한다(`why._not_applicable`·`_missing_reason`) — 한 번만 싣는다.
+    if why and signal["key"] in (Signal.NOT_APPLICABLE.value, Signal.UNKNOWN.value):
+        note = ""
     return {
         "key": raw.get("key"),
         "label": raw.get("label"),
         "category": raw.get("category"),
-        "signal": _signal_text(signal),
-        "signal_key": signal.get("key"),
         "value": _finite(raw.get("value")),
         "unit": raw.get("unit"),
         "value_text": raw.get("value_text"),
+        "signal": signal,
         "formula": raw.get("formula"),
-        "thresholds": raw.get("thresholds"),
+        # 숫자 경계값(thresholds)은 threshold_text 와 같은 말이라 싣지 않는다 — explain_metric 에 있다.
         "threshold_text": raw.get("threshold_text"),
-        "peer": None
-        if peer is None
-        else {
-            "scope": peer.get("scope_label") or peer.get("scope"),
-            "sample_size": peer.get("sample_size"),
-            "median_text": peer.get("median_text"),
-            "summary": peer.get("summary"),
-        },
-        "peer_median": peer.get("median_text") if peer else None,
-        "last_year": None
-        if delta is None
-        else {"previous": _finite(delta.get("previous")), "summary": delta.get("summary")},
-        "note": raw.get("note") or "",
-        "why": _why(raw, sector, currency),
+        "note": note,
+        "peer": _peer_view(raw, currency),
+        "delta": _delta_view(raw),
+        "why": why,
         "explain_url": f"{source.base_url}m/{raw.get('key')}/",
     }
 
@@ -620,7 +656,7 @@ def _counts(metrics: list[MetricView]) -> dict[str, int]:
     """
     counts = {f"{s.emoji} {s.label}": 0 for s in SIGNAL_ORDER}
     for m in metrics:
-        key = m.get("signal_key")
+        key = m["signal"]["key"]
         try:
             s = Signal(key)
         except ValueError:
@@ -654,7 +690,7 @@ def _summary(
         "신호 수: " + " · ".join(f"{k} {v}" for k, v in _counts(metrics).items()) + ".",
     ]
     for s in (Signal.RED, Signal.YELLOW, Signal.NOT_APPLICABLE, Signal.UNKNOWN):
-        names = [m["label"] for m in metrics if m.get("signal_key") == s.value]
+        names = [m["label"] for m in metrics if m["signal"]["key"] == s.value]
         if names:
             facts.append(f"{s.emoji} {s.label}: {', '.join(names)}.")
     flags = doc.get("red_flags") or []
@@ -789,7 +825,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
             "requested_year": year,
             "available_fiscal_year": fiscal_year,
             "message": f"공개 사이트는 사업연도 {fiscal_year} 하나만 싣습니다. {year} 사업연도 값은 여기서 줄 수 없습니다 "
-            f"(작년 값은 지표마다 last_year 에 있습니다). 사용자가 개인 DART 인증키를 넣으면(직접 `{SETUP_ANYWHERE}` 실행, "
+            f"(작년 값은 지표마다 delta 에 있습니다). 사용자가 개인 DART 인증키를 넣으면(직접 `{SETUP_ANYWHERE}` 실행, "
             "setup_guide 도구 참고) 다른 사업연도를 DART 에서 받아 옵니다. 로컬 모드(FIN_CHECKUP_MCP_SOURCE=local)도 있습니다.",
             "disclaimer": DISCLAIMER,
         }
@@ -857,10 +893,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
         result["disclosure_window"] = {"begin": feed.begin.isoformat(), "end": feed.end.isoformat()}
     elif feed_problem:
         result["disclosures_note"] = f"최근 위험 공시 목록을 불러오지 못했습니다: {feed_problem}"
-    # 다른 레인이 사이트 JSON 에 더하는 요약·안내가 있으면 그대로 넘긴다 (없으면 없음).
-    for extra in ("summary_ko", "agent_guidance"):
-        if doc.get(extra):
-            result[f"site_{extra}"] = doc[extra]
+    # 사이트 JSON 의 summary_ko·agent_guidance 는 옮기지 않는다 — 위 summary·presentation_guidance 가 같은 말이다.
     return result
 
 
@@ -930,11 +963,11 @@ async def compare_companies(source: Source, companies: list[str]) -> dict[str, A
         for doc in docs:
             raw = next((m for m in doc.get("metrics") or [] if m.get("key") == spec.key), None)
             if raw is None:
-                values.append({"signal": f"{Signal.UNKNOWN.emoji} {Signal.UNKNOWN.label}", "value": None})
+                values.append({"signal": _signal_view(None), "value": None})
                 continue
             values.append(
                 {
-                    "signal": _signal_text(raw.get("signal") or {}),
+                    "signal": _signal_view(raw.get("signal")),
                     "value": _finite(raw.get("value")),
                     "value_text": raw.get("value_text"),
                     "threshold_text": raw.get("threshold_text"),
