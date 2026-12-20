@@ -8,7 +8,7 @@ JSON 키·순서·값은 그대로다(직렬화가 바뀌지 않는다). 키를 
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import TypedDict
 
 
 class CompanyBrief(TypedDict):
@@ -21,43 +21,61 @@ class CompanyBrief(TypedDict):
     page_url: str
 
 
+class SignalView(TypedDict):
+    """신호 — 정적 JSON `metrics[].signal` 과 같은 모양."""
+
+    #: green·yellow·red·neutral·not_applicable·unknown.
+    key: str
+    emoji: str
+    label: str
+
+
 class PeerView(TypedDict):
-    """동종업계 비교 — 사이트 JSON 의 문장을 그대로."""
+    """대조군 — 정적 JSON `metrics[].peer` 의 필드 가운데 문장에 쓰는 것만 (`PeerStat.to_json`).
 
-    scope: str | None
-    sample_size: int | None
-    median_text: str | None
-    summary: str | None
+    `summary` 는 MCP 가 같은 함수로 다시 쓴다 — 옛 사이트 JSON 의 "상위 N%" 문장을 옮기지 않게.
+    기계용 숫자(median·percentile·p10·q1·q3·p90)는 정적 JSON 에만 있다.
+    """
+
+    scope: str
+    scope_label: str
+    sample_size: int
+    median_text: str
+    summary: str
+    #: above·within·below — 가운데 50%(q1~q3)에 견준 값의 자리. ⊘·⚫·분포 없음이면 None.
+    position: str | None
 
 
-class LastYearView(TypedDict):
-    """전년 대비 — 전년 값과 사이트 JSON 의 문장을 그대로."""
+class DeltaView(TypedDict):
+    """작년 대비 — 정적 JSON `metrics[].delta` 와 같은 이름 (current 는 같은 칸 value 와 같아 뺀다)."""
 
     previous: float | None
+    improved: bool | None
     summary: str | None
 
 
 class MetricView(TypedDict):
-    """`diagnose_company` 의 지표 한 칸 (`core._metric_view`). 순서는 엔진 정의 순서."""
+    """`diagnose_company` 의 지표 한 칸 (`core._metric_view`). 순서는 엔진 정의 순서.
+
+    `why`·`explain_url` 말고는 정적 JSON `metrics[]` 의 필드를 같은 이름·같은 모양으로 싣는다(되풀이하는
+    기계용 숫자 thresholds 는 뺀다) — `tests/test_mcp.py` 가 `openapi.json` 의 Metric 스키마로 잰다.
+    """
 
     key: str
     label: str
     category: str
-    #: '🟢 정상' 처럼 이모지 + 이름.
-    signal: str
-    #: green·yellow·red·neutral·not_applicable·unknown.
-    signal_key: str | None
     #: 유한한 수만. 없거나 NaN 이면 None(⚫ — 0 이 아니다).
     value: float | None
     unit: str | None
     value_text: str | None
+    signal: SignalView
     formula: str | None
-    thresholds: dict[str, Any] | None
     threshold_text: str | None
-    peer: PeerView | None
-    peer_median: str | None
-    last_year: LastYearView | None
+    #: 엔진 메모. ⊘·⚫ 는 why 가 같은 사유와 대신 볼 것을 담으니 빈 문자열이다.
     note: str
+    peer: PeerView | None
+    delta: DeltaView | None
+    #: 사이트 회사 페이지 카드와 같은 '왜 이 색' 문장(업종·작년 괄호 없이 — peer·delta 에 있다).
     why: str | None
     explain_url: str
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import why_color
 from fin_checkup.metrics.engine import Metric
-from fin_checkup.metrics.peers import PeerStat, SelfDelta
+from fin_checkup.metrics.peers import PeerStat, SelfDelta, peer_position
 from fin_checkup.metrics.redflags import RedFlag
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
@@ -27,7 +27,7 @@ from fin_checkup.presentation import (
     value_text,
 )
 from fin_checkup.service import Checkup
-from fin_checkup.site.charts import peer_position, signal_heatmap
+from fin_checkup.site.charts import signal_heatmap
 
 
 @dataclass(frozen=True)
@@ -232,7 +232,8 @@ def _peer_text(metric: Metric, stat: PeerStat | None) -> str:
     head = f"{stat.scope.label} 중앙값 {stat.median_text}"
     if stat.q1 is None or stat.q3 is None:
         return head
-    return f"{head} · {peer_position(metric.value, stat.q1, stat.q3)}"
+    position = peer_position(metric.value, stat.q1, stat.q3)
+    return f"{head} · {position.text}" if position else head
 
 
 def _delta_short(metric: Metric, delta: SelfDelta | None) -> str:

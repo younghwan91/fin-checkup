@@ -54,7 +54,7 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 | `thresholds` | `good` · `warn` · `higher_is_better`. 절대 기준이 없거나(⚪) 업종에 맞지 않으면(⊘) `null` |
 | `threshold_text` | 경계값을 한 줄로 (화면과 같은 문장) |
 | `note` | ⊘ 면 대신 볼 것, ⚫ 면 무엇이 없었는지, 그 밖의 판정 메모 |
-| `peer` | 대조군 분포 `scope`(`industry` 동종업계 / `market` 전체 상장사) · `sample_size` · `median` · `median_text`(표시 문자열) · `percentile`(0~100, 높을수록 그 지표 기준으로 나은 쪽) · `summary`. 표본이 5개사 미만이면 `null` |
+| `peer` | 대조군 분포 `scope`(`industry` 동종업계 / `market` 전체 상장사) · `sample_size` · `median` · `median_text`(표시 문자열) · `percentile`(0~100, 높을수록 그 지표 기준으로 나은 쪽 — 호환을 위해 남긴 기계용 숫자, 문장에는 쓰지 않는다) · `summary`(`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90`(10·25·75·90 백분위수, 회사 페이지 분포 그림과 같은 값) · `position`(`above`·`within`·`below` — 이 회사 값이 가운데 50%(`q1`~`q3`) 위·안·아래. 값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 `null`). 표본이 5개사 미만이면 `null`. `p10`~`position` 은 2026-12 에 더한 필드다(판은 그대로) |
 | `delta` | 작년 대비 `previous` · `current` · `improved`(같으면 `null`) · `summary`. 작년 값이 없거나 ⊘ 면 `null` |
 
 판정 규칙·경계값의 근거는 `src/fin_checkup/metrics/engine.py`, 생성 코드는 `src/fin_checkup/site/pages/api.py`.
