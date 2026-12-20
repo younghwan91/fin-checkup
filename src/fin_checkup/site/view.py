@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from markupsafe import Markup
-
 from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import why_color
 from fin_checkup.metrics.engine import Metric
@@ -29,7 +27,7 @@ from fin_checkup.presentation import (
     value_text,
 )
 from fin_checkup.service import Checkup
-from fin_checkup.site.charts import delta_bar_svg, peer_position, signal_heatmap
+from fin_checkup.site.charts import peer_position, signal_heatmap
 
 
 @dataclass(frozen=True)
@@ -94,7 +92,6 @@ class MetricRow:
     delta_values: str
     delta_change: str
     delta_direction: str
-    delta_svg: Markup | None
     missing: bool
     not_applicable: bool
     #: ⊘ 인데 값이 있으면 "판정 안 함" — 값은 흐리게 보이고 이 말이 곁에 붙는다. 아니면 빈 문자열.
@@ -210,9 +207,6 @@ def _row(
         else f"{delta.before_text} → {delta.after_text}",
         delta_change="" if delta is None or delta.unchanged else delta.change_text,
         delta_direction="" if delta is None else delta.direction_text,
-        delta_svg=None
-        if delta is None or delta.unchanged
-        else delta_bar_svg(delta.previous, delta.current, delta.before_text, delta.after_text),
         missing=metric.signal is Signal.UNKNOWN,
         not_applicable=metric.signal is Signal.NOT_APPLICABLE,
         peer_text=_peer_text(metric, peer_stat),

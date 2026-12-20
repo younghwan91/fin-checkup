@@ -13,7 +13,7 @@
   <div class="fc-trend-grid">
     {% for panel in trend_panels %}
     <figure class="fc-trend">
-      <figcaption><b>{{ panel.series.label }}</b> <span class="fc-trend-unit">{{ panel.scale_note }}</span></figcaption>
+      <figcaption><b>{{ panel.series.label }}</b> <span class="fc-trend-unit">{{ panel.scale_note }}{% if panel.band_note %} · {{ panel.band_note }}{% endif %}</span></figcaption>
       {{ panel.svg }}
     </figure>
     {% endfor %}

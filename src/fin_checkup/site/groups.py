@@ -237,6 +237,71 @@ def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
     )
 
 
+_MARKET_MEMO: tuple[Site, dict[str, Distribution]] | None = None
+
+
+def market_distributions(site: Site) -> dict[str, Distribution]:
+    """지표 key → 시장 전체(이 빌드의 모든 회사) 분포. `/market/` 페이지와 같은 모집단·같은 계산.
+
+    회사 페이지마다 부르므로 같은 빌드(같은 Site 객체)에서는 한 번만 계산한다.
+
+    Args:
+        site: 빌드 공유 상태.
+
+    Returns:
+        지표 key → 분포.
+    """
+    global _MARKET_MEMO
+    if _MARKET_MEMO is not None and _MARKET_MEMO[0] is site:
+        return _MARKET_MEMO[1]
+    result = {d.key: d for d in distributions(site.companies)}
+    _MARKET_MEMO = (site, result)
+    return result
+
+
+@dataclass(frozen=True)
+class RedShare:
+    """한 지표가 🔴 인 상장사 수 — 이 회사의 🔴 가 흔한지 드문지. 순위가 아니라 시장 전체의 사실."""
+
+    #: 🔴 인 회사 수.
+    count: int
+    #: 모집단 회사 수 (`/market/` 의 분모와 같다 — ⊘·⚫ 회사도 센다).
+    total: int
+    #: count / total × 100, 소수 첫째 자리 (`/market/` 에 적힌 수 그대로).
+    percent: float
+
+    @property
+    def text(self) -> str:
+        """카드 한 줄.
+
+        Returns:
+            "이 지표가 위험인 곳: 상장사 2,642곳 중 1,573곳(59.5%)".
+        """
+        return f"이 지표가 위험인 곳: 상장사 {self.total:,}곳 중 {self.count:,}곳({self.percent}%)"
+
+    @property
+    def short(self) -> str:
+        """요약표 한 줄.
+
+        Returns:
+            "상장사의 59.5%가 위험".
+        """
+        return f"상장사의 {self.percent}%가 위험"
+
+
+def red_share(dist: Distribution) -> RedShare:
+    """분포의 🔴 비율.
+
+    Args:
+        dist: 시장 전체 분포.
+
+    Returns:
+        🔴 회사 수·모집단·비율.
+    """
+    red = next(s for s in dist.signals if s.signal is Signal.RED)
+    return RedShare(red.count, dist.total, red.percent)
+
+
 def distributions(entries: list[CompanyEntry]) -> list[Distribution]:
     """지표 17개, 엔진 정의 순서.
 

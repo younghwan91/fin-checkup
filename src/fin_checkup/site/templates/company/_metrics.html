@@ -16,11 +16,13 @@
         <span class="fc-metric-value{% if m.dim %} muted{% endif %}">{{ m.value_text }}</span>{% if m.value_note %}<span class="fc-value-note">{{ m.value_note }}</span>{% endif %}<span class="fc-metric-ctx">{{ c.year }}년</span>
       </div>
       <p class="fc-why">{{ m.why_text | marks }}</p>
+      {% set share = red_shares.get(m.key) if red_shares is defined else none %}
+      {% if share %}<p class="fc-red-share">{{ share.text }} · <a href="{{ url('market/') }}#d-{{ m.key }}">분포 보기</a></p>{% endif %}
       <p class="fc-desc">{{ m.description }}</p>
       <dl class="fc-basis-list">
         <dt>계산식</dt><dd>{{ m.formula | math }}</dd>
         <dt>경계값</dt><dd>{{ m.band_text }}</dd>
-        {% if m.delta_text %}<dt>작년 대비</dt><dd class="fc-delta"><span class="fc-delta-values">{{ m.delta_values }}</span>{% if m.delta_change %} · {{ m.delta_change }}{% endif %}{% if m.delta_direction %}<span class="fc-delta-eval">{{ m.delta_direction }}</span>{% endif %}{% if m.delta_svg %}{{ m.delta_svg }}{% endif %}</dd>{% endif %}
+        {% if m.delta_text %}<dt>작년 대비</dt><dd class="fc-delta"><span class="fc-delta-values">{{ m.delta_values }}</span>{% if m.delta_change %} · {{ m.delta_change }}{% endif %}{% if m.delta_direction %}<span class="fc-delta-eval">{{ m.delta_direction }}</span>{% endif %}</dd>{% endif %}
       </dl>
       {% include "company/_peer_strip.html" %}
       <p class="fc-metric-links"><a href="{{ url(metric_dist.path) }}#d-{{ m.key }}">{{ metric_dist.text }}</a></p>

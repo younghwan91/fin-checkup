@@ -28,7 +28,7 @@
         <td class="fc-sum-val">{% if m.value_note %}<small class="fc-sum-note">{{ m.value_note }}</small>{% endif %}<span class="fc-sum-v{% if m.dim %} muted{% endif %}{% if m.value_note %} is-na{% endif %}">{{ m.value_text }}</span></td>
       </tr>
       <tr class="fc-sum-sub">
-        <td colspan="3"><span class="fc-sum-formula">{{ m.formula }}</span><span class="fc-sum-band">경계값 {{ m.band_short }}</span>{% if m.peer_text %}<span class="fc-sum-peer">{{ m.peer_text }}</span>{% endif %}{% if m.delta_short %}<span class="fc-sum-delta">{{ m.delta_short }}</span>{% endif %}</td>
+        <td colspan="3"><span class="fc-sum-formula">{{ m.formula }}</span><span class="fc-sum-band">경계값 {{ m.band_short }}</span>{% if m.peer_text %}<span class="fc-sum-peer">{{ m.peer_text }}</span>{% endif %}{% if m.delta_short %}<span class="fc-sum-delta">{{ m.delta_short }}</span>{% endif %}{% set share = red_shares.get(m.key) if red_shares is defined else none %}{% if share %}<span class="fc-sum-share">{{ share.short }}</span>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

@@ -557,8 +557,6 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-def-pop small { display: block; margin-top: .25rem; color: var(--link); font-weight: 500; }
 /* 뜻 풀이는 올리거나(마우스) 눌렀을 때(초점)만. 늘 보이게 두면 카드 본문을 가린다(2026-11-28~12-07 라이브). */
 .fc-metric-label:hover .fc-def-pop, .fc-metric-label:focus-within .fc-def-pop { display: block; }
-.fc-ch-delta { display: block; width: 100%; max-width: 15.5rem; height: 34px; margin-top: .32rem; overflow: visible; }
-.fc-ch-delta-prev { fill: var(--chart-box); }
 .fc-metric-value {
   margin-left: auto; font-size: 1.15rem; font-weight: 650;
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -568,6 +566,7 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
   margin: .45rem 0 .2rem; padding: .35rem .6rem; font-size: .86rem; line-height: 1.45;
   background: var(--tint); border-radius: var(--radius-sm); color: var(--ink);
 }
+.fc-red-share { margin: .2rem 0 .3rem; font-size: .8rem; color: var(--ink-muted); }
 .fc-desc { margin: .3rem 0 .35rem; font-size: .88rem; color: var(--ink-muted); }
 .fc-basis-list {
   display: grid; grid-template-columns: auto 1fr; gap: .15rem .7rem;
@@ -614,6 +613,7 @@ a.fc-period-pill:hover { border-color: var(--link); background: var(--surface); 
 .fc-ch .fc-ch-latest .fc-ch-x { fill: var(--ink); font-weight: 600; }
 .fc-ch-grid { stroke: var(--chart-grid); stroke-width: 1; }
 .fc-ch-zero { stroke: var(--ink-muted); stroke-width: 1; }
+.fc-ch-band-line { stroke: var(--ink-muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .fc-ch-bar { fill: var(--chart-1); }
 .fc-ch-gap { fill: var(--surface-sunk); stroke: var(--border); stroke-width: 1; }
 .fc-ch .fc-ch-gap-mark { font-size: 13px; }
