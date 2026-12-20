@@ -23,6 +23,7 @@ from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.peers import PeerStat, SelfDelta
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import Signal
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.presentation import band_text, value_text
 from fin_checkup.quarter import (
     annual_period_months,
@@ -185,6 +186,8 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
         # 평이한 사실 문단과 에이전트용 고정 안내 (schema 1 에 더한 필드 — 판은 그대로).
         "summary_ko": facts_summary(data),
         "agent_guidance": AGENT_GUIDANCE,
+        # 계산식·경계값을 만든 코드의 출처(MIT). 2026-12 에 더한 필드 — 판은 그대로.
+        "source_code": REPO_URL,
         "company": {
             "name": entry.name,
             "stock_code": entry.stock_code,
@@ -254,6 +257,7 @@ def index_json(site: Site) -> dict[str, Any]:
         "disclaimer": DISCLAIMER,
         "built_on": site.built_on.isoformat(),
         "fiscal_year": site.year,
+        "source_code": REPO_URL,
         "companies": [
             {
                 "stock_code": e.stock_code,

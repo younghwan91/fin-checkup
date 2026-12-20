@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 
+from fin_checkup import __version__
 from fin_checkup.alerts.scheduler import LAST_POLL_KEY, AlertScheduler
 from fin_checkup.alerts.telegram import TelegramNotifier
 from fin_checkup.alerts.worker import AlertWorker
@@ -186,7 +187,7 @@ def create_app(
             "DART·SEC 공시 기반 재무 건강검진. 측정 결과만 제공하며 "
             "투자권유·투자자문을 하지 않습니다."
         ),
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
     )
 
