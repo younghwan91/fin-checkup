@@ -21,6 +21,13 @@ from fin_checkup.metrics.signals import Signal
 from fin_checkup.site.images.fonts import FontSet
 from fin_checkup.theme import BORDER, INK, SIGNAL_COLORS
 
+#: 카드에 찍는 신호 기호 색. ⊘ 는 가는 선 기호라 옅은 회색(#b4b4ae, 밝은 바탕에서 2.08:1)으로는 안 보인다 —
+#: 사이트(`.mark-not_applicable`)처럼 데이터 없음 회색으로 그린다(4.5:1 넘음). 모양(사선 원)이 ◌ 와 갈라 준다.
+MARK_COLORS: dict[Signal, str] = {
+    **SIGNAL_COLORS,
+    Signal.NOT_APPLICABLE: SIGNAL_COLORS[Signal.UNKNOWN],
+}
+
 ELLIPSIS = "…"
 
 
@@ -315,7 +322,7 @@ class Canvas:
         Returns:
             기호가 차지하는 상자.
         """
-        color = SIGNAL_COLORS[signal]
+        color = MARK_COLORS[signal]
         self.shapes.append(Box(cx - r, cy - r, cx + r, cy + r))
         x0, y0, x1, y1 = self._s(cx - r, cy - r, cx + r, cy + r)
         stroke = max(2, round(r * 0.22)) * self.scale

@@ -235,10 +235,10 @@ def build_server(source: Source) -> MCPServer:
     @server.tool(
         title="데이터 상태 (data status)",
         description=(
-            "데이터가 언제 기준인지: 빌드 날짜, 사업연도, 데이터에 든 연도들, 기대한 사업연도가 반영됐는지(fresh), 공시 수집 기간, "
-            "회사 수, 출처 모드.\n"
-            "Data freshness: build date, fiscal year(s), whether the expected fiscal year is in, disclosure "
-            "window, company count, and source mode." + NOT_ADVICE
+            "데이터가 언제 기준인지: 빌드 날짜와 며칠 전인지(build_age_days), 수집기가 마지막으로 확인한 날(checked_on), 사업연도, "
+            "데이터에 든 연도들, 기대한 사업연도가 반영됐는지(fresh), 단계별 결과(stages), 공시 수집 기간, 회사 수, 출처 모드.\n"
+            "Data freshness: build date and its age in days, last collector check, fiscal year(s), whether the "
+            "expected fiscal year is in, per-stage results, disclosure window, company count, and source mode." + NOT_ADVICE
         ),
         annotations=_READ_ONLY,
     )
