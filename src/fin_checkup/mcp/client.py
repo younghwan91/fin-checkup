@@ -504,7 +504,7 @@ class LocalSource:
                     "code": c.stock_code,
                     "market": None,
                     "sector": None,
-                    **search_fields(c.stock_code, c.corp_name),
+                    **search_fields(c.stock_code, c.corp_name, c.corp_eng_name),
                 }
                 for c in sorted(corps, key=lambda c: c.corp_name)
             ]

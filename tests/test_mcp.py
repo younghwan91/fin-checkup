@@ -215,6 +215,26 @@ async def test_search_finds_an_alias_and_a_composing_name_and_says_which_alias(t
     assert candidates == []
 
 
+async def test_search_finds_a_dart_english_name(tmp_path):
+    """"Samsung" 0건이던 것 — DART 영문명으로 찾고, 맞은 영문명을 matched_alias 로 알린다."""
+    eng = "SAMSUNG ELECTRONICS CO,.LTD"
+    base = {"market": "KOSPI", "sector": ""}
+    rows = [
+        {**base, "name": "삼성전자", "code": "005930", "chosung": "ㅅㅅㅈㅈ", "eng": eng},
+        {**base, "name": "삼성물산", "code": "028260", "chosung": "ㅅㅅㅁㅅ", "eng": ""},
+    ]
+    with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        router.get("search-index.json").mock(return_value=httpx.Response(200, json={"companies": rows}))
+        src = SiteSource(BASE, cache_dir=None)
+        try:
+            out = await core.search_companies(src, "Samsung")
+            found, _ = await core.resolve_company(src, "samsung electronics co.,ltd")
+        finally:
+            await src.aclose()
+    assert [(r["stock_code"], r["matched_alias"]) for r in out["results"]] == [("005930", eng)]
+    assert found is not None and found["code"] == "005930"
+
+
 async def test_search_reads_an_old_index_without_aliases(source):
     """별칭이 생기기 전의 사이트 색인(aliases 없음)도 그대로 읽는다."""
     out = await core.search_companies(source, "KB금융")

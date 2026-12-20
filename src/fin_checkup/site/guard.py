@@ -526,17 +526,18 @@ def check_sources() -> list[Violation]:
 
 
 def _proper_nouns(out: Path) -> list[str]:
-    """검색 인덱스의 회사 이름. 인덱스가 없거나 깨졌으면 빈 목록(그만큼 엄격해질 뿐).
+    """검색 인덱스의 회사 이름(영문 회사명 포함). 인덱스가 없거나 깨졌으면 빈 목록(그만큼 엄격해질 뿐).
 
     Args:
         out: 빌드 출력 폴더.
 
     Returns:
-        `search-index.json` 의 회사 이름들.
+        `search-index.json` 의 회사 이름들과 비어 있지 않은 영문 회사명들.
     """
     try:
         payload = json.loads((out / "search-index.json").read_text(encoding="utf-8"))
-        return [c["name"] for c in payload["companies"]]
+        names = [c["name"] for c in payload["companies"]]
+        return names + [c["eng"] for c in payload["companies"] if c.get("eng")]
     except (OSError, ValueError, KeyError, TypeError):
         return []
 

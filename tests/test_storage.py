@@ -440,3 +440,34 @@ def test_peer_populations_exclude_unlisted_companies(cache: Cache):
     assert cache.list_with_statements(2024, listed_only=False) == [
         "00126380", "00149646", "00400000", "00700000", "00800000"
     ]
+
+
+def test_corp_codes_keep_the_english_name(cache: Cache):
+    cache.save_corp_codes(
+        [
+            CorpCode(corp_code="1", corp_name="삼성전자", stock_code="005930", corp_eng_name="SAMSUNG"),
+            CorpCode(corp_code="2", corp_name="영문없음", stock_code="000002"),
+        ]
+    )
+    assert cache.find_by_stock_code("005930").corp_eng_name == "SAMSUNG"
+    assert cache.find_by_stock_code("000002").corp_eng_name == ""
+    assert {c.corp_eng_name for c in cache.listed_corp_codes()} == {"SAMSUNG", ""}
+
+
+def test_an_old_cache_gains_the_english_name_column(tmp_path):
+    """영문명 열이 생기기 전의 캐시도 열린다 — 열을 붙이고 옛 행은 빈 영문명으로 읽는다."""
+    import duckdb
+
+    path = tmp_path / "old.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute(
+        "CREATE TABLE corp_codes (corp_code VARCHAR PRIMARY KEY, corp_name VARCHAR NOT NULL, "
+        "stock_code VARCHAR, modify_date VARCHAR, fetched_at TIMESTAMP NOT NULL)"
+    )
+    con.execute("INSERT INTO corp_codes VALUES ('1', '삼성전자', '005930', '', now())")
+    con.close()
+    with Cache(path) as cache:
+        assert cache.find_by_stock_code("005930").corp_eng_name == ""
+        renamed = CorpCode(corp_code="1", corp_name="삼성전자", stock_code="005930", corp_eng_name="S")
+        cache.save_corp_codes([renamed])
+        assert cache.find_by_stock_code("005930").corp_eng_name == "S"

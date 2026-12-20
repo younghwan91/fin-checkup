@@ -66,17 +66,19 @@ def aliases_for(stock_code: str, name: str) -> list[str]:
     return [a for i, a in enumerate(found) if a != name and a not in found[:i]]
 
 
-def search_fields(stock_code: str, name: str) -> dict[str, str | list[str]]:
+def search_fields(stock_code: str, name: str, eng: str = "") -> dict[str, str | list[str]]:
     """색인 항목의 찾기용 필드 — 사이트 색인·MCP 개인 캐시 색인이 같은 규칙으로 만든다.
 
     Args:
         stock_code: 종목코드.
         name: DART 회사명.
+        eng: DART 영문 회사명(corpCode.xml 의 corp_eng_name). 모르면 빈 문자열 그대로 — 지어내지 않는다.
 
     Returns:
-        `chosung`(초성)·`aliases`(별칭) dict.
+        `chosung`(초성)·`aliases`(별칭)·`eng`(영문 회사명) dict.
     """
     return {
         "chosung": chosung(normalize_name(name)),
         "aliases": aliases_for(stock_code, name),
+        "eng": eng.strip(),
     }

@@ -313,6 +313,11 @@ def schemas() -> dict[str, Any]:
                                 "description": "공시 이름과 다르게 부르는 이름 — KRX 종목 약명·한글 표기·"
                                 "줄임말 표와 로마자 약어 읽기(LG → 엘지). 없으면 빈 목록",
                             },
+                            "eng": {
+                                "type": "string",
+                                "description": "DART 의 영문 회사명 (corpCode.xml corp_eng_name). "
+                                "모르면 빈 문자열",
+                            },
                         }
                     ),
                 },

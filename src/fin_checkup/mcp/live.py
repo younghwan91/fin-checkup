@@ -293,7 +293,7 @@ class DartLiveSource:
                 "code": c.stock_code,
                 "market": None,
                 "sector": None,
-                **search_fields(c.stock_code, c.corp_name),
+                **search_fields(c.stock_code, c.corp_name, c.corp_eng_name),
                 "on_site": False,
             }
             for c in corps

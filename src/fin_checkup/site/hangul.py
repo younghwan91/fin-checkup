@@ -144,3 +144,24 @@ def reading(name: str) -> str:
     """
     read = _ACRONYM.sub(lambda m: "".join(_LETTER[c] for c in m.group()), name)
     return read if read != name else ""
+
+
+# ── 영문 회사명 ─────────────────────────────────────────────────
+
+_NOT_ALNUM = re.compile(r"[^a-z0-9]+")
+
+
+def eng_tails(eng: str) -> list[str]:
+    """영문 회사명을 영숫자만 남겨, 낱말마다 그 낱말부터의 꼬리로.
+
+    "Samsung Electronics Co.,Ltd" → ["samsungelectronicscoltd", "electronicscoltd", "coltd", "ltd"].
+    첫 꼬리는 이름 전체, 나머지는 "electronics" 처럼 뒷낱말로 찾을 때 쓴다. JS(`search.js` engTails)와 같다.
+
+    Args:
+        eng: 영문 회사명(또는 영문 검색어).
+
+    Returns:
+        꼬리 목록. 영숫자가 없으면 빈 목록.
+    """
+    words = [w for w in _NOT_ALNUM.split(eng.lower()) if w]
+    return ["".join(words[i:]) for i in range(len(words))]
