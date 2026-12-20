@@ -24,6 +24,7 @@ from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
+from fin_checkup.onboarding import REPO_URL
 from fin_checkup.site.hangul import normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
@@ -1046,6 +1047,8 @@ async def data_status(source: Source) -> dict[str, Any]:
         "note": "사이트는 회사마다 최신 사업연도 하나(fiscal_year)를 싣고, 성장성·작년 대비는 그 전 해와 견줍니다. "
         "fresh 가 false 면 기대한 사업연도(expected_fiscal_year)가 아직 반영되지 않은 것입니다.",
         "data_freshness": _freshness(fetched),
+        # 계산 코드의 출처(MIT) — 링크만. 사이트 build.json 이 옛 판이어도 같은 값.
+        "source_code": REPO_URL,
         "disclaimer": DISCLAIMER,
     }
 

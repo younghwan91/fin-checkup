@@ -41,8 +41,10 @@ KEY_MANAGE_URL = f"{OPENDART_URL}/mng/userApiKeyListView.do"
 #: 「인증키 신청/관리」 → 「오픈API 이용현황」.
 USAGE_URL = f"{OPENDART_URL}/mng/apiUsageStatusView.do"
 SITE_URL = "https://younghwan91.github.io/fin-checkup/"
-REPO_FROM = "fin-checkup @ git+https://github.com/younghwan91/fin-checkup"
-MCP_FROM = "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup"
+#: 소스 저장소 — 도구·정적 파일이 '계산 코드(MIT)' 출처로 싣는 주소. 링크만 싣는다(스타 요청 문구 없음).
+REPO_URL = "https://github.com/younghwan91/fin-checkup"
+REPO_FROM = f"fin-checkup @ git+{REPO_URL}"
+MCP_FROM = f"fin-checkup[mcp] @ git+{REPO_URL}"
 MCP_COMMAND = f'uvx --from "{MCP_FROM}" fin-checkup-mcp'
 #: 저장소를 받은 사람 / 받지 않은 사람이 마법사를 띄우는 명령.
 SETUP_IN_REPO = "uv run python -m fin_checkup.cli setup"

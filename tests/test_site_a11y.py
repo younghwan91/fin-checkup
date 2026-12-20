@@ -41,6 +41,15 @@ def test_build_with_absolute_base_passes_every_guard(out):
     assert check_site(out) == []
 
 
+
+def test_company_heading_reads_as_the_name_once(out):
+    """아바타 글자(첫 글자)는 h1 밖에 둔다 — h1 글자가 "삼삼성전자" 가 되지 않게."""
+    text = read(out, "c", "005930", "index.html")
+    h1 = re.search(r"<h1>(.*?)</h1>", text, re.S).group(1)
+    words = re.sub(r"<[^>]+>", "", h1).split()
+    assert words[:2] == ["삼성전자", "005930"], words
+    assert 'class="fc-co-avatar"' in text, "아바타는 h1 밖에 그대로"
+
 # ── 404 ───────────────────────────────────────────────────────────
 
 

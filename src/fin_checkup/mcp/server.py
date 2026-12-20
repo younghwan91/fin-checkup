@@ -32,6 +32,7 @@ from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import explainers
 from fin_checkup.mcp import core, guide
 from fin_checkup.mcp.client import Source, SourceError, source_from_env
+from fin_checkup.onboarding import REPO_URL
 
 #: 모든 도구 설명 끝에 붙는다 — 측정값이라는 것, 사고팔라는 말을 하지 말라는 것.
 NOT_ADVICE = (
@@ -47,7 +48,8 @@ INSTRUCTIONS = (
     "종합 점수·순위를 만들지 않으며, 끝에 disclaimer 와 출처 링크. 종목 추천이나 투자 판단은 하지 않습니다.\n"
     "English: Korean listed-company financial check-up from DART filings. Measurements only — never advise "
     "buying or selling, never rank companies, keep missing (⚫) and not-applicable (⊘) as they are, and always "
-    "include the disclaimer and source links. See resource fin-checkup://policy."
+    "include the disclaimer and source links. See resource fin-checkup://policy.\n"
+    f"Source code (MIT): {REPO_URL}"
 )
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True)
