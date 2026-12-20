@@ -20,7 +20,8 @@ import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from fin_checkup.alerts.bot import TelegramBot
 from fin_checkup.alerts.classify import Severity
@@ -833,6 +834,7 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
     from fin_checkup.site.buildinfo import read_snapshot_info
     from fin_checkup.site.context import OG_IMAGE_PAGE
     from fin_checkup.site.disclosures import DisclosureFormatError, load_disclosures
+    from fin_checkup.site.history import HistoryFetchError, live_history
     from fin_checkup.snapshot import SnapshotError
 
     db_path = Path(settings.fin_checkup_db_path)
@@ -884,6 +886,18 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
                 + (f" (형식 밖 {feed.dropped}건 뺌)" if feed.dropped else "")
             )
 
+    # 시장 집계 이력은 라이브 사이트의 지난 파일에 오늘 줄을 붙인다. 404 면 빈 이력에서, 그 밖의 실패면
+    # 빌드를 멈춘다 — 빈 이력으로 덮어쓰면 그동안의 기록이 사라진다(site/history.py).
+    history: list[dict[str, Any]] = []
+    if args.live_history and urlsplit(args.base_url).scheme in ("http", "https"):
+        try:
+            history = live_history(args.base_url)
+        except HistoryFetchError as exc:
+            print(f"{exc} — 이력을 빈 파일로 덮어쓰지 않도록 빌드를 멈춥니다")
+            print("  (라이브 이력 없이 로컬에서 확인만 하려면 --no-live-history)")
+            return 1
+        print(f"시장 집계 이력: 지난 배포 {len(history):,}줄")
+
     out = Path(args.out)
     with Cache(db_path, read_only=True) as cache:
         try:
@@ -900,6 +914,7 @@ async def cmd_site_build(args: argparse.Namespace) -> int:
                 snapshot=snapshot,
                 jobs=args.jobs,
                 incremental_dir=Path(args.incremental) if args.incremental else None,
+                market_history=history,
                 disclosures_failed=disclosures_failed,
                 checked_on=args.checked_on,
             )
@@ -937,13 +952,15 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
     """빌드된 사이트가 넘지 않는 선(면책·계산식·CSP·외부 스크립트·저장소·인증키)과 검색 노출 요소.
 
     Args:
-        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`·`baseline`·`min_ratio`·`max_mb`).
+        args: `site check` 하위 명령의 인자 (`out_dir`·`min_companies`·`baseline`·`min_ratio`·`max_mb`·
+            `history_baseline`).
 
     Returns:
         종료 코드. 위반이 하나라도 있으면 1.
     """
     from fin_checkup.site.buildinfo import check_freshness
     from fin_checkup.site.guard import check_coverage, check_shrink, check_site, check_size
+    from fin_checkup.site.history import check_history_shrink
     from fin_checkup.site.seo import check_seo
 
     out = Path(args.out_dir)
@@ -959,6 +976,8 @@ async def cmd_site_check(args: argparse.Namespace) -> int:
         if not baseline.is_file():
             print(f"직전 빌드 정보({baseline})가 없어 회사 수를 비교하지 않습니다")
         violations += check_shrink(out, baseline, args.min_ratio)
+    if args.history_baseline:
+        violations += check_history_shrink(out, Path(args.history_baseline))
     files = sum(1 for p in out.rglob("*") if p.is_file()) if out.is_dir() else 0
     if not violations:
         print(f"{out}/ — 파일 {files:,}개 검사, 위반 없음")
@@ -1274,6 +1293,13 @@ def main(argv: list[str] | None = None) -> int:
         help="증분 빌드 캐시 폴더 — 코드·데이터가 같은 건강검진과 공유 카드 PNG 를 다시 만들지 않는다",
     )
     p_site_build.add_argument(
+        "--live-history",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--base-url 이 절대주소면 라이브 api/market/history.json 을 받아 오늘 줄을 붙인다 "
+        "(404 면 빈 이력, 그 밖의 실패면 빌드 실패)",
+    )
+    p_site_build.add_argument(
         "--require-images", action="store_true",
         help="한국어 글꼴이 없어 공유 카드 PNG 를 못 만들면 건너뛰지 않고 실패 (Pages 배포)",
     )
@@ -1313,6 +1339,11 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=0,
         help="회사 페이지가 이보다 적으면 위반 (0 이면 검사 안 함, Pages 배포는 2000)",
+    )
+    p_site_check.add_argument(
+        "--history-baseline", default=None, metavar="HISTORY_JSON",
+        help="지난 배포의 api/market/history.json — 새 이력의 줄이 이보다 적으면 위반 "
+        "(없는 파일이면 비교 안 함)",
     )
     p_site_check.add_argument(
         "--baseline", default=None, metavar="BUILD_JSON",

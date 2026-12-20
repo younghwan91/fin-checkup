@@ -373,6 +373,7 @@ async def build_site(
     snapshot: SnapshotInfo | None = None,
     jobs: int = 1,
     incremental_dir: Path | None = None,
+    market_history: list[dict[str, Any]] | None = None,
     disclosures_failed: bool = False,
     checked_on: date | None = None,
 ) -> BuildReport:
@@ -395,6 +396,7 @@ async def build_site(
         snapshot: 스냅샷 manifest 정보.
         jobs: 건강검진 일꾼 프로세스 수.
         incremental_dir: 증분 빌드 캐시 폴더. None 이면 쓰지 않는다.
+        market_history: 지난 배포의 시장 집계 이력 줄들 (`history.live_history`). None 이면 빈 이력에서.
         disclosures_failed: 공시 단계가 실패했나. 첫 화면이 "불러오지 못했다" 고 말한다.
         checked_on: 수집기가 DART 를 마지막으로 확인한 날. 꼬리·build.json 에 싣는다.
 
@@ -433,6 +435,7 @@ async def build_site(
         snapshot=snapshot,
         build_cache=build_cache,
         quarters=latest_quarters(cache.key_account_rows([e.corp.corp_code for e in entries])),
+        market_history=list(market_history or []),
     )
     _prepare_out(out)
     files = 0
