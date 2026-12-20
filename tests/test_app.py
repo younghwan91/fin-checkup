@@ -13,6 +13,7 @@ st_testing = pytest.importorskip("streamlit.testing.v1")
 AppTest = st_testing.AppTest
 
 from fin_checkup.config import settings  # noqa: E402
+from fin_checkup.disclaimer import DISCLAIMER  # noqa: E402
 from fin_checkup.models import AccountLine, CorpCode, FsDiv, RawStatements, ReportCode  # noqa: E402
 from fin_checkup.storage import Cache  # noqa: E402
 
@@ -113,8 +114,7 @@ def test_app_always_shows_the_disclaimer(seeded_db):
     app = run_app()
     app.sidebar.text_input[0].set_value("005930").run()
     text = all_text(app)
-    assert "투자권유" in text
-    assert "책임지지 않습니다" in text
+    assert DISCLAIMER in text
 
 
 def test_app_renders_all_four_tabs(seeded_db):
