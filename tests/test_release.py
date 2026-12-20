@@ -566,21 +566,24 @@ def test_cut_dry_run_prints_the_plan_and_runs_nothing(monkeypatch, capsys):
         raise AssertionError(f"dry-run 이 명령을 실행했다: {a}")
 
     monkeypatch.setattr(release.subprocess, "run", boom)
-    assert release.main(["cut", "0.3.0", "--dry-run"]) == 0
+    # 지금 버전에서 한 단계 위 — 상수로 박으면 그 버전이 릴리스되는 날 테스트가 깨진다(0.3.0, 2026-12-20).
+    major, minor, _ = (int(x) for x in __version__.split("."))
+    nxt = f"{major}.{minor + 1}.0"
+    assert release.main(["cut", nxt, "--dry-run"]) == 0
     out = capsys.readouterr().out
     order = [
-        "git switch -c release/0.3.0 origin/develop",
+        f"git switch -c release/{nxt} origin/develop",
         "git merge --no-edit origin/main",  # strict: 베이스 최신을 처음부터 담는다
-        "release.py bump 0.3.0",
-        "git push -u origin release/0.3.0",
-        "gh pr create --base main --head release/0.3.0",
-        "gh pr checks release/0.3.0 --watch",
-        "gh pr merge release/0.3.0 --merge",
-        "git tag -a v0.3.0",
-        "git push origin v0.3.0",  # 사람 자격으로 민 태그라야 release.yml 이 뜬다
+        f"release.py bump {nxt}",
+        f"git push -u origin release/{nxt}",
+        f"gh pr create --base main --head release/{nxt}",
+        f"gh pr checks release/{nxt} --watch",
+        f"gh pr merge release/{nxt} --merge",
+        f"git tag -a v{nxt}",
+        f"git push origin v{nxt}",  # 사람 자격으로 민 태그라야 release.yml 이 뜬다
         "gh workflow run pages.yml --ref main",
-        "gh pr create --base develop --head sync/main-0.3.0",
-        "gh pr merge sync/main-0.3.0 --merge",
+        f"gh pr create --base develop --head sync/main-{nxt}",
+        f"gh pr merge sync/main-{nxt} --merge",
     ]
     pos = [out.index(step) for step in order]
     assert pos == sorted(pos)
