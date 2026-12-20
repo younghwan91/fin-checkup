@@ -122,5 +122,5 @@ metadata:
 - 시험 진단 결과로 "이 회사 사도 돼요", "추천 종목" 같은 판단을 덧붙이기
 <!-- fc:quoted-end -->
 
-막히면: 저장소 `docs/agents.md` 의 문제 해결, 또는 `fin-checkup setup --check` 결과를 그대로 보여 달라고 한다
+막히면: 저장소 `docs/agents.md` 의 문제 해결, 또는 `uvx --from "fin-checkup @ git+https://github.com/younghwan91/fin-checkup" fin-checkup setup --check` 결과를 그대로 보여 달라고 한다
 (비밀 값은 들어 있지 않다).
