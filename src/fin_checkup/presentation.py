@@ -8,10 +8,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from fin_checkup.explain._korean import ro
-from fin_checkup.format import format_metric
+from fin_checkup.explain._korean import has_final_consonant, ro, topic
+from fin_checkup.explain.metrics import get_explainer
+from fin_checkup.explain.why import short_reason
+from fin_checkup.format import format_metric, format_money
+from fin_checkup.metrics.basis import THRESHOLD_BASIS_KO
 from fin_checkup.metrics.changes import Change, detect_changes
-from fin_checkup.metrics.engine import BREAK_EVEN_NOTE, MONEY, Category, CheckupResult, Metric, checkup
+from fin_checkup.metrics.engine import (
+    BREAK_EVEN_NOTE,
+    METRIC_DEFS,
+    MONEY,
+    Category,
+    CheckupResult,
+    Metric,
+    checkup,
+)
+from fin_checkup.metrics.peers import PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SEVERITY, Band, Signal
 from fin_checkup.service import Checkup
@@ -217,3 +229,434 @@ def sector_notice(data: Checkup) -> str:
         f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ⊘으로 표시하고 판정하지 않습니다. "
         "각 지표의 '대신 볼 것'을 참고하세요."
     )
+
+
+# ── 머리 문장 (viz 레인 R3 · DA 틀 T0~T8) ─────────────────────────────
+#
+# 그림 위 굵은 한 줄과 그 아래 부제를 데이터에서 만든다 — 손으로 쓴 숫자 문장("2024 중앙값 63.5%")은 낡는다.
+# 사이트(R2)가 지금 쓰고, MCP `diagnose_company` 의 `headline`(R8)이 같은 함수를 쓴다.
+# 문법(`viz/da.md` §3):
+# - 주어는 지표다. 회사를 평가하는 문장("○○는 수익성이 좋다")을 만들지 않는다.
+# - ⚫·⊘ 가 먼저다. 그때는 경계값·작년·업종과 견주지 않는다.
+# - 순위 말(상위·하위·N위·top-N)을 쓰지 않는다. 업종 안 자리는 "가운데 50%보다 위 / 안 / 아래" 로만.
+# - 방향은 높다·낮다·늘었다·줄었다. 좋다·나쁘다·추천·전망은 없다. % 지표의 차이는 %p.
+# - 경계값의 출처는 `metrics/basis.py` 의 문장 하나. 계산식·경계값은 늘 함께 낸다.
+
+#: 머리 문장 틀 이름(`viz/da.md` §3 표). 테스트·JSON 이 어느 틀이 골라졌는지 본다.
+T_MISSING, T_NOT_APPLICABLE, T_JUDGED, T_ZONE, T_NEUTRAL = "T0", "T1", "T2", "T3", "T7"
+T_DELTA, T_PEER, T_MARKET = "T4", "T5", "T6"
+
+
+@dataclass(frozen=True)
+class Headline:
+    """지표 하나의 머리 문장 — 굵은 한 줄(`lead`)과 부제(`details`), 늘 같이 보여 줄 계산식·경계값·근거."""
+
+    #: 머리 문장을 고른 틀(T0·T1·T2·T3·T7).
+    template: str
+    lead: str
+    #: 부제 — 작년(T4)·업종(T5)·시장(T6) 문장, 맞는 것만 그 순서로.
+    details: tuple[str, ...] = ()
+    #: 부제마다 어느 틀인지(`details` 와 같은 길이).
+    detail_templates: tuple[str, ...] = ()
+    formula: str = ""
+    #: 경계값 한 줄(`band_text`) — ⚪·⊘ 도 그 사실을 적는다.
+    threshold: str = ""
+    #: 경계값이 어디서 왔는지(`metrics.basis`). 판정한 경계가 없으면 빈 문자열.
+    basis: str = ""
+
+    @property
+    def sentences(self) -> tuple[str, ...]:
+        """머리 문장 다음 부제.
+
+        Returns:
+            (lead, *details).
+        """
+        return (self.lead, *self.details)
+
+    def to_json(self) -> dict[str, object]:
+        """MCP·정적 JSON 에 실을 모양.
+
+        Returns:
+            틀·문장·계산식·경계값·근거.
+        """
+        return {
+            "template": self.template,
+            "lead": self.lead,
+            "details": list(self.details),
+            "formula": self.formula,
+            "threshold": self.threshold,
+            "basis": self.basis,
+        }
+
+
+def _subject(text: str) -> str:
+    """'영업이익률' → '영업이익률이', 'ROA' → 'ROA가'.
+
+    Args:
+        text: 조사를 붙일 낱말.
+
+    Returns:
+        이/가 를 붙인 문자열.
+    """
+    return text + ("이" if has_final_consonant(text) else "가")
+
+
+def _with(text: str) -> str:
+    """'7%' → '7%와', '100원' → '100원과'.
+
+    Args:
+        text: 조사를 붙일 낱말.
+
+    Returns:
+        와/과 를 붙인 문자열.
+    """
+    return text + ("과" if has_final_consonant(text) else "와")
+
+
+def _quoted_ro(reason: str) -> str:
+    """"'적자 지속'으로" — 따옴표 밖에 으로/로 를 붙인다.
+
+    Args:
+        reason: 사유 낱말.
+
+    Returns:
+        따옴표로 감싸고 조사를 붙인 문자열.
+    """
+    return f"'{reason}'{ro(reason)[len(reason):]}"
+
+
+def short_label(metric: Metric) -> str:
+    """문장 주어로 쓸 지표 이름 — 괄호 덧말을 뗀다('ROE (자기자본이익률)' → 'ROE').
+
+    Args:
+        metric: 지표.
+
+    Returns:
+        짧은 이름.
+    """
+    return metric.label.split(" (")[0]
+
+
+def _amount(value: float, metric: Metric, currency: str) -> str:
+    """값 글자 — 값 칸과 같은 정밀도(소수 둘째 자리, 금액은 조·억).
+
+    Args:
+        value: 값.
+        metric: 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        값 글자.
+    """
+    if metric.unit == MONEY:
+        return format_money(value, currency)
+    return f"{value:,.2f}{metric.unit}"
+
+
+def _edge(value: float, metric: Metric, currency: str) -> str:
+    """경계값 글자 — 짧게('7%', '0.5%', '1배', '0원').
+
+    Args:
+        value: 경계값.
+        metric: 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        경계값 글자.
+    """
+    if metric.unit == MONEY:
+        return format_money(value, currency)
+    return f"{value:,.2f}".rstrip("0").rstrip(".") + metric.unit
+
+
+def _gap(diff: float, metric: Metric, currency: str) -> str:
+    """두 값의 차이 — % 지표는 %p(118% → 142% 는 '24% 늘었다' 가 아니다), 배·회는 같은 단위, 금액은 조·억.
+
+    Args:
+        diff: 차이(절댓값).
+        metric: 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        차이 글자.
+    """
+    if metric.unit == MONEY:
+        return format_money(diff, currency)
+    unit = "%p" if metric.unit == "%" else metric.unit
+    return f"{diff:,.2f}{unit}"
+
+
+def _sector_of(metric: Metric, sector: Sector) -> Sector:
+    """⊘ 의 업종 — 넘겨받은 업종이 일반이면 엔진 메모("<업종>에는 적용하지 않는다 — …")에서 읽는다.
+
+    Args:
+        metric: ⊘ 지표.
+        sector: 넘겨받은 업종.
+
+    Returns:
+        업종.
+    """
+    if sector is not Sector.GENERAL:
+        return sector
+    return next((s for s in Sector if metric.note.startswith(f"{s.label}에는")), sector)
+
+
+def threshold_basis(metric: Metric) -> str:
+    """이 지표 경계값의 출처 문장 — `metrics.basis.THRESHOLD_BASIS_KO`.
+
+    업종 경계를 따로 쓰면(금융업 ROA 등) 그 사실을 덧붙인다.
+
+    선의 출처이지 이 회사의 백분위가 아니다. 판정한 경계가 없으면(⚪·⊘·대체 계정) 빈 문자열.
+
+    Args:
+        metric: 지표.
+
+    Returns:
+        근거 문장.
+    """
+    band = metric.band
+    if band is None or metric.proxy or metric.signal in (Signal.NEUTRAL, Signal.NOT_APPLICABLE):
+        return ""
+    default = next((d.band for d in METRIC_DEFS if d.key == metric.key), None)
+    if default is not None and band != default:
+        return f"{THRESHOLD_BASIS_KO} 이 업종에는 따로 정한 경계({band_phrase(band, metric.unit)})를 씁니다."
+    return THRESHOLD_BASIS_KO
+
+
+def _zone_sentence(metric: Metric, currency: str) -> str | None:
+    """T3 — 값이 경계값의 어느 쪽에 얼마나 떨어졌는지. 엔진 규칙이 색을 정했으면(경계값과 다른 색) None.
+
+    Args:
+        metric: 값과 경계값이 있는 지표.
+        currency: 금액 통화.
+
+    Returns:
+        문장, 경계값으로 설명할 수 없으면 None.
+    """
+    band, value = metric.band, metric.value
+    assert band is not None and value is not None
+    if band.evaluate(value) is not metric.signal:
+        return None
+    name, val = short_label(metric), _amount(value, metric, currency)
+    good, warn = _edge(band.good, metric, currency), _edge(band.warn, metric, currency)
+    hib = band.higher_is_better
+    if metric.signal is Signal.GREEN:
+        gap = abs(round(value, 2) - round(band.good, 2))
+        if metric.unit == MONEY:
+            return f"{name} {topic(val)} 정상 경계 {good} {'이상' if hib else '이하'}입니다."
+        if gap == 0:
+            return f"{name} {topic(val)} 정상 경계 {_with(good)} 같습니다."
+        side = "높" if hib else "낮"
+        return f"{name} {topic(val)} 정상 경계 {good}보다 {_gap(gap, metric, currency)} {side}습니다."
+    if metric.signal is Signal.YELLOW:
+        span = f"{warn} 이상 {good} 미만" if hib else f"{good} 초과 {warn} 이하"
+        return f"{name} {topic(val)} 주의 구간({span})입니다."
+    return f"{name} {topic(val)} 위험 경계 {warn} {'아래' if hib else '위'}입니다."
+
+
+def _delta_sentence(delta: SelfDelta, metric: Metric, currency: str) -> str:
+    """T4 — 작년 값에서 올해 값으로. 평가(좋아짐·나빠짐) 없이 움직인 크기와 방향만.
+
+    Args:
+        delta: 작년의 자기 자신.
+        metric: 올해 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        문장.
+    """
+    before, after = _amount(delta.previous, metric, currency), _amount(delta.current, metric, currency)
+    if delta.unchanged:
+        return f"작년과 같은 {before}입니다."
+    up = delta.current > delta.previous
+    if metric.unit == MONEY:
+        diff = format_money(abs(delta.current - delta.previous), currency)
+        return f"작년 {before}에서 {ro(after)} {diff} {'늘었' if up else '줄었'}습니다."
+    diff = _gap(abs(round(delta.current, 2) - round(delta.previous, 2)), metric, currency)
+    return f"작년 {before}에서 {ro(after)} {diff} {'높아졌' if up else '낮아졌'}습니다."
+
+
+def position_phrase(position: PeerPosition) -> str:
+    """업종 안 자리를 문장으로 — "가운데 50%보다 위" · "가운데 50% 안" · "가운데 50%보다 아래". 순위가 아니다.
+
+    Args:
+        position: `metrics.peers.peer_position` 의 결과.
+
+    Returns:
+        자리 말.
+    """
+    return {
+        PeerPosition.ABOVE: "가운데 50%보다 위",
+        PeerPosition.WITHIN: "가운데 50% 안",
+        PeerPosition.BELOW: "가운데 50%보다 아래",
+    }[position]
+
+
+#: 업종 안 자리를 말할 최소 표본(DS E1). 그보다 작으면 다섯에 하나꼴로 자리 판정이 표본 우연으로 뒤집힌다.
+POSITION_MIN_PEERS = 10
+
+
+def _peer_sentence(peer: PeerStat, metric: Metric, currency: str, group: str) -> str | None:
+    """T5 — 같은 업종 가운데 50% 범위와 그에 견준 자리. 자리는 `peer_position`(JSON `peer.position` 과 같다).
+
+    Args:
+        peer: 대조군 분포.
+        metric: 이 회사 지표.
+        currency: 금액 통화.
+        group: 업종 이름(비면 "같은 업종").
+
+    Returns:
+        문장, 말할 것이 없으면 None.
+    """
+    if metric.value is None:
+        return None
+    who = "전체 상장사" if peer.scope is PeerScope.MARKET else (group or "같은 업종")
+    if peer.sample_size < POSITION_MIN_PEERS:
+        return f"{who} {peer.sample_size}곳뿐이라 그 안의 자리는 말하지 않습니다."
+    position = peer_position(metric.value, peer.q1, peer.q3)
+    if position is None or peer.q1 is None or peer.q3 is None:
+        return f"{who} {peer.sample_size:,}곳의 중앙값은 {peer.median_text}입니다."
+    low, high = _amount(peer.q1, metric, currency), _amount(peer.q3, metric, currency)
+    return (
+        f"{who} {peer.sample_size:,}곳의 가운데 50%는 {low}~{high}이고, "
+        f"이 값은 {position_phrase(position)}입니다(중앙값 {peer.median_text})."
+    )
+
+
+def _market_sentence(metric: Metric, market_red: tuple[int, int]) -> str | None:
+    """T6 — 🔴 일 때만, 이 지표가 위험 구간인 상장사 수. 분모는 판정된 곳(🟢🟡🔴)이다.
+
+    Args:
+        metric: 이 회사 지표.
+        market_red: (위험인 곳, 판정된 곳).
+
+    Returns:
+        문장, 판정된 곳이 없으면 None.
+    """
+    red, judged = market_red
+    if judged <= 0:
+        return None
+    share = red / judged * 100
+    return (
+        f"{_subject(short_label(metric))} 위험 구간인 상장사는 판정된 {judged:,}곳 중 "
+        f"{red:,}곳({share:.1f}%)입니다."
+    )
+
+
+def metric_headline(
+    metric: Metric,
+    *,
+    sector: Sector = Sector.GENERAL,
+    currency: str = "KRW",
+    delta: SelfDelta | None = None,
+    peer: PeerStat | None = None,
+    peer_group: str = "",
+    market_red: tuple[int, int] | None = None,
+) -> Headline:
+    """지표 하나의 머리 문장(`viz/da.md` 틀 T0~T7). 위에서부터 먼저 맞는 틀 하나가 굵은 한 줄, 나머지는 부제.
+
+    - T0 ⚫: 값이 없습니다(0이 아닙니다) + 사유. 비교 문장 없음.
+    - T1 ⊘: 판정하지 않습니다 + 대신 볼 것(업종 사유) 또는 사유. 비교 문장 없음.
+    - T2 값 없이 판정: 숫자 대신 '사유'로 판정. 부제는 T6 만.
+    - T7 ⚪(대체 계정 포함): 경계값이 없는 측정값. 부제 T4·T5.
+    - T3 구간: 정상 경계보다 %p 높/낮음 · 주의 구간(경계 범위) · 위험 경계 아래/위. 부제 T4·T5·T6(🔴 만).
+
+    Args:
+        metric: 지표.
+        sector: 회사의 업종 구분(⊘ 문장의 업종·대신 볼 것).
+        currency: 금액 통화.
+        delta: 작년의 자기 자신(`Checkup.deltas`).
+        peer: 대조군 분포(`Checkup.peers`).
+        peer_group: 업종 이름(예: "전자부품·컴퓨터·통신장비 제조업"). 비면 "같은 업종".
+        market_red: 이 지표의 (🔴 곳 수, 판정된 곳 수) — 시장 전체. 🔴 일 때만 문장이 된다.
+
+    Returns:
+        머리 문장.
+    """
+    name = short_label(metric)
+    base = {"formula": metric.formula, "threshold": band_text(metric), "basis": threshold_basis(metric)}
+    signal = metric.signal
+
+    if signal is Signal.UNKNOWN:
+        lead = f"{topic(name)} 값이 없습니다(0이 아닙니다). 사유: {short_reason(metric)}."
+        return Headline(T_MISSING, lead, **base)
+    if signal is Signal.NOT_APPLICABLE:
+        where = _sector_of(metric, sector)
+        caveat = get_explainer(metric.key).caveat_for(where) if where is not Sector.GENERAL else None
+        if caveat is not None:
+            lead = f"{topic(name)} {where.label}에 판정하지 않습니다. 대신 볼 것: {caveat.instead}."
+        else:
+            lead = f"{topic(name)} 판정하지 않습니다. 사유: {short_reason(metric)}."
+        return Headline(T_NOT_APPLICABLE, lead, **base)
+
+    details: list[tuple[str, str]] = []
+    if metric.value is None:
+        reason = judged_reason(metric)
+        if reason == JUDGED_FALLBACK:
+            lead = f"{topic(name)} 숫자 없이 {signal.label} 판정했습니다."
+        else:
+            lead = f"{topic(name)} 숫자 대신 {_quoted_ro(reason)} {signal.label} 판정했습니다."
+        template = T_JUDGED
+    elif signal is Signal.NEUTRAL or metric.band is None or metric.proxy:
+        val = _amount(metric.value, metric, currency)
+        if metric.proxy:
+            lead = f"{name} {topic(val)} 대체 계정으로 계산해 판정하지 않은 측정값입니다."
+        else:
+            lead = f"{name} {topic(val)} 경계값이 없는 측정값입니다."
+        template = T_NEUTRAL
+    else:
+        zone = _zone_sentence(metric, currency)
+        if zone is None:
+            reason = judged_reason(metric)
+            val = _amount(metric.value, metric, currency)
+            why = "" if reason == JUDGED_FALLBACK else f" {_quoted_ro(reason)}"
+            zone = f"{name} {topic(val)} 경계값과 별도로{why} {signal.label} 판정했습니다."
+        lead, template = zone, T_ZONE
+
+    if metric.value is not None and not metric.proxy:
+        if delta is not None:
+            details.append((T_DELTA, _delta_sentence(delta, metric, currency)))
+        if peer is not None:
+            sentence = _peer_sentence(peer, metric, currency, peer_group)
+            if sentence:
+                details.append((T_PEER, sentence))
+    if signal is Signal.RED and market_red is not None:
+        sentence = _market_sentence(metric, market_red)
+        if sentence:
+            details.append((T_MARKET, sentence))
+    return Headline(
+        template,
+        lead,
+        tuple(text for _, text in details),
+        tuple(t for t, _ in details),
+        **base,
+    )
+
+
+def company_headline(result: CheckupResult) -> str:
+    """T8 — 페이지 맨 위 한 줄. 신호별 개수뿐이다(합계 점수·등급·순위 없음). 순서는 요약 칩과 같다.
+
+    "판정한 14개: 정상 14. 측정값 3개는 경계값이 없습니다." 0 개인 신호는 적지 않는다.
+
+    Args:
+        result: 진단 결과.
+
+    Returns:
+        문장.
+    """
+    counts = result.counts
+    judged = [(s, counts[s]) for s in PRIMARY_SIGNALS if counts[s]]
+    total = sum(n for _, n in judged)
+    head = (
+        f"판정한 {total}개: " + " · ".join(f"{s.label} {n}" for s, n in judged) + "."
+        if total
+        else "판정한 지표가 없습니다."
+    )
+    tail = []
+    if counts[Signal.NEUTRAL]:
+        tail.append(f"측정값 {counts[Signal.NEUTRAL]}개는 경계값이 없습니다.")
+    if counts[Signal.NOT_APPLICABLE]:
+        tail.append(f"해당 없음 {counts[Signal.NOT_APPLICABLE]}개는 판정하지 않았습니다.")
+    if counts[Signal.UNKNOWN]:
+        tail.append(f"데이터 없음 {counts[Signal.UNKNOWN]}개는 값이 없습니다(0이 아닙니다).")
+    return " ".join([head, *tail])
