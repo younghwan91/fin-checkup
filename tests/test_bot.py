@@ -546,3 +546,19 @@ def test_padded_disclosure_title_is_tidied():
     text = format_channel_alert(risk)
     assert "주권매매거래정지 (지정자문인 선임계약 해지)" in text
     assert "              " not in text
+
+
+def test_ambiguous_unwatch_lists_candidates_instead_of_removing(service, cache):
+    """`/unwatch 삼성` 이 이름 짧은 첫 회사를 말없이 해제하지 않는다 (#184)."""
+    reply_of(service, "u1", "/watch 005930")
+    reply_of(service, "u1", "/watch 006400")
+    r = reply_of(service, "u1", "/unwatch 삼성")
+    assert r.changed is False
+    assert "종목코드로 지정" in r.text and "005930" in r.text and "006400" in r.text
+    assert cache.is_watching("u1", SAMSUNG.corp_code) and cache.is_watching("u1", SDI.corp_code)
+
+
+def test_exact_name_watch_is_not_ambiguous(service, cache):
+    r = reply_of(service, "u1", "/watch 삼성전자")
+    assert r.changed is True
+    assert cache.is_watching("u1", SAMSUNG.corp_code)
