@@ -289,6 +289,59 @@ async def test_time_limit_stops_between_pairs(cache, test_settings: Settings):
     assert summary.stopped == STOP_TIME and summary.calls == 0 and summary.remaining == 2
 
 
+def ticking(*times: float):
+    """앞의 값들을 차례로 돌려주고, 다 쓰면 마지막 값을 계속 돌려주는 가짜 시계."""
+    it = iter(times)
+    last = [0.0]
+
+    def clock() -> float:
+        last[0] = next(it, last[0])
+        return last[0]
+
+    return clock
+
+
+async def test_time_limit_stops_in_the_company_step(cache, test_settings: Settings):
+    """시장을 모르는 회사가 많아도 개황 호출 사이에서 시간을 본다 (#186)."""
+    seed(cache, listed=0)
+    cache.save_corp_codes([corp(1), corp(2), corp(3)])
+    with respx.mock:
+        company = respx.get(f"{BASE}/company.json").mock(
+            return_value=httpx.Response(200, json={"status": "000", "corp_name": "회사", "corp_cls": "K"})
+        )
+        stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+        summary = await collect(
+            cache, test_settings, budget=100, years=[2025], today=OFF_SEASON,
+            max_seconds=10, clock=ticking(0.0, 0.0, 100.0), progress=lambda _: None,
+        )
+    assert summary.stopped == STOP_TIME
+    assert company.call_count == 1, "시간이 다 된 뒤엔 개황을 더 묻지 않는다"
+    assert stmts.call_count == 0
+    assert summary.remaining == 1, "받은 상장사 1곳의 재무가 남았다 — '남음 0' 이 아니다"
+
+
+async def test_time_limit_stops_in_the_quarter_step(cache, test_settings: Settings, monkeypatch):
+    """분기 배치 사이에서도 시간을 보고, 멈춰도 남은 연간 조합을 센다 (#186)."""
+    monkeypatch.setattr(
+        "fin_checkup.collect.interim_targets",
+        lambda today: [(2026, ReportCode.Q3), (2026, ReportCode.HALF)],
+    )
+    seed(cache, listed=2)
+    with respx.mock:
+        multi = respx.get(f"{BASE}/fnlttMultiAcnt.json").mock(
+            return_value=httpx.Response(200, json=NO_DATA)
+        )
+        stmts = respx.get(STATEMENTS).mock(return_value=httpx.Response(200, json=FOUND))
+        summary = await collect(
+            cache, test_settings, budget=100, years=[2025], today=OFF_SEASON,
+            max_seconds=10, clock=ticking(0.0, 0.0, 100.0), progress=lambda _: None,
+        )
+    assert summary.stopped == STOP_TIME
+    assert multi.call_count == 1, "두 번째 분기 배치는 보내지 않는다"
+    assert stmts.call_count == 0
+    assert summary.missing == 2 and summary.remaining == 2
+
+
 @respx.mock
 async def test_call_limit_blocks_the_request_itself(cache, test_settings: Settings):
     """사전 계산이 빗나가도(재시도 등) 예산을 넘는 요청은 보내지 않는다."""

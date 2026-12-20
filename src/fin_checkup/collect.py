@@ -191,6 +191,20 @@ async def collect(
         """
         return service.calls_made + calls <= allowed
 
+    def out_of_time() -> bool:
+        """시간 제한을 넘었으면 `STOP_TIME` 을 적고 True. 단계마다 다음 호출 전에 부른다.
+
+        연간 루프에서만 보면 개황·분기 단계가 길어질 때(빈 `companies`, DART 지연) 작업 시간 제한에
+        잘려 스냅샷 게시까지 가지 못한다(#186).
+
+        Returns:
+            시간이 다 됐으면 True.
+        """
+        if deadline is not None and clock() >= deadline:
+            summary.stopped = STOP_TIME
+            return True
+        return False
+
     def failed(label: str, exc: Exception) -> bool:
         """오류 하나를 세고, 멈춰야 하면 True.
 
@@ -229,6 +243,8 @@ async def collect(
         for corp, market in stock:
             if market is not None:
                 continue
+            if out_of_time():
+                break
             if not fits(1):
                 summary.stopped = STOP_BUDGET
                 break
@@ -251,11 +267,14 @@ async def collect(
         summary.listed = len(listed)
 
         # 최근 분기 주요계정 — 100곳에 1회라 분기 하나에 ~28회. 연간 수집이 예산을 다 쓰기 전에 먼저.
-        for q_year, q_code in interim_targets(today):
+        # 앞 단계에서 멈췄으면 건너뛴다 — 멈춘 뒤에도 분기 호출을 이어 가지 않게.
+        for q_year, q_code in [] if summary.stopped else interim_targets(today):
             have = cache.corp_codes_with_key_accounts(q_year, q_code)
             ask = [c.corp_code for c in listed if c.corp_code not in have]
             summary.quarter_reports.append(f"{q_year}-{q_code.value}")
             for start in range(0, len(ask), MULTI_ACCOUNT_BATCH):
+                if out_of_time():
+                    break
                 if not fits(1):
                     summary.stopped = STOP_BUDGET
                     break
@@ -271,7 +290,9 @@ async def collect(
                 errors_in_row = 0
                 summary.quarter_fetched += cache.save_key_accounts(rows)
             if summary.stopped:
-                return summary
+                # 여기서 바로 돌아가면 `missing` 을 세기 전이라 요약이 "남음 0" 으로 읽힌다.
+                # 아래에서 센 뒤 돌아간다.
+                break
         if summary.quarter_reports:
             reports = ", ".join(summary.quarter_reports)
             progress(f"최근 분기 주요계정 {reports} — 새로 받은 회사 {summary.quarter_fetched:,}곳")
@@ -292,8 +313,7 @@ async def collect(
             return summary
 
         for i, (corp, year) in enumerate(pairs, start=1):
-            if deadline is not None and clock() >= deadline:
-                summary.stopped = STOP_TIME
+            if out_of_time():
                 break
             ask = [
                 fs
