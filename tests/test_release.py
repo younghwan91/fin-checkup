@@ -356,3 +356,50 @@ def test_docs_and_readmes_link_the_latest_bundle():
     for readme in ("README.md", "README.en.md"):
         text = (ROOT / readme).read_text(encoding="utf-8")
         assert LATEST_BUNDLE in text and "docs/agents.md#claude-desktop-원클릭-mcpb" in text, readme
+
+
+# ── 목록 설명·버전 단일화 ───────────────────────────────────────────
+
+#: 목록(레지스트리·확장 갤러리·마켓플레이스)에서 누를 이유. 키 없이 돈다는 말이 번들에만 있었다.
+KEYLESS = re.compile(r"no API key|keyless|키 없이|키 불필요", re.I)
+
+
+def _listing_descriptions() -> dict[str, str]:
+    def load(rel: str) -> dict:
+        return json.loads((ROOT / rel).read_text(encoding="utf-8"))
+
+    market = load(".claude-plugin/marketplace.json")
+    server = load("server.json")
+    return {
+        "server.json description": server["description"],
+        "server.json title": server["title"],
+        "gemini-extension.json": load("gemini-extension.json")["description"],
+        "plugin.json": load("plugins/fin-checkup/.claude-plugin/plugin.json")["description"],
+        "marketplace.json": market["description"],
+        "marketplace.json plugins[0]": market["plugins"][0]["description"],
+    }
+
+
+def test_listing_descriptions_say_no_api_key_is_needed():
+    missing = [where for where, text in _listing_descriptions().items() if not KEYLESS.search(text)]
+    assert missing == []
+
+
+def test_version_is_single_sourced():
+    """버전 문자열은 `fin_checkup.__version__` 한 곳에서 — API 문서·MCP UA 가 0.1 에 멈춰 있었다."""
+    from fin_checkup.mcp.client import USER_AGENT
+
+    # API 앱 버전은 fastapi 가 있는 tests/test_api.py 에서 본다(mcpb 작업은 mcp 엑스트라만 설치한다).
+    assert USER_AGENT.startswith(f"fin-checkup-mcp/{__version__} ")
+
+    # 코드에 버전을 손으로 다시 적지 않는다(`__init__.py` 만 예외).
+    # 설치 메타데이터(`importlib.metadata.version`)도 세 번째 출처라 쓰지 않는다 — 없으면 "0" 으로 떨어졌다.
+    literal = re.compile(r"""(?<!<\?xml )version\s*=\s*["']\d|fin-checkup[\w-]*/\d|PackageNotFoundError""")
+    offenders = [
+        f"{p.relative_to(ROOT)}:{n}"
+        for p in sorted((ROOT / "src" / "fin_checkup").rglob("*.py"))
+        if p.name != "__init__.py" or p.parent.name != "fin_checkup"
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+        if literal.search(line)
+    ]
+    assert offenders == []

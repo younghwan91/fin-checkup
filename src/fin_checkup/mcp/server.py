@@ -20,7 +20,6 @@ import argparse
 import logging
 import os
 import sys
-from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
@@ -28,6 +27,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from fin_checkup import __version__
 from fin_checkup.console import use_utf8_output
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import explainers
@@ -60,15 +60,8 @@ logger = logging.getLogger(__name__)
 
 
 def _version() -> str:
-    """설치된 fin-checkup 패키지 버전.
-
-    Returns:
-        버전 문자열. 설치되지 않은 소스 트리에서 돌리면 "0".
-    """
-    try:
-        return version("fin-checkup")
-    except PackageNotFoundError:  # pragma: no cover — 소스 트리에서 바로 돌릴 때
-        return "0"
+    """fin-checkup 버전 — `fin_checkup.__version__` 한 곳에서(설치 메타데이터를 따로 읽지 않는다)."""
+    return __version__
 
 
 def _metrics_resource() -> str:
