@@ -51,6 +51,7 @@ One item of `metrics[]`:
 | `note` | For ⊘, what to look at instead; for ⚫, what was missing; otherwise other notes on the rating |
 | `peer` | Comparison-group distribution: `scope` (`industry` same industry / `market` all listed companies) · `sample_size` · `median` · `median_text` (display string) · `percentile` (0–100, higher is the better side for that metric — kept for compatibility as a machine number; sentences no longer use it) · `summary` (`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90` (10th/25th/75th/90th percentiles, the values the company page draws) · `position` (`above`·`within`·`below` — where this company's value sits against the middle 50% (`q1`–`q3`); a place, not good or bad; `null` for ⊘·⚫). `null` when fewer than 5 companies. `p10`–`position` were added in 2026-12 (same schema version) |
 | `delta` | Change from last year: `previous` · `current` · `improved` (`null` when unchanged) · `summary`. `null` when there is no last-year value or the metric is ⊘ |
+| `previous_signal` | Last year's signal for the same metric (same shape as `signal`) — the same verdict as last year's cell in the company page's five-year line. `null` when there are no last-year financials (added 2026-12) |
 
 The rating rules and the reasoning behind the thresholds are in `src/fin_checkup/metrics/engine.py`; the generating code is `src/fin_checkup/site/pages/api.py`.
 Examples: [`examples/`](../examples/README.md) — a script that prints two companies side by side, with a step-by-step walkthrough.

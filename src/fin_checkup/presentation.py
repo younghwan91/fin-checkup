@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from fin_checkup.explain._korean import has_final_consonant, ro, topic
 from fin_checkup.explain.metrics import get_explainer
@@ -26,11 +27,25 @@ from fin_checkup.metrics.engine import (
 from fin_checkup.metrics.peers import PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SEVERITY, Band, Signal
-from fin_checkup.service import Checkup
+
+if TYPE_CHECKING:
+    # 주석에만 쓴다 — 실행 중 import 하면 service → storage 가 duckdb 를 실어 키 없는 MCP 가 무거워진다
+    # (`tests/test_lazy_imports.py`). MCP 머리 문장(`metric_headline`)이 이 모듈을 쓴다.
+    from fin_checkup.service import Checkup
 
 #: 요약 줄에 항상 보일 신호. 나머지(측정값·해당없음·데이터없음)는 0이면 감춘다.
 PRIMARY_SIGNALS = (Signal.RED, Signal.YELLOW, Signal.GREEN)
 SECONDARY_SIGNALS = (Signal.NEUTRAL, Signal.NOT_APPLICABLE, Signal.UNKNOWN)
+
+#: 지표 묶음의 질문 — 엔진 `Category` 순서. 회사 페이지 질문 패널(`site.board.PANELS`)과
+#: MCP `groups` 가 함께 쓴다. 질문에 답(예/아니오)·신호 개수·점수를 달지 않는다.
+CATEGORY_QUESTIONS: dict[Category, str] = {
+    Category.PROFITABILITY: "돈을 버나",
+    Category.STABILITY: "빚을 감당하나",
+    Category.GROWTH: "크고 있나",
+    Category.EARNINGS_QUALITY: "현금이 도나",
+    Category.EFFICIENCY: "얼마나 빨리 돌리나",
+}
 
 
 #: 값 칸 글자. "—" 를 쓰지 않는다 — 국내 재무제표에서 "-" 는 0 을 뜻하는 관행이라 ⚫·⊘·값 없이 판정된

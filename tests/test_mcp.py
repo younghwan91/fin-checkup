@@ -32,7 +32,9 @@ from fin_checkup.storage import Cache
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mcp"
 #: diagnose_company 결과 크기 상한(UTF-8 바이트) — `test_diagnose_result_stays_small`.
-MCP_DIAGNOSE_MAX_BYTES = 19_500
+#: 19,500 → 25,000 (viz R8): groups·headline 이 픽스처에서 최대 +5,466 바이트
+#: (005930 19,097 → 24,563). 여유는 전과 같은 ~0.4KB.
+MCP_DIAGNOSE_MAX_BYTES = 25_000
 BASE = "https://fin.example.test/fin-checkup/"
 ROUTES = {
     "search-index.json": "search-index.json",
@@ -379,7 +381,7 @@ def _validator(components, name):
 
 
 #: MCP 지표 칸에만 있는 필드 — 정적 JSON 에는 없다(이유 문장·해설 링크).
-MCP_ONLY = {"why", "explain_url"}
+MCP_ONLY = {"why", "headline", "explain_url"}
 
 
 @pytest.mark.parametrize("code", ["005930", "105560"])
@@ -411,11 +413,160 @@ async def test_diagnose_result_stays_small(source, code):
 
     2026-12-21 픽스처 실측(UTF-8): 005930 20,518 → 18,970 바이트, 105560 20,665 → 18,906 바이트.
     지금 사이트 JSON 에는 summary_ko·agent_guidance 가 더 있어 예전 MCP 는 약 1KB 를 더 되풀이했다.
+    viz R8(질문 묶음 groups + 지표마다 headline): 005930 19,097 → 24,563, 105560 19,033 → 23,499 바이트.
+    headline 에는 계산식·경계값·경계값 근거를 다시 싣지 않는다
+    (같은 칸 formula·threshold_text, legend 에 있다).
     """
     out = await core.diagnose_company(source, code)
     size = len(json.dumps(out, ensure_ascii=False).encode("utf-8"))
     assert size <= MCP_DIAGNOSE_MAX_BYTES, size
     assert not {"site_summary_ko", "site_agent_guidance"} & set(out)
+    assert all(set(m["headline"]) == {"lead", "details"} for m in out["metrics"])
+
+
+# ── 질문 묶음(groups)과 머리 문장(headline) — 회사 페이지 보드와 같은 구조 (viz R8) ──
+
+#: 머리 문장에 오면 순위로 읽히는 말 — `tests/test_site_board.py` 의 RANK_WORDS 와 같다.
+RANK_WORDS = re.compile(r"상위|하위|최상위|최하위|순위|등수|\d+\s*위(?!험)|\btop\s*-?\d+", re.IGNORECASE)
+#: 묶음 하나에 붙으면 판정·합산이 되는 필드.
+VERDICT_FIELDS = {
+    "signal", "signals", "count", "counts", "verdict", "score", "grade", "color", "colour", "summary",
+}
+
+
+def _headline_texts(out):
+    return [t for m in out["metrics"] for t in (m["headline"]["lead"], *m["headline"]["details"])]
+
+
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_groups_are_the_five_board_questions_covering_every_metric_once_in_category_order(source, code):
+    """사이트 보드 패널과 같은 질문·같은 순서(엔진 `Category`). 지표 17개가 한 번씩, 받은 지표 순서 그대로."""
+    from fin_checkup.site.board import PANELS
+
+    out = await core.diagnose_company(source, code)
+    groups = out["groups"]
+    assert [g["key"] for g in groups] == [c.value for c in engine.Category]
+    assert [g["question"] for g in groups] == [PANELS[c][1] for c in engine.Category]
+    flat = [k for g in groups for k in g["metrics"]]
+    assert flat == [m["key"] for m in out["metrics"]]
+    assert sorted(flat) == sorted(d.key for d in engine.METRIC_DEFS) and len(flat) == len(set(flat)) == 17
+    category = {m["key"]: m["category"] for m in out["metrics"]}
+    for g in groups:
+        assert g["metrics"] and all(category[k] == g["key"] for k in g["metrics"])
+
+
+def test_guidance_policy_and_skill_say_how_to_present_groups_and_headlines():
+    """보여 주는 법·넘지 않는 선·스킬 문서가 새 필드를 같은 말로 안내한다. 스킬 문서의 질문은 상수와 같다."""
+    from fin_checkup.presentation import CATEGORY_QUESTIONS
+
+    for text in (core.PRESENTATION_GUIDANCE, core.POLICY):
+        assert "groups" in text and "headline" in text
+        assert "판정·신호 개수·점수" in text
+    skill_md = Path(__file__).parents[1] / "plugins/fin-checkup/skills/diagnose/SKILL.md"
+    skill = skill_md.read_text(encoding="utf-8")
+    assert "·".join(CATEGORY_QUESTIONS.values()) in skill.replace("·\n  ", "·")
+    assert "headline" in skill and "groups" in skill
+
+
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_groups_carry_no_verdict_count_colour_or_score(source, code):
+    out = await core.diagnose_company(source, code)
+    for g in out["groups"]:
+        assert set(g) == {"key", "question", "metrics"}, g
+        assert not VERDICT_FIELDS & set(g)
+        assert not re.search("[🟢🟡🔴⚪⊘⚫]|[0-9]", g["question"]), g["question"]
+
+
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_every_metric_has_a_headline_without_ranking_words(source, code):
+    """머리 문장은 lead 한 줄 + details(작년·업종 문장). 순위 말·금지 표현이 없다.
+
+    옛 JSON 의 '상위 N%' 도 옮기지 않는다.
+    """
+    out = await core.diagnose_company(source, code)
+    for m in out["metrics"]:
+        h = m["headline"]
+        assert set(h) == {"lead", "details"}, m["key"]
+        assert isinstance(h["lead"], str) and h["lead"], m["key"]
+        assert all(isinstance(t, str) and t for t in h["details"]), m["key"]
+    texts = _headline_texts(out)
+    assert not [t for t in texts if RANK_WORDS.search(t)]
+    assert core.banned_in(texts, proper_nouns()) == []
+    # ⚫ 은 0 이 아니라고, ⊘ 는 판정하지 않는다고 그대로 말한다.
+    for m in out["metrics"]:
+        if m["signal"]["key"] == "unknown":
+            assert "값이 없습니다(0이 아닙니다)" in m["headline"]["lead"]
+        if m["signal"]["key"] == "not_applicable":
+            assert "판정하지 않습니다" in m["headline"]["lead"]
+
+
+async def test_times_metrics_headline_names_the_side_of_the_line_not_a_multiple(source):
+    """배·회 지표는 "3배보다 89.82배 높습니다" 처럼 곱셈으로 읽히는 차이를 쓰지 않는다(사이트와 같은 규칙)."""
+    out = await core.diagnose_company(source, "005930")
+    ic = next(m for m in out["metrics"] if m["key"] == "interest_coverage")
+    assert ic["signal"]["key"] == "green" and ic["unit"] == "배"
+    assert re.search(r"정상 경계 \S+배 이상입니다\.$", ic["headline"]["lead"]), ic["headline"]["lead"]
+    assert "배 높" not in ic["headline"]["lead"]
+
+
+async def test_headline_says_the_signal_changed_when_the_site_json_has_last_years_signal(site):
+    """T4 의 '신호는 주의 → 정상으로' 는 사이트가 넘기는 작년 신호(`previous_signal`)로만 켠다.
+
+    없으면 말하지 않는다.
+    """
+    doc = fixture("api_c_005930.json")
+    op = next(m for m in doc["metrics"] if m["key"] == "operating_margin")
+    assert op["signal"]["key"] == "green" and op["delta"]
+    op["previous_signal"] = {"key": "yellow", "emoji": "🟡", "label": "주의"}
+    site.routes["api/c/005930.json"].mock(return_value=httpx.Response(200, json=doc))
+    src = SiteSource(BASE, cache_dir=None)
+    try:
+        out = await core.diagnose_company(src, "005930")
+    finally:
+        await src.aclose()
+    by_key = {m["key"]: m for m in out["metrics"]}
+    op_details = by_key["operating_margin"]["headline"]["details"]
+    assert any("신호는 주의 → 정상으로 바뀌었습니다." in t for t in op_details)
+    others = [t for k, m in by_key.items() if k != "operating_margin" for t in m["headline"]["details"]]
+    assert not any("신호는" in t for t in others)
+    assert "previous_signal" not in by_key["operating_margin"]  # 입력일 뿐 결과 칸에는 싣지 않는다
+
+
+async def test_mcp_headline_is_the_site_boards_headline_for_the_same_company(tmp_path):
+    """같은 진단에서 회사 페이지 보드(`site.board`)가 쓰는 머리 문장과 MCP 의 머리 문장이 글자까지 같다.
+
+    MCP 에 없는 입력(시장 전체 🔴 수 — T6)은 보드에도 비워 넘긴다. 작년 신호(T4)·업종 이름(T5)은 둘 다 넘긴다.
+    """
+    from fin_checkup.explain.sectors import headline_peer_group
+    from fin_checkup.metrics.sector import peer_group_for
+    from fin_checkup.site.board import BoardInputs, board
+
+    with Cache(tmp_path / "local.duckdb") as cache:
+        seed_site_cache(cache)
+        src = LocalSource(tmp_path / "local.duckdb", base_url=BASE, cache=cache)
+        src._year = 2024
+        compared = 0
+        for code in ("005930", "105560"):
+            out = await core.diagnose_company(src, code)
+            corp = cache.find_by_stock_code(code)
+            data = await src._service().run(corp, end_year=2024, years=5, allow_fetch=False)
+            group = headline_peer_group(peer_group_for(data.company.industry_code if data.company else None))
+            details = []
+            for panel in board(data, BoardInputs(peer_group=group)):
+                details += panel.details
+                if panel.na_group is not None:
+                    details += [d for r in panel.na_group.reasons for d in r.items]
+            site_headlines = {d.key: d.headline for d in details}
+            assert set(site_headlines) == {m["key"] for m in out["metrics"]}
+            for m in out["metrics"]:
+                expected = site_headlines[m["key"]]
+                assert m["headline"] == {"lead": expected.lead, "details": list(expected.details)}, m["key"]
+                compared += 1
+            if code == "005930":
+                # 시드: 영업이익률 2023 🟢 12.5% → 2024 🟡 — 작년 신호가 정적 JSON 을 거쳐 MCP 까지 온다.
+                op = next(m for m in out["metrics"] if m["key"] == "operating_margin")
+                assert any("신호는 정상 → 주의로 바뀌었습니다." in t for t in op["headline"]["details"])
+        assert compared == 34
 
 
 async def test_ambiguous_name_returns_candidates_not_a_guess(source):

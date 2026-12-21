@@ -28,6 +28,7 @@ from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.presentation import (
+    CATEGORY_QUESTIONS,
     JUDGED_FALLBACK,
     Headline,
     band_marks,
@@ -47,14 +48,16 @@ from fin_checkup.site.charts import (
 )
 from fin_checkup.site.view import SignalView
 
-#: 패널 — 엔진 `Category` 순서 그대로. (앵커 이름, 질문). 질문에 답(예/아니오)을 달지 않는다.
-PANELS: dict[Category, tuple[str, str]] = {
-    Category.PROFITABILITY: ("prof", "돈을 버나"),
-    Category.STABILITY: ("stab", "빚을 감당하나"),
-    Category.GROWTH: ("grow", "크고 있나"),
-    Category.EARNINGS_QUALITY: ("qual", "현금이 도나"),
-    Category.EFFICIENCY: ("eff", "얼마나 빨리 돌리나"),
+#: 패널 — 엔진 `Category` 순서 그대로. (앵커 이름, 질문). 질문은 MCP `groups` 와 같은 `CATEGORY_QUESTIONS`.
+#: 질문에 답(예/아니오)을 달지 않는다.
+_ANCHORS: dict[Category, str] = {
+    Category.PROFITABILITY: "prof",
+    Category.STABILITY: "stab",
+    Category.GROWTH: "grow",
+    Category.EARNINGS_QUALITY: "qual",
+    Category.EFFICIENCY: "eff",
 }
+PANELS: dict[Category, tuple[str, str]] = {c: (_ANCHORS[c], CATEGORY_QUESTIONS[c]) for c in Category}
 #: 한 패널에서 ⊘ 가 이만큼 이상이면 타일 하나("판정하지 않음 N개")로 접는다.
 NA_COLLAPSE_MIN = 2
 #: ⚫ 타일의 둘째 줄 — 계정을 못 찾은 경우. 다른 사유면 `short_reason` 을 쓴다.
@@ -280,7 +283,7 @@ def _ru_peer_range(metric: Metric, stat: PeerStat | None, currency: str) -> str:
     )
 
 
-def _previous_signal(points: Sequence[SparkYear], year: int) -> Signal | None:
+def previous_signal(points: Sequence[SparkYear], year: int) -> Signal | None:
     """작년 칸의 신호(`zone_spark_years`) — 머리 문장 T4 의 "신호는 주의 → 정상으로" 에 쓴다.
 
     Args:
@@ -326,7 +329,7 @@ def detail_for(
         peer=stat,
         peer_group=inputs.peer_group if stat is not None and stat.scope is PeerScope.INDUSTRY else "",
         market_red=inputs.market_red.get(key),
-        previous_signal=_previous_signal(points, year),
+        previous_signal=previous_signal(points, year),
     )
     base = dict(
         key=key,

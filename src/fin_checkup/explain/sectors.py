@@ -16,6 +16,7 @@ from fin_checkup.metrics.sector import (
     HOLDING_COMPANY_CODE,
     PEER_GROUP_DIGITS,
     REAL_ESTATE_PREFIXES,
+    SPLIT_PEER_GROUPS,
     Sector,
 )
 
@@ -175,3 +176,20 @@ def peer_group_info(code: str) -> PeerGroupInfo:
         sector=group_sector(code),
         mixed_note=_HOLDING_NOTE if code == HOLDING_COMPANY_CODE[:PEER_GROUP_DIGITS] else "",
     )
+
+
+def headline_peer_group(code: str | None) -> str:
+    """머리 문장 T5 의 업종 이름 — 회사 페이지 보드와 MCP 가 같은 이름을 넘긴다.
+
+    금융·지주처럼 묶음을 다시 나누는 코드(`SPLIT_PEER_GROUPS`)는 중분류 이름이 대조군과 맞지 않아 비운다
+    (문장은 "같은 업종" 이 된다).
+
+    Args:
+        code: 업종 묶음 코드(KSIC 앞 두 자리). 없거나 길이가 틀리면 빈 문자열.
+
+    Returns:
+        업종 이름, 말할 수 없으면 빈 문자열.
+    """
+    if not code or len(code) != PEER_GROUP_DIGITS or code in SPLIT_PEER_GROUPS:
+        return ""
+    return peer_group_info(code).name

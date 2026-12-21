@@ -31,7 +31,8 @@ from fin_checkup.quarter import (
     newer_than_annual,
     quarter_json,
 )
-from fin_checkup.site.charts import trend_series
+from fin_checkup.site.board import previous_signal
+from fin_checkup.site.charts import trend_series, zone_spark_years
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.registry import Output, page
 
@@ -100,16 +101,38 @@ def _delta(delta: SelfDelta | None) -> dict[str, Any] | None:
     }
 
 
+def previous_signals(data: Checkup) -> dict[str, Signal | None]:
+    """지표 key → 작년 신호 — 회사 페이지 5년 선(`zone_spark_years`)의 작년 칸(보드 머리 문장 T4 의 입력).
+
+    두 해만 엔진을 돌린다(올해·작년). 작년 재무가 없거나 단위가 의심스러우면 None.
+
+    Args:
+        data: 회사 진단 결과.
+
+    Returns:
+        지표 key → 작년 신호 또는 None.
+    """
+    if not data.history:
+        return {}
+    year = data.history[-1].bsns_year
+    return {key: previous_signal(points, year) for key, points in zone_spark_years(data, years=2).items()}
+
+
 def _metric(
-    metric: Metric, peer: PeerStat | None, delta: SelfDelta | None, currency: str
+    metric: Metric,
+    peer: PeerStat | None,
+    delta: SelfDelta | None,
+    currency: str,
+    previous: Signal | None = None,
 ) -> dict[str, Any]:
-    """지표 하나를 JSON 객체로 — 값·신호·계산식·경계값·대조군·작년 대비.
+    """지표 하나를 JSON 객체로 — 값·신호·계산식·경계값·대조군·작년 대비·작년 신호.
 
     Args:
         metric: 엔진이 판정한 지표.
         peer: 그 지표의 대조군 통계 (없을 수 있다).
         delta: 그 지표의 작년 대비 변화 (없을 수 있다).
         currency: 금액 표시 통화.
+        previous: 작년 신호(`previous_signals`). 없으면 None.
 
     Returns:
         `docs/api-static.md` 의 `metrics[]` 항목 하나.
@@ -133,6 +156,8 @@ def _metric(
         "note": metric.note,
         "peer": _peer(peer),
         "delta": _delta(delta),
+        # 작년 같은 지표의 신호(회사 페이지 5년 선의 작년 칸). 없으면 null. 2026-12 에 더한 필드(판 그대로).
+        "previous_signal": None if previous is None else _signal(previous),
     }
 
 
@@ -168,6 +193,7 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
     result = data.result
     company = data.company
     industry_code = company.industry_code if company else None
+    previous = previous_signals(data)
     return {
         "schema_version": SCHEMA_VERSION,
         "disclaimer": DISCLAIMER,
@@ -200,7 +226,7 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
         "currency": result.currency,
         "years": [f.bsns_year for f in data.history],
         "metrics": [
-            _metric(m, data.peers.get(m.key), data.deltas.get(m.key), result.currency)
+            _metric(m, data.peers.get(m.key), data.deltas.get(m.key), result.currency, previous.get(m.key))
             for m in result.metrics
         ],
         # 추이 칸 중 다음 해 보고서가 같은 해를 1% 넘게 다르게 적은 값(재작성). 추이 키 → {연도: 값}.

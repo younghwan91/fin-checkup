@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fin_checkup.explain.sectors import peer_group_info
-from fin_checkup.metrics.sector import SPLIT_PEER_GROUPS
+from fin_checkup.explain.sectors import headline_peer_group
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.presentation import company_headline
 from fin_checkup.site.board import BoardInputs, board
@@ -54,12 +53,10 @@ def board_context(entry: CompanyEntry, site: Site) -> dict[str, Any]:
         `board`·`company_headline_text`·`legend` 키.
     """
     data = entry.checkup
-    code = peer_group_of(entry)
-    group = peer_group_info(code).name if code and code not in SPLIT_PEER_GROUPS else ""
     inputs = BoardInputs(
         peer_values=site.peer_values.for_company(data) if site.peer_values is not None else {},
         market_red=market_red(site),
-        peer_group=group,
+        peer_group=headline_peer_group(peer_group_of(entry)),
     )
     return {
         "board": board(data, inputs),
