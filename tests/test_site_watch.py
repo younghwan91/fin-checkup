@@ -80,9 +80,10 @@ async def test_watch_page_is_a_noindex_shell_without_personal_data(out):
 
 
 async def test_every_page_links_to_the_watchlist_without_a_count(out):
+    """관심종목은 메뉴 밖(viz R6) — 모든 페이지 꼬리글에 숫자 배지 없이 링크로 남는다."""
     for path in ("index.html", "c/005930/index.html", "learn/index.html"):
         text = read(out, path)
-        m = re.search(r'<nav class="fc-nav"[^>]*>(.*?)</nav>', text, re.S)
+        m = re.search(r'<p class="fc-foot-links">(.*?)</p>', text, re.S)
         assert m and ">관심종목</a>" in m.group(1), path
         assert not re.search(r"\d", re.sub(r"<[^>]+>", "", m.group(1))), "숫자 배지 없음"
 

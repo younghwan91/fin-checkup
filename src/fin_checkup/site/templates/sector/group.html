@@ -2,6 +2,7 @@
   업종 페이지 하나. 넘길 값: group(sector.GroupLink), members(이름순), sectors(적용된 판정 기준), blocks, caveats, min_peers.
 #}
 {% extends "base.html" %}
+{% set crumb = group.info.name %}
 {% from "_signal.html" import mark %}
 {% block title %}{% if group.count >= min_peers %}{{ group.info.name }} 섹터 재무비율 — 상장사 {{ group.count }}곳 중앙값·사분위{% else %}{{ group.info.name }} 섹터 상장사 {{ group.count }}곳 — 회사별 재무제표 신호등{% endif %} ({{ site.year }}) · fin-checkup{% endblock %}
 {% block description %}{{ group.info.name }}(KSIC {{ group.info.code }}) 섹터 상장사 {{ group.count }}곳의 {{ site.year }} 사업연도 재무 지표 분포(1사분위·중앙값·3사분위)와 계산식·임계치, 소속 회사 이름순 목록.{% endblock %}

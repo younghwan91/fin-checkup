@@ -289,6 +289,14 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
   transition: background .15s ease;
 }
 .fc-nav a:hover { background: var(--surface-sunk); text-decoration: none; }
+/* 지금 메뉴 — 글자 굵기 + 밑줄 막대(색만으로 말하지 않는다). site/nav.py */
+.fc-nav a.is-current { font-weight: 800; background: var(--surface-sunk); box-shadow: inset 0 -2px 0 var(--ink); }
+/* 이동 경로 — 깊은 페이지 맨 위 한 줄. 길면 줄바꿈(가로로 넘치지 않는다). */
+.fc-crumbs { margin: .2rem 0 .6rem; font-size: .82rem; color: var(--ink-muted); }
+.fc-crumbs ol { display: flex; flex-wrap: wrap; gap: .1rem .35rem; margin: 0; padding: 0; list-style: none; }
+.fc-crumbs li { min-width: 0; overflow-wrap: anywhere; }
+.fc-crumbs li + li::before { content: "›"; margin-right: .35rem; color: var(--ink-muted); }
+.fc-crumbs [aria-current] { color: var(--ink); font-weight: 600; }
 .fc-header .fc-search { flex: 1 1 14rem; min-width: 0; }
 /* 레포 링크와 테마 버튼은 한 묶음으로 줄바꿈된다 — 따로 두면 테마 버튼만 다음 줄로 떨어진다. */
 .fc-header-tools { display: flex; align-items: center; gap: .45rem; margin-left: auto; }

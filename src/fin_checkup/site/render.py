@@ -7,6 +7,7 @@
 템플릿에서 쓸 수 있는 전역:
 - `url(path)` — 현재 페이지 기준 상대 링크 (`url('c/005930/')`, `url('')` 은 홈)
 - `DISCLAIMER` — 면책 문구 (`fin_checkup.disclaimer`)
+- `MENU` · `nav_section(page_path)` · `nav_crumbs(page_path, 이름)` — 메뉴 4개·강조·이동 경로 (`site/nav.py`)
 - `site` · `root` · `page_path` — `Site.render` 가 넣는다
 
 필터:
@@ -27,6 +28,7 @@ from fin_checkup.brand import inline_mark_svg
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain._korean import PARTICLE_PAIRS, fix_particle
 from fin_checkup.metrics.signals import Signal
+from fin_checkup.site import nav
 
 _MARK = '<span class="fc-mark mark-{key}" aria-hidden="true"></span>'
 #: 이모지 바로 뒤에 붙은 조사. 쓴 사람은 이모지를 어떻게 읽을지 몰라 아무 조사나 붙였다("🟡과 🔴는") —
@@ -128,7 +130,8 @@ def make_env() -> Environment:
     """사이트 템플릿용 Jinja2 환경을 만든다 (자동 이스케이프·StrictUndefined·전역·필터).
 
     Returns:
-        `url`·`DISCLAIMER`·`LOGO` 전역과 `marks`·`math` 필터를 등록한 환경.
+        `url`·`DISCLAIMER`·`LOGO`·메뉴(`MENU`·`nav_section`·`nav_crumbs`, `site/nav.py`) 전역과
+        `marks`·`math` 필터를 등록한 환경.
     """
     env = Environment(
         loader=PackageLoader("fin_checkup.site", "templates"),
@@ -139,6 +142,7 @@ def make_env() -> Environment:
         keep_trailing_newline=True,
     )
     env.globals.update(url=_url, DISCLAIMER=DISCLAIMER, LOGO=Markup(inline_mark_svg()))
+    env.globals.update(MENU=nav.MENU, nav_section=nav.section, nav_crumbs=nav.crumbs)
     env.filters["marks"] = signal_marks
     env.filters["math"] = math_formula
     return env
