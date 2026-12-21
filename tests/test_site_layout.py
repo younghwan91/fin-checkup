@@ -87,8 +87,9 @@ async def test_every_signal_has_a_style_and_a_symbol_in_the_legend(out):
 async def test_landing_has_one_search_box_explanation_learn_link_and_as_of(out):
     text = read(out / "index.html")
     assert text.count('type="search"') == 1, "첫 화면 검색창은 하나"
-    assert "공개된 공식으로 계산해" in text
-    assert 'href="./learn/"' in text and "처음 오셨나요" in text
+    assert "공개된 공식으로 계산한 측정값" in text
+    # 읽는 법은 메뉴(viz R6), 처음 읽기는 첫 화면 문(viz R4).
+    assert 'href="./learn/"' in text and 'href="./learn/first-read/"' in text
     assert "데이터 기준: 2024 사업연도 사업보고서 · 상장사 3곳 · 빌드 2026-11-21" in text
 
 
