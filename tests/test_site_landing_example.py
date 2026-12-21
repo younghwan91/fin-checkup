@@ -184,4 +184,4 @@ def test_as_of_is_one_line_with_details_one_tap_away(out):
 
 def test_company_page_keeps_the_full_season_box(out):
     box = re.search(r'<aside class="fc-season[^"]*".*?</aside>', company(out), re.S).group(0)
-    assert "<details" not in box and "보통 이때 새 숫자가 나와요" in box
+    assert "<details" not in box and "보통 이때 새 숫자가 나옵니다" in box

@@ -270,8 +270,8 @@ def test_interest_expense_glossary_matches_the_engine_rule():
     from fin_checkup.explain.glossary import get_term
 
     term = get_term("interest-expense")
-    assert "이자 지급액" in term.definition and "색은 매기지 않아요" in term.definition
-    assert "금융원가로 대신 계산해요" not in term.definition
+    assert "이자 지급액" in term.definition and "색은 매기지 않습니다" in term.definition
+    assert "금융원가로 대신 계산합니다" not in term.definition
 
 
 def test_openapi_license_is_the_data_terms_not_mit():

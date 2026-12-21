@@ -127,20 +127,20 @@ async def test_example_is_the_largest_revenue_general_company_for_every_metric(o
         ex = section(read(out, "m", key, "index.html"), "example")
         assert "삼성전자</a>의 2024 사업연도" in ex, key
         assert "KB금융" not in ex, key
-        assert "다른 회사를 썼어요" not in ex
+        assert "다른 회사를 썼습니다" not in ex
 
 
 async def test_example_falls_back_by_revenue_when_the_default_cannot_compute(out):
     """삼성전자 시드에는 유형자산 취득이 없어 FCF 가 ⚫ — 다음으로 계산할 수 있는 회사를 쓴다."""
     ex = section(read(out, "m", "fcf", "index.html"), "example")
     assert "가나설비</a>의 2024 사업연도" in ex
-    assert "다른 회사를 썼어요" in ex
+    assert "다른 회사를 썼습니다" in ex
     assert "900원 − 300원" in ex and "<b>600원</b>" in ex
 
 
 async def test_no_example_when_nobody_discloses_the_numbers(out):
     ex = section(read(out, "m", "receivable_turnover", "index.html"), "example")
-    assert "예시를 싣지 않았어요" in ex and "0으로 채우지 않아요" in ex
+    assert "예시를 싣지 않았습니다" in ex and "0으로 채우지 않습니다" in ex
 
 
 async def test_example_shows_arithmetic_and_the_rule_but_no_signal(out):

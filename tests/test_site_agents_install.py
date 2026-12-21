@@ -112,7 +112,7 @@ def test_body_links_the_repo_front_page(out):
 def test_closing_line_points_to_github(out):
     text = plain(main_of(page(out)))
     # CS2 의 앞 두 문장. ⭐ 구절은 꼬리글(_star_ask.html) 한 곳만 — 한 페이지에 한 번(test_site_meta).
-    assert "에이전트에 붙여 써 보셨나요? 소스와 설치 방법은 GitHub 에 있어요." in text
+    assert "에이전트에 붙여 써 보셨나요? 소스와 설치 방법은 GitHub 에 있습니다." in text
     assert text.count("⭐") == 0, "본문에는 ⭐ 를 다시 쓰지 않는다"
 
 

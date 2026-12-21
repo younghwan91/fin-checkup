@@ -57,7 +57,7 @@ def test_every_metric_and_red_flag_is_reachable_from_the_glossary():
 def test_definitions_are_one_plain_line():
     for t in GLOSSARY:
         assert "\n" not in t.definition, t.slug
-        assert re.search(r"요(\([^)]*\))?\.$", t.definition), t.slug
+        assert re.search(r"다(\([^)]*\))?\.$", t.definition), t.slug
 
 
 def test_lookups():
