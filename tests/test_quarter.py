@@ -294,7 +294,9 @@ def page(out, code: str, name: str = "index.html") -> str:
 
 
 def section(text: str) -> str:
-    match = re.search(r'<section[^>]*id="quarter".*?</section>', text, re.S)
+    # '더 보기' 의 접힘 하나 — 접힘 줄(기간)과 그 안의 #quarter 내용 블록.
+    fold = r'<details class="fc-fold"><summary>최근 분기(?:(?!</details>).)*id="quarter".*?</details>'
+    match = re.search(fold, text, re.S)
     assert match, "최근 분기 절이 없다"
     return match.group(0)
 
@@ -314,11 +316,14 @@ def test_company_page_shows_latest_quarter_without_signals(out):
     )
     assert re.search(missing, q)
     assert "부채총계 ÷ 자본총계 × 100" in q
-    assert text.index('id="metrics"') < text.index('id="quarter"') < text.index('id="trend"')
+    order = [text.index(f'id="{ident}"') for ident in ("metrics", "trend", "quarter")]
+    assert order == sorted(order), "보드 → 금액 → 더 보기"
 
 
 def test_quarter_section_is_absent_when_not_newer_than_annual(out):
-    assert 'id="quarter"' not in page(out, HLB.stock_code)
+    text = page(out, HLB.stock_code)
+    assert "fc-quarter-table" not in text and "<summary>최근 분기</summary>" in text
+    assert 'id="quarter"' in text, "옛 앵커는 늘 남는다 — 밖에서 건 #quarter 링크가 '더 보기' 를 연다"
 
 
 def test_debt_ratio_stays_not_applicable_where_the_annual_one_is(out):

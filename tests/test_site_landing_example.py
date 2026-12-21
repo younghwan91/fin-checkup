@@ -47,17 +47,24 @@ def test_example_card_shows_the_fixed_example_company_and_links_to_it(out):
 
 
 def test_example_card_is_the_real_glance_of_that_company(out):
-    """회사 페이지 한눈에 보기의 첫 묶음과 같은 지표·같은 신호·같은 순서 — 꾸민 예시가 아니다."""
+    """회사 페이지 첫 질문 패널(돈을 버나)과 같은 지표·같은 신호 — 꾸민 예시가 아니다."""
+    import json
+    from collections import Counter
+
+    from fin_checkup.presentation import PRIMARY_SIGNALS, SECONDARY_SIGNALS
+
     text = landing(out)
     card = example_card(text)
     company = html.unescape((out / "c" / "005930" / "index.html").read_text(encoding="utf-8"))
-    glance = re.search(r'<section[^>]*id="glance".*?</section>', company, re.S).group(0)
-    first_group = re.search(r"<tbody>(.*?)</tbody>", glance, re.S).group(1)
-    expected = re.findall(r'<tr class="fc-sum-top sig-(\w+)" data-key="(\w+)">', first_group)
+    panel = re.search(r'<section class="fc-pnl" id="p-prof".*?</section>', company, re.S).group(0)
+    expected = re.findall(r'<a class="fc-tile sig-(\w+)" href="#m-(\w+)"', panel)
     shown = re.findall(r'<li class="sig-(\w+)"><a href="\./c/005930/#m-(\w+)">', card)
-    assert expected and shown == expected
-    # 신호 개수 요약도 회사 페이지와 같다.
-    chips = re.findall(r'class="fc-chip sig-(\w+)".*?<b>(\d+)</b>', company)
+    assert expected and sorted(shown) == sorted(expected)
+    # 신호 개수 요약은 같은 빌드의 회사 JSON 과 같다(회사 페이지는 개수를 세지 않는다).
+    api = json.loads((out / "api" / "c" / "005930.json").read_text(encoding="utf-8"))
+    counts = Counter(m["signal"]["key"] for m in api["metrics"])
+    chips = [(s.value, str(counts[s.value])) for s in PRIMARY_SIGNALS]
+    chips += [(s.value, str(counts[s.value])) for s in SECONDARY_SIGNALS if counts[s.value]]
     assert re.findall(r'class="fc-chip sig-(\w+)".*?<b>(\d+)</b>', card) == chips
 
 

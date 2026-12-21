@@ -195,15 +195,18 @@ def test_nice_ticks_cover_the_range_and_include_zero(lo, hi):
 
 
 async def test_company_page_has_trend_section_with_table_fallback(cache, tmp_path):
+    """금액 5년 띠(옆 칸) + 값 표. 비율 그림은 각 지표 상세의 5년 선(⊘ 는 안 그린다)으로 옮겼다."""
     out = tmp_path / "out"
     await build_site(cache, out, 2024, built_on=date(2026, 11, 21))
     html = (out / "c" / SAMSUNG.stock_code / "index.html").read_text(encoding="utf-8")
-    assert 'id="trend"' in html and "5개년 시계열 추이" in html
-    assert html.count('class="fc-ch fc-ch-trend"') == 10  # 금액 4 + 비율 6
+    assert 'id="trend"' in html and "재무제표 금액 5년" in html
+    assert html.count('<svg class="fc-amt-svg"') == 5  # 매출·영업이익·순이익·자산·부채
     assert "<details" in html and "표로 보기" in html
-    assert "⚫ 데이터 없음" in html
+    assert "데이터 없음" in html
+    assert 'class="fc-ch fc-ch-trend"' not in html
     kb = (out / "c" / KB.stock_code / "index.html").read_text(encoding="utf-8")
-    assert kb.count('class="fc-ch fc-ch-trend"') == 5  # 금융지주: 금액 4 + ROE 1 (⊘ 는 안 그린다)
+    assert kb.count('<svg class="fc-amt-svg"') == 5
+    assert kb.count('class="fc-ch fc-ru fc-ru-spark5"') < html.count('class="fc-ch fc-ru fc-ru-spark5"')
 
 
 # ── 동종업계 분포 ─────────────────────────────────────────────────
@@ -391,25 +394,6 @@ async def test_peer_strips_skip_metrics_without_peers_or_judgement(checkups):
     assert na and not (na & set(strips))
     assert set(strips) == {m.key for m in data.result.metrics} - na
     assert peer_strips(dataclasses.replace(data, peers={})) == {}
-
-
-async def test_metric_card_renders_the_strip_inside_it(checkups):
-    from fin_checkup.site.render import make_env
-
-    data = checkups[SAMSUNG.stock_code]
-    strips = peer_strips(dataclasses.replace(data, peers={"operating_margin": stat()}))
-    html = (
-        make_env()
-        .get_template("company/_peer_strip.html")
-        .render(m=type("M", (), {"key": "operating_margin"}), peer_strips=strips)
-    )
-    assert "동종업계 34개사 분포" in html and "<svg" in html and "&lt;svg" not in html
-    empty = (
-        make_env()
-        .get_template("company/_peer_strip.html")
-        .render(m=type("M", (), {"key": "roe"}), peer_strips=strips)
-    )
-    assert empty.strip() == ""
 
 
 # ── 임베드 배지 ───────────────────────────────────────────────────

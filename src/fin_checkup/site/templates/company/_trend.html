@@ -1,35 +1,28 @@
-{# 5개년 시계열 추이 — 그림은 charts.py (인라인 SVG, JS 없음). 같은 값을 아래 표로 한 번 더 싣는다.
-   연도별 신호(예전 히트맵)는 맨 위 요약표(_glance.html)의 한 줄에 있다. #}
-{% from "_signal.html" import mark, badge %}
-<section class="fc-section" id="trend" aria-labelledby="trend-title">
-  <h2 id="trend-title">{{ trend_years | length }}개년 시계열 추이</h2>
-  <div class="fc-period-switch" aria-label="기간 보기 전환">
-    <span class="fc-period-pill is-active">연간 ({{ trend_years | length }}개년)</span>
-    {% if quarter is defined and quarter %}
-    <a class="fc-period-pill" href="#quarter">최근 분기 ({{ quarter.period_label }}) ↓</a>
-    {% endif %}
-  </div>
-  <p class="fc-hint">칸마다 세로축이 다릅니다. 값이 없는 해는 0으로 그리지 않고 {{ mark("unknown") }}데이터 없음으로 비워 둡니다{% if trend_years %} ({{ trend_years[0] }}–{{ trend_years[-1] }}){% endif %}.</p>
-  <div class="fc-trend-grid">
-    {% for panel in trend_panels %}
-    <figure class="fc-trend">
-      <figcaption><b>{{ panel.series.label }}</b> <span class="fc-trend-unit">{{ panel.scale_note }}{% if panel.band_note %} · {{ panel.band_note }}{% endif %}</span></figcaption>
-      {{ panel.svg }}
-    </figure>
+{#
+  재무제표 금액 5년 띠 (charts.amount_strip — 인라인 SVG, JS 없음). 값이 없는 해는 0 이 아니라 점선 빈 칸.
+  예전 '5개년 추이' 의 비율 그림은 각 지표 상세의 5년 선으로 옮겼고, 값 표(재작성·단위 의심 포함)는 아래 '표로 보기' 에 그대로 있다.
+#}
+{% from "_signal.html" import mark %}
+<section class="fc-amounts" id="trend" aria-labelledby="trend-title">
+  <h2 id="trend-title">재무제표 금액 {{ trend_years | length }}년</h2>
+  <p class="fc-hint">막대 = {% if trend_years %}{{ trend_years[0] }}~{{ trend_years[-1] }}{% endif %} · 점선 칸 = 값 없음(0이 아님)</p>
+  <ul class="fc-amt">
+    {% for row in amounts %}
+    <li><span class="fc-amt-n">{{ row.label }}</span><span class="fc-amt-v{% if row.latest_missing %} muted{% endif %}">{% if row.latest_missing %}{{ mark("unknown") }}{% endif %}{{ row.latest_text }}</span>{{ row.svg }}</li>
     {% endfor %}
-  </div>
+  </ul>
   <details class="fc-table-view">
-    <summary>표로 보기</summary>
+    <summary>표로 보기 (금액·비율 {{ trend_years | length }}년)</summary>
     <div class="fc-table-scroll">
     <table>
       <thead><tr><th scope="col">항목</th>{% for year in trend_years %}<th scope="col">{{ year }}</th>{% endfor %}</tr></thead>
       <tbody>
-      {% for panel in trend_panels %}
-        <tr><th scope="row">{{ panel.series.label }}</th>{% for p in panel.series.points %}<td{% if p.gap %} class="muted" title="{{ p.gap.reason }}"{% endif %}>{{ p.text | marks }}{% if p.restated is not none %}<br><small>재작성<br>다음 해 보고서 기준 값: {{ p.restated_text }}</small>{% endif %}</td>{% endfor %}</tr>
+      {% for s in trend_series %}
+        <tr><th scope="row">{{ s.label }}</th>{% for p in s.points %}<td{% if p.gap %} class="muted" title="{{ p.gap.reason }}"{% endif %}>{{ p.text | marks }}{% if p.restated is not none %}<br><small>재작성<br>다음 해 보고서 기준 값: {{ p.restated_text }}</small>{% endif %}</td>{% endfor %}</tr>
       {% endfor %}
       </tbody>
     </table>
     </div>
-    <p class="fc-hint">{{ mark("unknown") }}데이터 없음: 그 해 재무가 아직 수집되지 않았거나 공시에서 계정을 찾지 못한 경우. {{ mark("not_applicable") }}해당 없음: 이 업종에는 뜻이 없는 지표.{% if trend_panels | selectattr("series.has_restated") | list %} 재작성: 다음 해 보고서가 같은 해를 1% 넘게 다르게 적은 해(분할·합병 재분류 등) — 그림은 그해 보고서 값이고, 증가율은 다음 해 보고서 기준으로 계산합니다.{% endif %}{% if trend_panels and trend_panels | selectattr("series.has_unit_suspect") | list %} {{ mark("unknown") }}단위 의심: 같은 해 값이 앞뒤 해 보고서와 1,000배 차이 나 보고서 금액 단위 오류가 의심되는 해 — 그리지 않고 지표도 판정하지 않습니다(원문에서 확인).{% endif %}{% if trend_panels and trend_panels | selectattr("series.has_unit_check") | list %} ※ 단위 확인: 금액이 바로 앞 해 보고서의 1,000배·1,000,000배(또는 그 역수)인 해 — 공시 값 그대로 적고 그림 축에서는 뺍니다. 같은 보고서 안의 금액끼리 나눈 비율 지표는 그대로 판정합니다(원문에서 단위 확인).{% endif %}{% if trend_panels and trend_panels | selectattr("series.has_other_currency") | list %} ※ 통화 다름: 최신 연도와 다른 통화로 공시한 해 — 금액은 그해 통화로 적고 그림 축에서는 뺍니다.{% endif %}</p>
+    <p class="fc-hint">{{ mark("unknown") }}데이터 없음: 그 해 재무가 아직 수집되지 않았거나 공시에서 계정을 찾지 못한 경우. {{ mark("not_applicable") }}해당 없음: 이 업종에는 뜻이 없는 지표.{% if trend_series | selectattr("has_restated") | list %} 재작성: 다음 해 보고서가 같은 해를 1% 넘게 다르게 적은 해(분할·합병 재분류 등) — 막대는 그해 보고서 값이고, 증가율은 다음 해 보고서 기준으로 계산합니다.{% endif %}{% if trend_series | selectattr("has_unit_suspect") | list %} {{ mark("unknown") }}단위 의심: 같은 해 값이 앞뒤 해 보고서와 1,000배 차이 나 보고서 금액 단위 오류가 의심되는 해 — 그리지 않고 지표도 판정하지 않습니다(원문에서 확인).{% endif %}{% if trend_series | selectattr("has_unit_check") | list %} ※ 단위 확인: 금액이 바로 앞 해 보고서의 1,000배·1,000,000배(또는 그 역수)인 해 — 공시 값 그대로 적고 그림 축에서는 뺍니다. 같은 보고서 안의 금액끼리 나눈 비율 지표는 그대로 판정합니다(원문에서 단위 확인).{% endif %}{% if trend_series | selectattr("has_other_currency") | list %} ※ 통화 다름: 최신 연도와 다른 통화로 공시한 해 — 금액은 그해 통화로 적고 그림 축에서는 뺍니다.{% endif %}</p>
   </details>
 </section>

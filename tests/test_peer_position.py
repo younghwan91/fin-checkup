@@ -185,9 +185,36 @@ def test_headline_generator_never_ranks_the_company():
             for n in (5, 9, 10, 30, 300):
                 for scope in PeerScope:
                     peer = peer_stats(m, [float(i) for i in range(-n // 2, n - n // 2)], scope=scope)
-                    h = metric_headline(m, delta=last, peer=peer, peer_group="전자부품 제조업",
-                                        market_red=(871, 2536))
-                    sentences += [*h.sentences, h.basis, h.threshold]
+                    for previous in (None, Signal.GREEN, Signal.YELLOW, Signal.RED):
+                        h = metric_headline(m, delta=last, peer=peer, peer_group="전자부품 제조업",
+                                            market_red=(871, 2536), previous_signal=previous)
+                        sentences += [*h.sentences, h.basis, h.threshold]
     sentences.append(company_headline(SimpleNamespace(counts={s: 3 for s in Signal})))
     hits = sorted({s for s in sentences if RANK_WORDS.search(s)})
     assert hits == [], hits[:5]
+
+
+#: 회사 페이지 보드(viz R2) — 패널·타일·상세·배너·더 보기. 문자열 상수뿐 아니라 줄 전체를 넓은 RANK_WORDS 로.
+BOARD_SOURCES = (
+    "src/fin_checkup/site/templates/company/_board.html",
+    "src/fin_checkup/site/templates/company/_tile.html",
+    "src/fin_checkup/site/templates/company/_detail.html",
+    "src/fin_checkup/site/templates/company/_risk_banner.html",
+    "src/fin_checkup/site/templates/company/_summary.html",
+    "src/fin_checkup/site/templates/company/_more.html",
+    "src/fin_checkup/site/templates/company/_trend.html",
+    "src/fin_checkup/site/static/board.js",
+)
+
+
+def test_board_templates_and_strings_never_rank_the_company():
+    hits = []
+    for rel in BOARD_SOURCES:
+        for n, text in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
+            if RANK_WORDS.search(text):
+                hits.append(f"{rel}:{n}: {text[:80]}")
+    for rel in ("src/fin_checkup/site/board.py", "src/fin_checkup/site/pages/company_board.py"):
+        for line, text in _literals(ast.parse((ROOT / rel).read_text(encoding="utf-8"))):
+            if RANK_WORDS.search(text):
+                hits.append(f"{rel}:{line}: {text[:80]}")
+    assert not hits, "\n".join(hits)

@@ -106,14 +106,14 @@ class _SignalElements(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.stack: list[dict] = []
-        self.found: list[tuple[Signal, str, str]] = []
+        self.found: list[tuple[Signal, str, str, str]] = []
 
     def handle_starttag(self, tag, attrs):
         classes = (dict(attrs).get("class") or "").split()
         sig = next((c[4:] for c in classes if c.startswith("sig-")), None)
         if tag in self.VOID:
             if sig:
-                self.found.append((Signal(sig), "", " ".join(classes)))
+                self.found.append((Signal(sig), "", " ".join(classes), tag))
             return
         hidden = tag in ("title", "desc") or bool(self.stack and self.stack[-1]["hidden"])
         self.stack.append({"tag": tag, "sig": sig, "text": [], "classes": classes, "hidden": hidden})
@@ -125,13 +125,27 @@ class _SignalElements(HTMLParser):
             if self.stack and not el["hidden"]:
                 self.stack[-1]["text"].append(text)
             if el["sig"]:
-                self.found.append((Signal(el["sig"]), text, " ".join(el["classes"])))
+                self.found.append((Signal(el["sig"]), text, " ".join(el["classes"]), el["tag"]))
             if el["tag"] == tag:
                 return
 
     def handle_data(self, data):
         if self.stack and not self.stack[-1]["hidden"]:
             self.stack[-1]["text"].append(data)
+
+
+#: 자·5년 선(charts.signal_ruler_svg 등)의 이 회사 점은 모양이 신호를 말한다 — 범례와 같은 ● ▲ ■ ▬.
+MARK_SHAPES = {Signal.GREEN: "circle", Signal.YELLOW: "polygon", Signal.RED: "rect", Signal.NEUTRAL: "rect"}
+#: 자의 색 구간(fc-ru-zone)은 바탕색일 뿐이다 — 구간 경계는 그림 안 숫자 눈금이, 구간 이름은 같은 상세의
+#: '경계값' 줄과 타일의 "정상 X↑ · 주의 Y↑" 가 글자로 말한다(그림이 넓으면 구간 안에도 이름을 쓴다).
+CHART_ZONE = "fc-ru-zone"
+
+
+def _chart_named(signal: Signal, classes: str, tag: str) -> bool:
+    names = classes.split()
+    if "fc-ru-mark" in names:
+        return MARK_SHAPES.get(signal) == tag
+    return CHART_ZONE in names
 
 
 #: 신호 색을 쓰지만 이름은 둘레가 말해 주는 곳.
@@ -161,9 +175,11 @@ async def test_every_signal_colored_element_in_the_site_also_says_its_name(out):
         html = path.read_text(encoding="utf-8")
         parser = _SignalElements()
         parser.feed(html)
-        for signal, text, classes in parser.found:
+        for signal, text, classes, tag in parser.found:
             checked += 1
             if _has_text(signal, text) or (text.strip() and _context_named(html, text.strip())):
+                continue
+            if _chart_named(signal, classes, tag):
                 continue
             missing.append(f"{path.relative_to(out)}: .{classes} — {text.strip()[:40]!r}")
     assert checked > 50

@@ -1,6 +1,17 @@
 {% from "_signal.html" import mark, badge %}
-<section class="fc-section" id="changes" aria-labelledby="changes-title">
-  <h2 id="changes-title">작년과 달라진 것</h2>
+{% set years = c.history_years %}
+{% if years %}
+<div class="fc-table-scroll">
+<table class="fc-hm">
+  <caption class="fc-visually-hidden">{{ c.name }} 지표별 연도 신호 ({{ years[0] }}–{{ years[-1] }})</caption>
+  <thead><tr><th scope="col">지표</th>{% for y in years %}<th scope="col">{{ y }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for group in c.groups %}{% for m in group.rows %}<tr><th scope="row"><a href="#m-{{ m.key }}">{{ m.label }}</a></th>{% for h in m.history %}<td title="{{ h.year }}년 {{ h.signal.label }}">{{ mark(h.signal.key) }}<span class="fc-visually-hidden">{{ h.signal.label }}</span></td>{% endfor %}</tr>{% endfor %}{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+<h3>작년과 달라진 것</h3>
   {% if c.changes is none %}
   <p>직전 사업연도 재무가 없어 비교하지 않았습니다.</p>
   {% elif c.changes.rows %}
@@ -13,4 +24,3 @@
   {% else %}
   <p>{{ c.changes.prior_year }} → {{ c.changes.latest_year }}년 사이 급격히 나빠진 지표는 없습니다.</p>
   {% endif %}
-</section>

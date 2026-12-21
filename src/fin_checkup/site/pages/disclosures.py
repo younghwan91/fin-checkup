@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from fin_checkup.alerts.classify import Severity
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.disclosures import COMPANY_LIMIT, MARKET_LIMIT, DisclosureItem
 from fin_checkup.site.pages.feeds import MARKET_FEED, company_feed_path
@@ -60,20 +61,69 @@ def _section(site: Site, items: list[DisclosureItem], limit: int, feed_path: str
     )
 
 
+#: 회사 페이지 맨 위 배너에 올리는 최소 알림 강도 — 알림 채널(`alerts.worker`)과 같은 `RiskKind.severity`.
+#: 부도·회생·상장 지위(CRITICAL)와 감사의견·감자·CB·유상증자(HIGH).
+#: 대량보유·임원 소유 변동(MEDIUM)은 목록에만.
+BANNER_MIN_SEVERITY = Severity.HIGH
+
+
+@dataclass(frozen=True)
+class RiskBanner:
+    """회사 페이지 맨 위 한 줄 — 중대한 유형의 최근 위험 공시. 사실만(접수일·유형·제목·DART 원문·건수)."""
+
+    #: 배너 유형의 공시(최근 것부터).
+    items: tuple[DisclosureItem, ...]
+    #: 이 회사의 최근 위험 공시 전체 건수('더 보기' 목록, MEDIUM 포함).
+    total: int
+
+    @property
+    def first(self) -> DisclosureItem:
+        """배너에 적는 공시 — 가장 최근 것.
+
+        Returns:
+            첫 공시.
+        """
+        return self.items[0]
+
+    @property
+    def count(self) -> int:
+        """배너 유형의 건수.
+
+        Returns:
+            `len(items)`.
+        """
+        return len(self.items)
+
+
+def risk_banner(items: list[DisclosureItem]) -> RiskBanner | None:
+    """배너 값 — 알림 강도가 `BANNER_MIN_SEVERITY` 이상인 공시가 한 건이라도 있을 때만.
+
+    Args:
+        items: 이 회사의 최근 위험 공시(최근 것부터, 상한 없이).
+
+    Returns:
+        배너, 그런 공시가 없으면 None.
+    """
+    major = tuple(i for i in items if i.kind.severity.rank >= BANNER_MIN_SEVERITY.rank)
+    if not major:
+        return None
+    return RiskBanner(major, len(items))
+
+
 @company_context("disclosures")
 def company_disclosures(entry: CompanyEntry, site: Site) -> dict[str, Any]:
-    """회사 페이지 '최근 위험 공시' 섹션 값.
+    """회사 페이지 '최근 위험 공시' 목록('더 보기')과 맨 위 배너 값.
 
     Args:
         entry: 페이지를 만들 회사.
         site: 빌드 중인 사이트.
 
     Returns:
-        `recent_disclosures` 키 하나 (그릴 것이 없으면 값이 None).
+        `recent_disclosures`(그릴 것이 없으면 None)·`risk_banner`(배너가 없으면 None) 키.
     """
     items = site.disclosures.for_company(entry.stock_code) if site.disclosures else []
     section = _section(site, items, COMPANY_LIMIT, company_feed_path(entry.stock_code))
-    return {"recent_disclosures": section}
+    return {"recent_disclosures": section, "risk_banner": risk_banner(items)}
 
 
 def market_disclosures(site: Site) -> DisclosureSection | None:

@@ -25,8 +25,9 @@ async def out(tmp_path):
 
 def same_sector(out, code: str) -> str | None:
     text = html.unescape((out / "c" / code / "index.html").read_text(encoding="utf-8"))
-    match = re.search(r'<section[^>]*id="same-sector".*?</section>', text, re.S)
-    return match.group(0) if match else None
+    # '더 보기' 접힘 안의 #same-sector 블록 — 목록(fc-members)이 있을 때만 그 블록을 돌려준다.
+    match = re.search(r'<div class="fc-fold-b" id="same-sector">.*?</div></details>', text, re.S)
+    return match.group(0) if match and "fc-members" in match.group(0) else None
 
 
 @pytest.mark.parametrize(

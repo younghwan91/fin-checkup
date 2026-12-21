@@ -149,6 +149,29 @@ def band_short(metric: Metric) -> str:
     return f"정상 {band.good}{unit} {side} · 주의 {band.warn}{unit} {side}"
 
 
+def band_marks(metric: Metric, currency: str = "KRW") -> tuple[str, ...]:
+    """신호 타일의 경계값 숫자 — ("정상 7%↑", "주의 0%↑"), 주의 구간이 없으면 ("정상 0원↑", "주의 구간 없음").
+
+    화살표 뜻(↑ = 이상, ↓ = 이하)은 회사 페이지 범례 줄이 적는다. 숫자는 `band_phrase` 와 같은 경계다.
+    판정한 지표(🟢🟡🔴)에 판정에 쓴 경계가 있을 때만 낸다 — ⚪·⊘·⚫·대체 계정은 빈 튜플.
+
+    Args:
+        metric: 지표.
+        currency: 금액 통화.
+
+    Returns:
+        한두 줄, 낼 것이 없으면 빈 튜플.
+    """
+    band = metric.band
+    if band is None or metric.proxy or metric.signal not in PRIMARY_SIGNALS:
+        return ()
+    arrow = "↑" if band.higher_is_better else "↓"
+    good = f"정상 {_edge(band.good, metric, currency)}{arrow}"
+    if band.good == band.warn:
+        return (good, "주의 구간 없음")
+    return (good, f"주의 {_edge(band.warn, metric, currency)}{arrow}")
+
+
 def summary_chips(result: CheckupResult) -> list[tuple[Signal, int]]:
     """신호 개수 요약. 정상/주의/위험은 늘 보이고, 나머지는 실제로 있을 때만.
 
@@ -442,7 +465,8 @@ def _zone_sentence(metric: Metric, currency: str) -> str | None:
     hib = band.higher_is_better
     if metric.signal is Signal.GREEN:
         gap = abs(round(value, 2) - round(band.good, 2))
-        if metric.unit == MONEY:
+        if metric.unit != "%":
+            # 금액은 차이가 군더더기, 배·회는 "3배보다 89.82배 높다" 가 곱셈으로 읽힌다 — 경계 쪽만 말한다.
             return f"{name} {topic(val)} 정상 경계 {good} {'이상' if hib else '이하'}입니다."
         if gap == 0:
             return f"{name} {topic(val)} 정상 경계 {_with(good)} 같습니다."
@@ -456,6 +480,9 @@ def _zone_sentence(metric: Metric, currency: str) -> str | None:
 
 def _delta_sentence(delta: SelfDelta, metric: Metric, currency: str) -> str:
     """T4 — 작년 값에서 올해 값으로. 평가(좋아짐·나빠짐) 없이 움직인 크기와 방향만.
+
+    배·회 지표는 차이 숫자를 쓰지 않는다 — "0.39배 높아졌다" 는 '0.39배가 됐다' 로 읽힌다
+    (`SelfDelta.change_text` 와 같은 원칙). % 지표는 %p, 금액은 조·억.
 
     Args:
         delta: 작년의 자기 자신.
@@ -472,8 +499,29 @@ def _delta_sentence(delta: SelfDelta, metric: Metric, currency: str) -> str:
     if metric.unit == MONEY:
         diff = format_money(abs(delta.current - delta.previous), currency)
         return f"작년 {before}에서 {ro(after)} {diff} {'늘었' if up else '줄었'}습니다."
+    if metric.unit != "%":
+        return f"작년 {before}에서 {ro(after)} {'높아졌' if up else '낮아졌'}습니다."
     diff = _gap(abs(round(delta.current, 2) - round(delta.previous, 2)), metric, currency)
     return f"작년 {before}에서 {ro(after)} {diff} {'높아졌' if up else '낮아졌'}습니다."
+
+
+def _signal_change_sentence(previous: Signal | None, current: Signal) -> str:
+    """T4 덧말 — 작년과 올해 판정이 다르면 그 사실만("신호는 주의 → 정상으로 바뀌었습니다").
+
+    두 해 모두 판정(🟢🟡🔴)일 때만 말한다. ⚫·⊘·⚪ 였던 해와 견주면 '좋아졌다' 처럼 읽힌다.
+
+    Args:
+        previous: 작년 신호(`charts.zone_spark_years` 의 그해 칸). 없으면 None.
+        current: 올해 신호.
+
+    Returns:
+        문장, 말할 것이 없으면 빈 문자열.
+    """
+    if previous is None or previous is current:
+        return ""
+    if previous not in PRIMARY_SIGNALS or current not in PRIMARY_SIGNALS:
+        return ""
+    return f"신호는 {previous.label} → {ro(current.label)} 바뀌었습니다."
 
 
 def position_phrase(position: PeerPosition) -> str:
@@ -552,6 +600,7 @@ def metric_headline(
     peer: PeerStat | None = None,
     peer_group: str = "",
     market_red: tuple[int, int] | None = None,
+    previous_signal: Signal | None = None,
 ) -> Headline:
     """지표 하나의 머리 문장(`viz/da.md` 틀 T0~T7). 위에서부터 먼저 맞는 틀 하나가 굵은 한 줄, 나머지는 부제.
 
@@ -569,6 +618,7 @@ def metric_headline(
         peer: 대조군 분포(`Checkup.peers`).
         peer_group: 업종 이름(예: "전자부품·컴퓨터·통신장비 제조업"). 비면 "같은 업종".
         market_red: 이 지표의 (🔴 곳 수, 판정된 곳 수) — 시장 전체. 🔴 일 때만 문장이 된다.
+        previous_signal: 작년 신호(`charts.zone_spark_years`). 두 해 모두 판정이고 다르면 T4 에 덧붙인다.
 
     Returns:
         머리 문장.
@@ -614,8 +664,10 @@ def metric_headline(
         lead, template = zone, T_ZONE
 
     if metric.value is not None and not metric.proxy:
-        if delta is not None:
-            details.append((T_DELTA, _delta_sentence(delta, metric, currency)))
+        change = _signal_change_sentence(previous_signal, signal)
+        if delta is not None or change:
+            moved = _delta_sentence(delta, metric, currency) if delta is not None else ""
+            details.append((T_DELTA, " ".join(s for s in (moved, change) if s)))
         if peer is not None:
             sentence = _peer_sentence(peer, metric, currency, peer_group)
             if sentence:

@@ -1,0 +1,9 @@
+{#
+  위험 공시 배너 — 최근 위험 공시 중 알림 강도 HIGH 이상(부도·회생·상장 지위·감사의견·감자·CB·유상증자)이 있을 때만
+  (`pages/disclosures.risk_banner`, RiskKind.severity). 대량보유·임원 소유 변동(MEDIUM)은 '더 보기' 목록에만.
+  사실만: 접수일 · 유형 · 제목 · DART 원문 · 건수 · 전체 목록 링크. 해석·권유 말 없음. 빨강 대신 중립 테두리와 ⓘ.
+#}
+{% if risk_banner %}
+{% set first = risk_banner.first %}
+<p class="fc-banner" role="note"><span class="fc-banner-i" aria-hidden="true">i</span><span>최근 위험 공시: <time datetime="{{ first.rcept_dt.isoformat() }}">{{ first.rcept_dt.isoformat() }}</time> {{ first.label }} 「{{ first.report_nm }}」 <a href="{{ first.url }}" rel="noopener noreferrer">DART 원문</a>{% if risk_banner.count > 1 %} 외 {{ risk_banner.count - 1 }}건{% endif %} · <a href="#disclosures">전체 목록({{ risk_banner.total }}건)</a></span></p>
+{% endif %}

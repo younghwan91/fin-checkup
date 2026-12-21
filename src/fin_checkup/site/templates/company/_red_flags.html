@@ -1,6 +1,5 @@
 {% from "_signal.html" import mark, badge %}
-<section class="fc-section" id="red-flags" aria-labelledby="red-flags-title">
-  <h2 id="red-flags-title">위험 신호</h2>
+<h3 id="red-flags">재무제표 위험 신호</h3>
   {% if c.red_flags %}
   <ul class="fc-flags">
     {% for flag in c.red_flags %}
@@ -10,5 +9,4 @@
   {% else %}
   <p>재무제표에서 확인되는 위험 신호는 없습니다.</p>
   {% endif %}
-  <p class="fc-hint">감사의견·유상증자·CB/BW·최대주주 지분 변화는 공시 데이터가 필요해 여기서는 보지 않습니다.{% if recent_disclosures %} 최근 공시는 <a href="#disclosures">최근 위험 공시</a>에 있습니다.{% endif %}</p>
-</section>
+  <p class="fc-hint">감사의견·유상증자·CB/BW·최대주주 지분 변화는 공시 데이터가 필요해 여기서는 보지 않습니다.{% if recent_disclosures %} 최근 공시는 아래 목록에 있습니다.{% endif %}</p>

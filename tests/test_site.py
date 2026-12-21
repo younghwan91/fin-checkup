@@ -118,8 +118,8 @@ async def test_missing_accounts_are_black_not_zero(built):
     """CapEx 가 없으면 FCF 는 ⚫ 데이터 없음 — 0원으로 보이면 안 된다."""
     out, _ = built
     text = page(out, "005930")
-    fcf = text.split('id="m-fcf"', 1)[1].split("</li>", 1)[0]
-    assert "⚫" in fcf and "데이터 없음" in fcf
+    fcf = text.split('id="m-fcf"', 1)[1].split("</details>", 1)[0]
+    assert "데이터 없음" in fcf and "0이 아닙니다" in fcf
     assert "공시에서 필요한 계정을 찾지 못했다." in fcf
     assert "0원" not in fcf
 
@@ -127,7 +127,9 @@ async def test_missing_accounts_are_black_not_zero(built):
 async def test_not_applicable_metric_shows_what_to_look_at_instead(built):
     out, _ = built
     text = page(out, "105560")
-    debt = text.split('id="m-debt_ratio"', 1)[1].split("</li>", 1)[0]
+    # ⊘ 가 둘 이상이면 패널마다 한 접힘으로 묶고 '대신 볼 것' 은 묶음 끝에 한 번 — 그 접힘 안을 본다.
+    fold = text.split('id="m-debt_ratio"', 1)[0].rsplit("<details", 1)[1]
+    debt = fold + text.split('id="m-debt_ratio"', 1)[1].split("</details>", 1)[0]
     assert "⊘" in debt and "해당 없음" in debt
     assert "대신 볼 것" in debt and "BIS" in debt
     assert "은행·증권·금융지주로 분류돼" in text

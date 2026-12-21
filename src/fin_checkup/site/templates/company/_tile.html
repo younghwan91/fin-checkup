@@ -1,0 +1,6 @@
+{#
+  큰 신호 타일 하나 (`board.Tile`) — 모양+색 · 값 · 경계값 숫자 · 이름 · 쉬운 이름. 색만으로 말하지 않는다(신호 이름을 함께).
+  ⚫ 값 칸에는 숫자가 없다("값 없음"). ⊘ 는 회색 점선, 값 칸 "판정하지 않음".
+#}
+{% from "_signal.html" import mark %}
+{% macro tile(t) %}<a class="fc-tile sig-{{ t.signal.key }}{% if t.group %} is-group{% endif %}" href="{{ t.href }}" aria-label="{{ t.aria }}"><span class="fc-t-sig">{{ mark(t.signal.key) }}<span class="fc-t-st">{{ t.signal.label }}</span></span><span class="fc-t-val is-{{ t.value_kind }}">{{ t.value }}</span><span class="fc-t-th">{% for line in t.lines %}<span>{{ line }}</span>{% endfor %}{% if t.why %}<span class="fc-t-why">왜? ›</span>{% endif %}</span><span class="fc-t-nm">{{ t.label }}</span>{% if t.easy_name %}<span class="fc-t-ez">{{ t.easy_name }}</span>{% endif %}</a>{% endmacro %}

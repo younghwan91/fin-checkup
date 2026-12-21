@@ -1,5 +1,8 @@
 {#
-  회사 페이지. 섹션마다 부분 템플릿 하나 — 섹션을 더하려면 `_<섹션>.html` 을 만들고 아래에 include 한 줄.
+  회사 페이지 — 맨 위(이름·T8·위험 공시 배너·범례) → 질문 패널 보드 → 오른쪽 기둥(금액 5년 · 더 보기 · 버튼).
+  넓은 화면에서는 기둥이 오른쪽, 휴대폰에서는 보드 아래로 내려간다.
+  옛 섹션 id(summary·glance·metrics·actions·quarter·trend·disclosures·red-flags·changes·same-sector·season·embed·footnote)
+  와 지표 앵커 `#m-<key>` 17개는 이 페이지 어딘가에 늘 있다(가드: tests/test_site_board.py) — 밖에서 건 링크가 산다.
   제목·설명은 검색어(회사 이름 + "재무제표"·지표 이름)가 앞에 오게, 제목은 60자 남짓 — `tests/test_site_meta.py` 가 형식을 본다.
   섹션이 쓸 값: `c`(view.CompanyView), `entry`(context.CompanyEntry), `site`, 그리고 @company_context 가 보탠 키.
 #}
@@ -10,24 +13,24 @@
 <link rel="alternate" type="text/markdown" title="{{ c.name }} 재무 측정 (마크다운, 에이전트용)" href="index.md">
 <link rel="alternate" type="application/atom+xml" title="{{ c.name }} 재무 신호등 피드" href="{{ url('feeds/c/' ~ c.stock_code ~ '.xml') }}">
 {% endblock %}
+{% block main_class %} fc-wrap-wide{% endblock %}
 {% block main %}
 <article class="fc-company">
 {% include "company/_summary.html" %}
-{% include "company/_glance.html" %}
-{% include "company/_actions.html" %}
-{% include "company/_metrics.html" %}
-{% include "company/_quarter.html" %}
+<div class="fc-co-grid">
+  <div class="fc-co-main">
+{% include "company/_board.html" %}
+  </div>
+  <aside class="fc-co-side" aria-label="금액 5년 · 더 보기">
 {% include "company/_trend.html" %}
-{% include "company/_red_flags.html" %}
-{% include "company/_disclosures.html" %}
-{% include "company/_changes.html" %}
-{% include "company/_same_sector.html" %}
-{% include "_season.html" %}
-{% include "company/_embed.html" %}
-{% include "company/_footnote.html" %}
+{% include "company/_more.html" %}
+{% include "company/_actions.html" %}
+  </aside>
+</div>
 </article>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url('assets/board.js') }}" defer></script>
 <script src="{{ url('assets/watch.js') }}" defer></script>
 <script src="{{ url('assets/share.js') }}" defer></script>
 {% endblock %}
