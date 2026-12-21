@@ -25,6 +25,8 @@ from fin_checkup.mcp.schemas import (
     CompanyBrief,
     DeltaView,
     DisclosureView,
+    GroupView,
+    HeadlineView,
     MetricView,
     PeerView,
     SearchHit,
@@ -182,6 +184,9 @@ async def test_typed_dicts_match_the_payloads_key_for_key(site):
                 assert list(m["peer"]) == keys(PeerView)
             if m["delta"] is not None:
                 assert list(m["delta"]) == keys(DeltaView)
+            assert list(m["headline"]) == keys(HeadlineView)
+        for g in out["groups"]:
+            assert list(g) == keys(GroupView)
         assert any(m["peer"] for m in out["metrics"]) and any(m["delta"] for m in out["metrics"])
         assert out["recent_risk_disclosures"]
         for item in out["recent_risk_disclosures"]:

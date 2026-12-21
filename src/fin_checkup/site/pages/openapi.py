@@ -227,6 +227,11 @@ def schemas() -> dict[str, Any]:
                 "note": {"type": "string", "description": "⊘ 면 대신 볼 것, ⚫ 면 왜 값이 없는지"},
                 "peer": _nullable(_ref("Peer")),
                 "delta": _nullable(_ref("Delta")),
+                "previous_signal": {
+                    **_nullable(_ref("Signal")),
+                    "description": "작년 같은 지표의 신호(회사 페이지 5년 선의 작년 칸). "
+                    "작년 재무가 없으면 null. 2026-12 추가",
+                },
             }
         ),
         "RedFlag": _obj({"key": STR, "label": STR, "detail": STR, "reference": STR}),

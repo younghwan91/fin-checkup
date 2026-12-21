@@ -28,6 +28,7 @@ METRIC_FIELDS = {
     "note",
     "peer",
     "delta",
+    "previous_signal",
 }
 
 
@@ -103,6 +104,20 @@ async def test_delta_and_peer_are_null_or_structured(out):
     assert all(m["peer"] is None for m in doc["metrics"])
     hlb = load(out, "c", "028300.json")
     assert all(m["delta"] is None for m in hlb["metrics"]), "1개년뿐이면 작년 비교 없음"
+
+
+async def test_previous_signal_is_last_years_board_signal_or_null(out):
+    """작년 신호 — 회사 페이지 5년 선(`zone_spark_years`)의 작년 칸과 같은 판정.
+
+    MCP 머리 문장 T4 가 이것으로 켠다.
+    """
+    doc = load(out, "c", "005930.json")
+    opm = next(m for m in doc["metrics"] if m["key"] == "operating_margin")
+    # 시드: 2023 영업이익률 12.5% 🟢 → 2024 4.44% 🟡.
+    assert opm["signal"]["key"] == "yellow"
+    assert opm["previous_signal"] == {"key": "green", "emoji": "🟢", "label": "정상"}
+    hlb = load(out, "c", "028300.json")
+    assert all(m["previous_signal"] is None for m in hlb["metrics"]), "1개년뿐이면 작년 신호 없음"
 
 
 async def test_sources_name_the_dart_request_without_any_key(out):
