@@ -88,7 +88,7 @@ def assert_market_rules(canvas, entries, fonts_, full_disclaimer: bool):
         assert entry.name not in text, f"회사 이름 {entry.name} 이 그림에 있다"
         assert entry.stock_code not in text
     body = body_text(canvas)
-    # '순위' 는 읽는 법 장의 "순위는 싣지 않았어요" 에만 — 순위 자체는 없다 (상위·하위 N 도).
+    # '순위' 는 읽는 법 장의 "순위는 싣지 않았습니다" 에만 — 순위 자체는 없다 (상위·하위 N 도).
     for word in ("투자", "주의하세요", "추천", "상위", "하위"):
         assert word not in body, word
 

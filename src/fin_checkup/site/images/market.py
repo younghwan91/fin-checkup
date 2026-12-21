@@ -149,7 +149,7 @@ def standard_text(spec: MetricDef) -> str:
     """
     band = spec.band_for(Sector.GENERAL)
     if band is None:
-        return "없음 — 업종마다 차이가 커서 값만 측정값으로 보여 줘요"
+        return "없음 — 업종마다 차이가 커서 값만 측정값으로 보여 줍니다"
     return band_phrase(band, spec.unit)
 
 
@@ -465,14 +465,14 @@ SUBTITLES: dict[Category, str] = {
 }
 
 HOW_TO_READ: tuple[str, ...] = (
-    "비율은 판정된 회사(정상·주의·위험) 중 몫이에요. 회사마다 자기 업종 기준으로 판정한 신호를 셌고, "
-    "장마다 일반 기준 경계값과 계산식을 함께 적었어요.",
+    "비율은 판정된 회사(정상·주의·위험) 중 몫입니다. 회사마다 자기 업종 기준으로 판정한 신호를 셌고, "
+    "장마다 일반 기준 경계값과 계산식을 함께 적었습니다.",
     "‘데이터 없음’은 값을 낼 수 없는 회사(계정 없음·매출 0·자본잠식 등), "
-    "‘해당 없음’은 판정하지 않는 회사예요. "
-    "0으로 세지 않고, 비율의 분모에도 넣지 않고 곳 수만 따로 적었어요.",
-    "‘측정값’은 업종마다 차이가 커서 경계값 없이 값만 보여 주는 지표예요.",
-    "시장 전체의 개수와 비율만 담았어요. 회사 이름이나 순위는 싣지 않았어요.",
-    "점수나 등급을 매기지 않아요. 비율은 비율일 뿐이에요.",
+    "‘해당 없음’은 판정하지 않는 회사입니다. "
+    "0으로 세지 않고, 비율의 분모에도 넣지 않고 곳 수만 따로 적었습니다.",
+    "‘측정값’은 업종마다 차이가 커서 경계값 없이 값만 보여 주는 지표입니다.",
+    "시장 전체의 개수와 비율만 담았습니다. 회사 이름이나 순위는 싣지 않았습니다.",
+    "점수나 등급을 매기지 않습니다. 비율은 비율일 뿐입니다.",
 )
 
 
@@ -580,7 +580,7 @@ def draw_market_cover(canvas: Canvas, deck: MarketDeck, page: int, pages: int) -
         MARGIN,
         y + 264,
         f"지표 {len(deck.metrics)}개마다, 회사를 자기 업종 기준({', '.join(deck.sector_labels)})으로 "
-        "판정한 신호를 세어 비율로 적었어요. 회사 이름은 싣지 않아요.",
+        "판정한 신호를 세어 비율로 적었습니다. 회사 이름은 싣지 않습니다.",
         28,
         CONTENT,
         fill=INK,
@@ -657,7 +657,7 @@ def draw_market_read(canvas: Canvas, deck: MarketDeck, page: int, pages: int) ->
         MARGIN,
         y + 46,
         f"{SOURCE_NAME} dart.fss.or.kr — 상장사 {deck.total:,}곳의 {deck.year} 사업보고서 "
-        "재무 수치로 계산했어요.",
+        "재무 수치로 계산했습니다.",
         26,
         CONTENT,
         fill=INK,

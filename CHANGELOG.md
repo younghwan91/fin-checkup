@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+> **English summary.** MCP response sentences are now in the formal register (합니다체); field names and shapes are unchanged. The company page's "why this colour" sentence, share cards and card news use the same register.
+
+### 사이트
+
+- **회사 페이지·공유 카드·카드뉴스도 합니다체 하나로** — 회사 페이지의 '왜 이 색' 문장, 공유 카드와 카드뉴스 글자를 해설 페이지와 같은 합니다체로 맞췄습니다. 어미만 바꿨고 뜻·숫자·계산식은 같습니다.
+
+### 달라진 것
+
+- MCP 응답 문장의 말투가 합니다체로 바뀌었습니다(필드 그대로).
+
 ## [0.4.0] — 2026-12-21
 
 **회사 페이지를 질문 5개와 큰 신호 칸으로 다시 짰고, 첫 화면이 곧 도구가 됐습니다. 메뉴는 4개로 줄었고, 시장 페이지는 지표 하나씩 분포로 봅니다.**

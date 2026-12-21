@@ -88,15 +88,15 @@ def if_(text: str) -> str:
 
 
 def is_(text: str) -> str:
-    """'정상' → '정상이에요', '주의' → '주의예요'.
+    """'정상' → '정상입니다', '주의' → '주의입니다' ('왜 이 색' 문장의 서술어, 합니다체).
 
     Args:
         text: 서술어를 붙일 낱말.
 
     Returns:
-        text 에 이에요/예요 를 붙인 문자열.
+        text 에 '입니다' 를 붙인 문자열.
     """
-    return text + ("이에요" if has_final_consonant(text) else "예요")
+    return text + "입니다"
 
 
 def ro(text: str) -> str:

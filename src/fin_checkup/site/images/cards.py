@@ -66,16 +66,17 @@ SIGNAL_MEANINGS: dict[Signal, str] = {
     Signal.YELLOW: "값이 경계값의 '주의' 구간에 든 지표",
     Signal.RED: "값이 경계값의 '위험' 구간에 든 지표",
     Signal.NEUTRAL: "업종마다 차이가 커서 경계값 없이 값만 보여 주는 지표",
-    Signal.NOT_APPLICABLE: "이 회사에는 뜻이 없어 판정하지 않는 지표 (업종·적자 등 — 이유를 함께 적어요)",
-    Signal.UNKNOWN: "값을 낼 수 없는 지표 (계정 없음·매출 0·자본잠식 등 — 0으로 채우지 않아요)",
+    Signal.NOT_APPLICABLE: "이 회사에는 뜻이 없어 판정하지 않는 지표 (업종·적자 등 — 이유를 함께 적습니다)",
+    Signal.UNKNOWN: "값을 낼 수 없는 지표 (계정 없음·매출 0·자본잠식 등 — 0으로 채우지 않습니다)",
 }
 
 HOW_TO_READ: tuple[str, ...] = (
-    "색은 지표 값이 경계값의 어느 구간에 드는지를 부르는 이름이에요. 장마다 계산식과 경계값을 함께 적었어요.",
-    THRESHOLD_BASIS_SHORT_KO + " 업종에 따라 다른 기준을 쓰는 지표가 있어요.",
-    "‘해당 없음’은 이 회사에는 뜻이 없어 판정하지 않는 지표, ‘데이터 없음’은 값을 낼 수 없는 지표예요.",
-    "한 사업연도의 숫자만 담았어요. 5개년 추이와 같은 업종 분포는 사이트에서 볼 수 있어요.",
-    "점수나 등급을 매기지 않아요. 신호 개수는 개수일 뿐이에요.",
+    "색은 지표 값이 경계값의 어느 구간에 드는지를 부르는 이름입니다. "
+    "장마다 계산식과 경계값을 함께 적었습니다.",
+    THRESHOLD_BASIS_SHORT_KO + " 업종에 따라 다른 기준을 쓰는 지표가 있습니다.",
+    "‘해당 없음’은 이 회사에는 뜻이 없어 판정하지 않는 지표, ‘데이터 없음’은 값을 낼 수 없는 지표입니다.",
+    "한 사업연도의 숫자만 담았습니다. 5개년 추이와 같은 업종 분포는 사이트에서 볼 수 있습니다.",
+    "점수나 등급을 매기지 않습니다. 신호 개수는 개수일 뿐입니다.",
 )
 
 _SIGNAL_SYMBOLS = tuple(s.emoji for s in Signal)
@@ -195,7 +196,7 @@ def _short_why(metric: Metric, sector: Sector, why: str) -> str:
     """자리가 모자랄 때의 설명. ⊘ 는 '대신 볼 것' 만 — 이유 문장은 줄여도 대신 볼 것은 남긴다.
 
     나머지는 긴 설명의 첫 문장이다 — 값·구간·신호·(작년 …) 이 다 들어 있고 덧붙인 근거 비고만 빠진다.
-    ⚫ 는 '…계정을 찾지 못했어요.' 까지라 짧은 이유가 된다. 예전엔 작년 값 없이 다시 만들어서, 장 하나가
+    ⚫ 는 '…계정을 찾지 못했습니다.' 까지라 짧은 이유가 된다. 예전엔 작년 값 없이 다시 만들어서, 장 하나가
     짧은 설명으로 내려가면 ROA·ROE 의 '(작년 …)' 까지 사라졌다 (2026-11-21 KB금융 수익성 장).
 
     Args:
@@ -213,9 +214,9 @@ def _short_why(metric: Metric, sector: Sector, why: str) -> str:
 
 
 #: 계정을 못 찾은 ⚫ 의 한 줄 이유. 계산식은 블록에 따로 적혀 있어 뺀다.
-_MISSING_TINY = "공시에서 계산에 필요한 계정을 찾지 못했어요."
-_MISSING_GROWTH_TINY = "작년 재무가 없거나 계산에 필요한 계정을 찾지 못했어요."
-_NO_PRIOR_TINY = "견줄 작년 재무가 없어 증가율을 낼 수 없어요."
+_MISSING_TINY = "공시에서 계산에 필요한 계정을 찾지 못했습니다."
+_MISSING_GROWTH_TINY = "작년 재무가 없거나 계산에 필요한 계정을 찾지 못했습니다."
+_NO_PRIOR_TINY = "견줄 작년 재무가 없어 증가율을 낼 수 없습니다."
 
 
 def _tiny_why(metric: Metric, sector: Sector, short: str, delta: SelfDelta | None, currency: str) -> str:
@@ -287,8 +288,7 @@ def _block(metric: Metric, view_value: str, data: Checkup) -> MetricBlock:
 
 
 def card_sector_notice(sector: Sector) -> str:
-    """요약 장의 업종 안내. 카드는 해요체 하나로 쓴다 — `presentation.sector_notice`(합니다체)를 그대로
-    옮기면 바로 아래 신호 뜻(…적어요)과 말투가 갈린다.
+    """요약 장의 업종 안내(합니다체 — 바로 아래 신호 뜻 '…적습니다' 와 같은 말투).
 
     Args:
         sector: 회사에 적용된 판정 기준.
@@ -299,8 +299,8 @@ def card_sector_notice(sector: Sector) -> str:
     if sector is Sector.GENERAL:
         return ""
     return (
-        f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ‘해당 없음’으로 두고 판정하지 않아요. "
-        "그 지표마다 ‘대신 볼 것’을 함께 적었어요."
+        f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ‘해당 없음’으로 두고 "
+        "판정하지 않습니다. 그 지표마다 ‘대신 볼 것’을 함께 적었습니다."
     )
 
 
@@ -465,7 +465,7 @@ def draw_summary(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> None:
         pages: 전체 장 수.
     """
     top, bottom = _frame(canvas, deck, page, pages)
-    y = _title(canvas, top, "신호등 요약", f"지표 {deck.total}개를 신호별로 센 개수 — 점수가 아니에요")
+    y = _title(canvas, top, "신호등 요약", f"지표 {deck.total}개를 신호별로 센 개수 — 점수가 아닙니다")
     row_h = 104 if len(deck.chips) <= 4 else 94
     for signal, count in deck.chips:
         canvas.signal_mark(MARGIN + 22, y + 28, 20, signal)
@@ -720,7 +720,7 @@ def draw_section(canvas: Canvas, deck: CardDeck, section: Section, page: int, pa
         y = _draw_block(canvas, y, section.blocks[i], plan.whys[i], plan.scale)
     rest = len(section.blocks) - plan.shown
     if rest:
-        canvas.text(MARGIN, y + 20, f"나머지 지표 {rest}개는 사이트에서 볼 수 있어요.", 24, fill=INK_MUTED)
+        canvas.text(MARGIN, y + 20, f"나머지 지표 {rest}개는 사이트에서 볼 수 있습니다.", 24, fill=INK_MUTED)
 
 
 def draw_how_to_read(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> None:
@@ -743,7 +743,7 @@ def draw_how_to_read(canvas: Canvas, deck: CardDeck, page: int, pages: int) -> N
         MARGIN,
         y + 46,
         f"{SOURCE_NAME} dart.fss.or.kr — {deck.name}의 {deck.year} "
-        f"{deck.report_label}({deck.statement_label}) 재무 수치로 계산했어요.",
+        f"{deck.report_label}({deck.statement_label}) 재무 수치로 계산했습니다.",
         26,
         CONTENT,
         fill=INK,
