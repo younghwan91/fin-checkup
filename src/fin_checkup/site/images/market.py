@@ -2,6 +2,7 @@
 
 숫자는 `/market/` 페이지와 **같은 계산**이다: 모집단은 이 빌드에 페이지가 생기는 회사(`site.companies`),
 비율은 `site.groups.distributions` — 회사마다 자기 업종 기준으로 판정된 신호를 센 것. 여기서 다시 세지 않는다.
+몫의 분모는 판정된 회사(🟢🟡🔴, `Distribution.judged_percent`) — ⚪·⊘·⚫ 는 곳 수만 적는다.
 
 넘지 않는 선 (REGULATORY.md · docs/card-news.md)
 - 회사 이름·목록·순위를 싣지 않는다. 시장 전체의 개수와 비율뿐이다.
@@ -27,7 +28,7 @@ from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.presentation import band_phrase
 from fin_checkup.site.context import SITE_CARD
-from fin_checkup.site.groups import Distribution, distributions
+from fin_checkup.site.groups import JUDGED, Distribution, distributions
 from fin_checkup.site.images import cards
 from fin_checkup.site.images.cards import (
     CONTENT,
@@ -74,7 +75,8 @@ class Share:
 
     signal: Signal
     count: int
-    percent: float
+    #: 판정된 회사(🟢🟡🔴) 가운데 몫(%). ⚪·⊘·⚫ 는 분모 밖이라 None — 곳 수만 적는다.
+    percent: float | None
 
 
 @dataclass(frozen=True)
@@ -87,8 +89,10 @@ class MarketMetric:
     formula: str
     #: 값이 있어 분포에 든 회사 수 (⚫·⊘·비원화 금액을 뺀 수).
     measured: int
-    #: 모집단 회사 수 — 비율의 분모. 신호 여섯 개의 개수를 더하면 이 수다.
+    #: 모집단 회사 수. 신호 여섯 개의 개수를 더하면 이 수다.
     total: int
+    #: 판정된 회사(🟢🟡🔴) 수 — 몫의 분모(`/market/` 과 같다).
+    judged: int
     #: 여섯 신호 전부, `SIGNAL_ORDER` 순서. 0 곳도 싣는다.
     shares: tuple[Share, ...]
     #: 일반 기준 경계값 한 줄.
@@ -174,6 +178,22 @@ def sector_note(spec: MetricDef, sectors: Sequence[Sector]) -> str:
     return " · ".join(parts)
 
 
+def _share(dist: Distribution, signal: Signal, count: int) -> Share:
+    """신호 하나의 몫 — 🟢🟡🔴 는 판정된 회사 중 몫(`/market/` 과 같은 `judged_percent`), 나머지는 곳 수만.
+
+    Args:
+        dist: 지표 하나의 분포.
+        signal: 신호.
+        count: 그 신호를 받은 회사 수.
+
+    Returns:
+        그릴 몫.
+    """
+    if signal not in JUDGED:
+        return Share(signal, count, None)
+    return Share(signal, count, dist.judged_percent(signal) if count else 0.0)
+
+
 def market_metric(dist: Distribution, sectors: Sequence[Sector]) -> MarketMetric:
     """`site.groups` 의 분포를 그릴 값으로 — 0 곳인 신호도 채운다.
 
@@ -192,10 +212,8 @@ def market_metric(dist: Distribution, sectors: Sequence[Sector]) -> MarketMetric
         formula=dist.spec.formula,
         measured=dist.count,
         total=dist.total,
-        shares=tuple(
-            Share(s, by_signal[s].count, by_signal[s].percent) if s in by_signal else Share(s, 0, 0.0)
-            for s in SIGNAL_ORDER
-        ),
+        judged=dist.judged,
+        shares=tuple(_share(dist, s, by_signal[s].count if s in by_signal else 0) for s in SIGNAL_ORDER),
         standard=standard_text(dist.spec),
         sector_note=sector_note(dist.spec, sectors),
     )
@@ -232,9 +250,25 @@ def share_text(share: Share) -> str:
         share: 신호 하나의 몫.
 
     Returns:
-        예: '정상 41.2% · 1,024곳'.
+        예: '정상 41.2% · 1,024곳'. 판정 몫이 없는 신호(⚪·⊘·⚫)는 '해당 없음 12곳'.
     """
+    if share.percent is None:
+        return f"{share.signal.label} {share.count:,}곳"
     return f"{share.signal.label} {share.percent:.1f}% · {share.count:,}곳"
+
+
+def judged_text(metric: MarketMetric) -> str:
+    """몫의 분모를 밝히는 말.
+
+    Args:
+        metric: 그릴 지표.
+
+    Returns:
+        '판정된 N곳 중 비율', 판정된 회사가 없으면(경계값 없는 측정값) 그 사실.
+    """
+    if not metric.judged:
+        return "경계값 없는 측정값이라 판정 비율 없음"
+    return f"판정된 {metric.judged:,}곳 중 비율"
 
 
 def _check(canvas: Canvas, where: str) -> None:
@@ -256,7 +290,7 @@ def _check(canvas: Canvas, where: str) -> None:
 
 
 def share_bar(canvas: Canvas, box: Box, metric: MarketMetric) -> None:
-    """신호 개수만큼 나눈 띠. 0 곳은 폭이 없고, 아주 작은 몫도 2px 은 보이게 둔다.
+    """판정된 회사(🟢🟡🔴) = 100% 인 띠. 0 곳은 폭이 없고, 아주 작은 몫도 2px 은 보이게 둔다.
 
     Args:
         canvas: 그릴 판.
@@ -264,14 +298,14 @@ def share_bar(canvas: Canvas, box: Box, metric: MarketMetric) -> None:
         metric: 그릴 지표.
     """
     canvas.rect(box, fill=SURFACE, outline=BORDER, radius=6, width=2)
-    if not metric.total:
+    if not metric.judged:
         return
-    nonzero = [s for s in metric.shares if s.count]
+    nonzero = [s for s in metric.shares if s.signal in JUDGED and s.count]
     floor = 2.0
     spare = box.width - floor * len(nonzero)
     x = box.x0
     for i, share in enumerate(nonzero):
-        width = floor + spare * share.count / metric.total
+        width = floor + spare * share.count / metric.judged
         x1 = box.x1 if i == len(nonzero) - 1 else x + width
         canvas.rect(Box(x, box.y0, x1, box.y1), fill=SIGNAL_COLORS[share.signal])
         x = x1
@@ -331,10 +365,10 @@ def share_columns(canvas: Canvas, x: float, y: float, metric: MarketMetric, widt
             cx + size * 1.05, cy, share.signal.label, (size, size - 2, size - 4), col_w - size * 1.2,
             fill=INK, anchor="lm",
         )
-        canvas.fit_text(
-            cx, cy + step, f"{share.percent:.1f}% ({share.count:,}곳)", (size, size - 2, size - 4),
-            col_w - 8, fill=INK, anchor="lm",
-        )
+        figure = f"{share.count:,}곳"
+        if share.percent is not None:
+            figure = f"{share.percent:.1f}% ({figure})"
+        canvas.fit_text(cx, cy + step, figure, (size, size - 2, size - 4), col_w - 8, fill=INK, anchor="lm")
     return y + 2 * step
 
 
@@ -375,7 +409,7 @@ def draw_market_og(
     canvas.fit_text(
         OG_MARGIN,
         204,
-        f"값이 있는 곳 {metric.measured:,}곳 · 신호는 회사마다 자기 업종 기준으로 판정",
+        f"{judged_text(metric)} · 값이 있는 곳 {metric.measured:,}곳 · 신호는 회사마다 자기 업종 기준",
         (22, 20),
         content,
         fill=INK_MUTED,
@@ -431,11 +465,11 @@ SUBTITLES: dict[Category, str] = {
 }
 
 HOW_TO_READ: tuple[str, ...] = (
-    "비율은 회사마다 자기 업종 기준으로 판정한 신호를 센 거예요. "
+    "비율은 판정된 회사(정상·주의·위험) 중 몫이에요. 회사마다 자기 업종 기준으로 판정한 신호를 셌고, "
     "장마다 일반 기준 경계값과 계산식을 함께 적었어요.",
     "‘데이터 없음’은 값을 낼 수 없는 회사(계정 없음·매출 0·자본잠식 등), "
     "‘해당 없음’은 판정하지 않는 회사예요. "
-    "0으로 세지 않고 따로 적었어요.",
+    "0으로 세지 않고, 비율의 분모에도 넣지 않고 곳 수만 따로 적었어요.",
     "‘측정값’은 업종마다 차이가 커서 경계값 없이 값만 보여 주는 지표예요.",
     "시장 전체의 개수와 비율만 담았어요. 회사 이름이나 순위는 싣지 않았어요.",
     "점수나 등급을 매기지 않아요. 비율은 비율일 뿐이에요.",
@@ -510,7 +544,7 @@ def _draw_metric(canvas: Canvas, y: float, metric: MarketMetric, size: _Size) ->
         칸 아래 y.
     """
     mid = y + size.label * 0.75
-    count = f"값이 있는 곳 {metric.measured:,}곳"
+    count = f"{judged_text(metric)} · 값이 있는 곳 {metric.measured:,}곳"
     count_w = text_width(count, canvas.font(size.small))
     canvas.text(cards.WIDTH - MARGIN, mid, count, size.small, fill=INK_MUTED, anchor="rm")
     canvas.fit_text(
