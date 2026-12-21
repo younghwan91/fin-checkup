@@ -25,12 +25,14 @@ from fin_checkup.models import FsDiv, Market, ReportCode
 from fin_checkup.onboarding import REPO_URL
 from fin_checkup.site.buildinfo import BUILD_JSON
 from fin_checkup.site.buildinfo import SCHEMA_VERSION as BUILD_SCHEMA_VERSION
+from fin_checkup.site.charts import HIST_SIGNALS
 from fin_checkup.site.context import Site
 from fin_checkup.site.history import HISTORY_PATH, SIGNAL_KEYS
 from fin_checkup.site.history import SCHEMA_VERSION as HISTORY_SCHEMA_VERSION
 from fin_checkup.site.pages.api import SCHEMA_VERSION
 from fin_checkup.site.pages.feeds import MARKET_FEED
 from fin_checkup.site.pages.llms import API_DOC, LLMS, LLMS_FULL
+from fin_checkup.site.pages.market import MARKET_METRIC_SCHEMA_VERSION
 from fin_checkup.site.pages.search_index import PATH as SEARCH_INDEX
 from fin_checkup.site.registry import Output, page
 from fin_checkup.site.structured import DART_TERMS
@@ -398,6 +400,7 @@ def schemas() -> dict[str, Any]:
             },
             "빌드 메타 (build.json).",
         ),
+        "MarketMetric": _market_metric(),
         "MarketHistory": _obj(
             {
                 "schema_version": {"type": "integer", "const": HISTORY_SCHEMA_VERSION},
@@ -428,6 +431,75 @@ def schemas() -> dict[str, Any]:
             " (api/market/history.json).",
         ),
     }
+
+
+def _market_metric() -> dict[str, Any]:
+    """`api/market/<metric>.json` — 지표 하나의 시장 히스토그램(`pages/market.metric_json`).
+
+    Returns:
+        object 스키마.
+    """
+    count = {"type": "integer", "minimum": 0}
+    per_signal = _obj({s.value: count for s in HIST_SIGNALS})
+    return _obj(
+        {
+            "schema_version": {"type": "integer", "const": MARKET_METRIC_SCHEMA_VERSION},
+            "disclaimer": {"type": "string", "const": DISCLAIMER},
+            "fiscal_year": INT,
+            "metric": _enum([d.key for d in METRIC_DEFS]),
+            "label": STR,
+            "unit": STR,
+            "formula": STR,
+            "total": count,
+            "n": {**count, "description": "값이 있어 분포에 든 회사 수 = 구간 합 + under + over"},
+            "excluded": _obj(
+                {
+                    "missing": {**count, "description": "⚫ 데이터 없음 — 0 으로 세지 않는다"},
+                    "judged_without_value": count,
+                    "not_applicable": {**count, "description": "⊘ — 분포에 올리지 않는다"},
+                    "other_currency": count,
+                },
+                "분포에서 뺀 회사. n + 이 네 값 = total",
+            ),
+            "signals": _obj({k: count for k in SIGNAL_KEYS}, "신호별 회사 수(자기 업종 기준), 합 = total"),
+            "judged": {**count, "description": "판정된 회사(🟢🟡🔴) — 시장 몫의 분모"},
+            "quantiles": _obj(
+                {k: _nullable(NUM) for k in ("p10", "q1", "median", "q3", "p90")},
+                "값이 있는 회사만의 분위수. 표본이 모자라면 null",
+            ),
+            "bins": _nullable(
+                _obj(
+                    {
+                        "scale": _enum(["linear", "log", "symlog"]),
+                        "linthresh": _nullable(NUM),
+                        "edges": {
+                            "type": "array",
+                            "items": NUM,
+                            "description": "구간 경계(값), 그려진 축에서 같은 폭",
+                        },
+                        "counts": _obj(
+                            {s.value: {"type": "array", "items": count} for s in HIST_SIGNALS},
+                            "신호 → 구간마다 회사 수",
+                        ),
+                        "under": per_signal,
+                        "over": per_signal,
+                    }
+                )
+            ),
+            "thresholds": {
+                "type": "array",
+                "items": _obj(
+                    {
+                        "sector": _enum([s.value for s in Sector]),
+                        "good": NUM,
+                        "warn": NUM,
+                        "higher_is_better": BOOL,
+                    }
+                ),
+            },
+        },
+        "지표 하나의 시장 분포 (api/market/<metric>.json). 회사 이름·코드 없음.",
+    )
 
 
 def _metric_map(value: dict[str, Any], description: str) -> dict[str, Any]:
@@ -499,6 +571,15 @@ def _text(media: str) -> dict[str, Any]:
 
 
 _CODE_PARAM = [{"name": "code", "in": "path", "required": True, "schema": CODE, "example": "005930"}]
+_METRIC_PARAM = [
+    {
+        "name": "metric",
+        "in": "path",
+        "required": True,
+        "schema": _enum([d.key for d in METRIC_DEFS]),
+        "example": "operating_margin",
+    }
+]
 
 DESCRIPTION = (
     "Static JSON/Markdown files of fin-checkup: measured financial-ratio checkups of Korean listed companies,"
@@ -574,6 +655,14 @@ def openapi_doc(site: Site) -> dict[str, Any]:
                 _json_body("MarketHistory"),
                 "Append-only. Counts come from the same distributions as /market/; companies without a value"
                 " are counted only under unknown, never as 0.",
+            ),
+            "/api/market/{metric}.json": _get(
+                "getMarketMetric",
+                "One metric's market-wide histogram, judged-company counts and thresholds",
+                _json_body("MarketMetric"),
+                "Same numbers as /market/. Bins are equal-width on the drawn axis; companies without a value"
+                " (unknown) or not applicable are counted in excluded, never in a bin.",
+                params=_METRIC_PARAM,
             ),
             f"/{MARKET_FEED}": _get(
                 "getDisclosureFeed",

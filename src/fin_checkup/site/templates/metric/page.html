@@ -26,6 +26,14 @@
       {% endfor %}
     </dl>
     <p>{{ e.basis | marks }}</p>
+    {% if p.market %}
+    {% with p = p.market %}
+    <h3 id="market-hist">상장사 {{ "{:,}".format(p.dist.total) }}곳의 분포 <small class="fc-hint">({{ site.year }} 사업연도)</small></h3>
+    <p class="fc-mp-hl"><b>{{ p.headline }}</b></p>
+    {% include "market/_hist.html" %}
+    <p class="fc-det-links"><a href="{{ url('market/') }}#d-{{ p.key }}">시장 분포에서 판정 몫·100칸 보기</a></p>
+    {% endwith %}
+    {% endif %}
     {% if p.rules %}
     <h3>경계값 말고 규칙으로 정하는 경우</h3>
     <ul class="fc-rules">

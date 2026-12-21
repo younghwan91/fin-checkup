@@ -77,6 +77,16 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 `unknown` 에만 센다 — 0 으로 채우지 않는다. 빌드가 라이브의 지난 파일을 받아 `signals`·`median` 이 바뀐 날만 한 줄
 붙인다(붙이기만 한다, `src/fin_checkup/site/history.py`). 2026-12 에 시작해서 그 전 기록은 없다.
 
+## `api/market/<metric>.json` (2026-12 추가)
+
+지표 하나의 시장 분포 — `/market/`·`/m/<metric>/` 히스토그램과 같은 숫자다. `total`(회사 수) = `n`(값이 있어 분포에 든
+회사) + `excluded`(`missing` ⚫ · `judged_without_value` 값 없이 판정 · `not_applicable` ⊘ · `other_currency` 원화
+아닌 금액). `signals` 는 회사마다 자기 업종 기준으로 받은 신호별 수(합 = `total`), `judged` 는 판정된 회사(🟢🟡🔴) —
+시장 몫의 분모다. `quantiles`(p10·q1·median·q3·p90, 표본이 모자라면 null), `bins`(`scale` 선형·로그·대칭 로그 ·
+`edges` 31개 — 그려진 축에서 같은 폭 · `counts` 신호 → 구간 30개 · `under`·`over` 축 밖 개수, 구간 합 + 축 밖 = `n`),
+`thresholds`(판정 기준마다 `good`·`warn`·`higher_is_better`). ⚫·⊘ 는 어느 구간에도 없다. 회사 이름·코드는 싣지 않는다
+(`src/fin_checkup/site/pages/market.py`).
+
 ## `data/disclosures.json` (빌드에 공시 파일을 넘겼을 때만)
 
 `cli disclosures fetch` 가 모은 최근 상장사 위험 공시(제목 기준 분류) — 형식은 `src/fin_checkup/disclosures.py`

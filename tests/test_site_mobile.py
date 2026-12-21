@@ -96,7 +96,7 @@ SCALED_TEXT = """svg => {
 
 @pytest.mark.parametrize(
     ("path", "selector"),
-    [("s/", "svg.fc-ch-sector-hm"), ("market/", "svg.fc-ch-overview"), ("s/26/", "svg.fc-ch-overview")],
+    [("s/", "svg.fc-ch-sector-hm"), ("s/26/", "svg.fc-ch-overview")],
 )
 def test_sector_and_market_charts_scroll_instead_of_shrinking(browse, path, selector):
     page = browse(390, path)
@@ -105,6 +105,15 @@ def test_sector_and_market_charts_scroll_instead_of_shrinking(browse, path, sele
     assert got["font"] >= 10, f"{path}: 그림 글자 {got['font']:.1f}px"
     assert got["tap"] >= 24, f"{path}: 줄 링크 높이 {got['tap']:.0f}px"
     assert got["scrolls"], f"{path}: 그림을 감싼 상자가 옆으로 밀리지 않는다"
+
+
+@pytest.mark.parametrize("path", ["market/", "m/operating_margin/"])
+def test_market_histogram_keeps_eleven_pixel_text_on_a_phone(browse, path):
+    """시장 히스토그램(R5)은 옆으로 밀지 않고 카드 폭에 맞춘다 — 390px 화면에서도 그림 글자가 11px 그대로."""
+    page = browse(390, path)
+    got = page.locator("svg.fc-hist").first.evaluate(SCALED_TEXT)
+    page.close()
+    assert got["font"] >= 10.95, f"{path}: 그림 글자 {got['font']:.1f}px"
 
 
 @pytest.mark.parametrize("width", WIDTHS)

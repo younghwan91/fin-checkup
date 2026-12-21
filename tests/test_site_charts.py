@@ -24,8 +24,6 @@ from fin_checkup.site.charts import (
     badge_svg,
     dist_strip_svg,
     nice_ticks,
-    peer_strip,
-    peer_strips,
     trend_series,
     trend_svg,
 )
@@ -242,71 +240,6 @@ def test_peer_quartiles_are_computed_with_the_median():
     assert s.p10 == pytest.approx(2.9) and s.p90 == pytest.approx(18.1)
 
 
-def test_peer_strip_is_labelled_as_a_distribution_not_a_rank():
-    strip = peer_strip(metric(), stat(), "KRW", "p")
-    assert strip.title == "동종업계 34개사 분포"
-    text = str(strip.svg) + strip.spread_text + strip.value_text
-    for ranking in ("상위", "하위", "등", "순위", "최상위", "91"):
-        assert ranking not in text, ranking
-    assert "가운데 50% 1.00% ~ 8.00%" in strip.spread_text and "중앙값 4.00%" in strip.spread_text
-    market = peer_strip(metric(), stat(scope=PeerScope.MARKET, n=880), "KRW", "p")
-    assert market.title == "전체 상장사 880개사 분포"
-
-
-def test_peer_strip_structure_box_median_marker_and_engine_bands():
-    root = parse(peer_strip(metric(), stat(), "KRW", "p").svg)
-    assert root.get("role") == "img" and root.find(f"{SVG}desc") is not None
-    assert root.find(f".//{SVG}rect[@class='fc-ch-box']") is not None
-    assert root.find(f".//{SVG}line[@class='fc-ch-median']") is not None
-    assert root.find(f".//{SVG}circle[@class='fc-ch-marker']") is not None
-    bands = [r.get("class") for r in root.iter(f"{SVG}rect") if "fc-ch-band" in r.get("class")]
-    assert bands == ["fc-ch-band sig-red", "fc-ch-band sig-yellow", "fc-ch-band sig-green"]
-    ticks = [t.text for t in root.iter(f"{SVG}text") if t.get("class") == "fc-ch-tick"]
-    assert ticks == ["0%", "7%"], "경계값은 engine 의 Band 그대로"
-
-
-def test_lower_is_better_bands_run_green_to_red():
-    m = metric("debt_ratio", 80.0, band=Band(good=100, warn=200, higher_is_better=False))
-    root = parse(peer_strip(m, stat(median=120.0, p10=30.0, q1=70.0, q3=180.0, p90=400.0), "KRW", "p").svg)
-    bands = [r.get("class").split()[-1] for r in root.iter(f"{SVG}rect") if "fc-ch-band" in r.get("class")]
-    assert bands == ["sig-green", "sig-yellow", "sig-red"]
-
-
-def test_neutral_metric_has_distribution_but_no_bands():
-    m = metric("asset_turnover", 0.8, signal=Signal.NEUTRAL, band=None, unit="회")
-    strip = peer_strip(m, stat(median=0.7, p10=0.2, q1=0.5, q3=1.0, p90=1.5), "KRW", "p")
-    assert not strip.has_band
-    assert "fc-ch-band" not in str(strip.svg)
-
-
-@pytest.mark.parametrize("signal", [Signal.NOT_APPLICABLE, Signal.UNKNOWN])
-def test_peer_strip_is_hidden_for_not_applicable_and_missing(signal):
-    assert peer_strip(metric(signal=signal), stat(), "KRW", "p") is None
-    assert peer_strip(metric(value=None, signal=Signal.UNKNOWN), stat(), "KRW", "p") is None
-    assert peer_strip(metric(), None, "KRW", "p") is None
-    assert peer_strip(metric(), stat(q1=None), "KRW", "p") is None
-
-
-def test_far_outlier_is_pinned_to_the_edge_not_squashing_the_distribution():
-    root = parse(peer_strip(metric(value=900.0), stat(), "KRW", "p").svg)
-    assert root.find(f".//{SVG}circle[@class='fc-ch-marker']") is None
-    marker = root.find(f".//{SVG}path[@class='fc-ch-marker']")
-    assert marker is not None
-    box = root.find(f".//{SVG}rect[@class='fc-ch-box']")
-    assert float(box.get("width")) > 30, "분포 상자가 한 점으로 짜부라지지 않는다"
-    assert "이 회사 900.00%" in root.find(f".//{SVG}g[@class='fc-ch-mine']/{SVG}title").text
-
-
-def test_money_metric_strip_uses_korean_units():
-    m = metric("fcf", 3.2e11, band=Band(good=0, warn=0), unit=MONEY)
-    s = stat(median=1e10, p10=-5e10, q1=-1e9, q3=8e10, p90=4e11)
-    strip = peer_strip(m, s, "KRW", "p")
-    assert "억원" in strip.spread_text and strip.value_text == "이 회사 3,200억원"
-    root = parse(strip.svg)
-    bands = [r.get("class").split()[-1] for r in root.iter(f"{SVG}rect") if "fc-ch-band" in r.get("class")]
-    assert bands == ["sig-red", "sig-green"], "good == warn 이면 주의 구간은 폭 0 이라 그리지 않는다"
-
-
 # 경계값 표시: 그린 범위 밖의 경계값은 끝에 "경계 200% →", 가까이 붙은 두 경계값은 한 이름표로.
 # 예전엔 두 번째 경계값 글자를 소리 없이 뺐다 — 실데이터 FY2025 에서 유동비율 띠 2,487개 중 2,010개,
 # 이자보상배율 2,344개 중 2,256개가 경계값 하나를 잃었다.
@@ -322,78 +255,34 @@ def edge_lines(svg):
     return [float(ln.get("x1")) for ln in parse(svg).iter(f"{SVG}line") if ln.get("class") == "fc-ch-edge"]
 
 
-def test_thresholds_in_range_get_a_line_and_a_tick_each():
-    svg = peer_strip(metric(), stat(), "KRW", "p").svg
-    assert strip_texts(svg, "fc-ch-tick") == ["0%", "7%"]
-    assert len(edge_lines(svg)) == 2
-    assert strip_texts(svg, "fc-ch-off") == []
+def strip(label="영업이익률", band=MARGIN_BAND, unit="%", **kw):
+    """시장·업종 분포 카드 그림 — 경계값 이름표 규칙(`_edge_labels`)을 본다."""
+    values = dict(count=34, median=4.0, p10=-3.0, q1=1.0, q3=8.0, p90=15.0) | kw
+    return dist_strip_svg(label=label, band=band, unit=unit, chart_id="p", **values)
 
 
 def test_thresholds_left_of_the_range_are_named_at_the_left_edge():
     """모두가 40~60% 인 업종 — 0%·7% 를 억지로 넣으면 분포가 한쪽에 짜부라진다. 끝에 이름만."""
-    m = metric(value=50.0)
-    svg = peer_strip(m, stat(median=50.0, p10=40.0, q1=45.0, q3=55.0, p90=60.0), "KRW", "p").svg
+    svg = strip(median=50.0, p10=40.0, q1=45.0, q3=55.0, p90=60.0)
     assert strip_texts(svg, "fc-ch-off") == ["← 경계 0%·7%"]
     assert strip_texts(svg, "fc-ch-tick") == [] and edge_lines(svg) == []
     off = next(t for t in parse(svg).iter(f"{SVG}text") if t.get("class") == "fc-ch-off")
     assert off.get("text-anchor") == "start"
-    box = parse(svg).find(f".//{SVG}rect[@class='fc-ch-box']")
-    assert float(box.get("width")) > 100, "분포가 넓게 보인다"
 
 
 def test_thresholds_right_of_the_range_are_named_at_the_right_edge():
-    m = metric("debt_ratio", 20.0, band=DEBT_BAND)
-    svg = peer_strip(m, stat(median=20.0, p10=5.0, q1=12.0, q3=30.0, p90=40.0), "KRW", "p").svg
+    svg = strip("부채비율", DEBT_BAND, median=20.0, p10=5.0, q1=12.0, q3=30.0, p90=40.0)
     assert strip_texts(svg, "fc-ch-off") == ["경계 100%·200% →"]
     off = next(t for t in parse(svg).iter(f"{SVG}text") if t.get("class") == "fc-ch-off")
     assert off.get("text-anchor") == "end"
-    rects = parse(svg).iter(f"{SVG}rect")
-    bands = [r.get("class").split()[-1] for r in rects if "fc-ch-band" in r.get("class")]
-    assert bands == ["sig-green"], "그린 범위 안은 전부 정상 구간"
-
-
-def test_thresholds_on_both_sides_of_the_range():
-    m = metric(value=50.0, band=Band(good=100, warn=0))
-    svg = peer_strip(m, stat(median=50.0, p10=45.0, q1=48.0, q3=52.0, p90=55.0), "KRW", "p").svg
-    assert strip_texts(svg, "fc-ch-off") == ["← 경계 0%", "경계 100% →"]
-
-
-def test_threshold_between_peers_and_the_company_stays_in_range():
-    """동종업계는 10% 안팎, 이 회사는 -2% — 둘 사이의 0% 선이 이 회사가 위험 구간이라는 걸 보여 준다."""
-    m = metric("roe", -2.0, signal=Signal.RED, band=Band(good=8, warn=0))
-    svg = peer_strip(m, stat(median=10.0, p10=8.6, q1=9.8, q3=11.0, p90=11.5), "KRW", "p").svg
-    assert strip_texts(svg, "fc-ch-tick") == ["0%", "8%"] and strip_texts(svg, "fc-ch-off") == []
-    assert parse(svg).find(f".//{SVG}circle[@class='fc-ch-marker']") is not None, "이 회사 값도 범위 안"
-
-
-def test_one_threshold_in_range_one_off_range_do_not_overlap():
-    """부채비율 100% 는 오른쪽 끝 가까이, 200% 는 밖 — 두 이름표가 겹치면 아랫줄로 내린다."""
-    m = metric("debt_ratio", 50.0, band=DEBT_BAND)
-    strip = peer_strip(m, stat(median=50.0, p10=20.0, q1=35.0, q3=70.0, p90=100.0), "KRW", "p")
-    assert strip_texts(strip.svg, "fc-ch-tick") == ["100%"]
-    assert strip_texts(strip.svg, "fc-ch-off") == ["경계 200% →"]
-    texts = {t.get("class"): float(t.get("y")) for t in parse(strip.svg).iter(f"{SVG}text")}
-    assert texts["fc-ch-off"] != texts["fc-ch-tick"]
-    height = float(parse(strip.svg).get("viewBox").split()[3])
-    assert texts["fc-ch-off"] < height, "아랫줄도 그림 안에"
 
 
 def test_close_thresholds_share_one_label_instead_of_dropping_one():
     """이자보상배율 1배·3배 — 분포가 -10~100배면 두 선이 몇 px 차이. 둘 다 그리고 이름표는 하나로."""
-    m = metric("interest_coverage", 90.0, band=Band(good=3, warn=1), unit="배")
-    svg = peer_strip(m, stat(median=1.5, p10=-10.0, q1=-2.0, q3=12.0, p90=100.0), "KRW", "p").svg
+    band = Band(good=3, warn=1)
+    svg = strip("이자보상배율", band, "배", median=1.5, p10=-10.0, q1=-2.0, q3=12.0, p90=100.0)
     assert len(edge_lines(svg)) == 2
     assert strip_texts(svg, "fc-ch-tick") == ["1배·3배"]
-
-
-async def test_peer_strips_skip_metrics_without_peers_or_judgement(checkups):
-    data = checkups[KB.stock_code]
-    peers = {m.key: stat() for m in data.result.metrics}
-    strips = peer_strips(dataclasses.replace(data, peers=peers))
-    na = {m.key for m in data.result.metrics if m.signal in (Signal.NOT_APPLICABLE, Signal.UNKNOWN)}
-    assert na and not (na & set(strips))
-    assert set(strips) == {m.key for m in data.result.metrics} - na
-    assert peer_strips(dataclasses.replace(data, peers={})) == {}
 
 
 # ── 임베드 배지 ───────────────────────────────────────────────────
@@ -460,38 +349,6 @@ def _digest(svg) -> str:
     return hashlib.sha256(str(svg).encode()).hexdigest()[:16]
 
 
-PEER_CASES = {
-    "bands": (metric(), stat(), "22972e65a8b62459"),
-    "label-row-2": (
-        metric("debt_ratio", 50.0, band=DEBT_BAND),
-        stat(median=50.0, p10=20.0, q1=35.0, q3=70.0, p90=100.0),
-        "7c8cdf83d0768a7d",
-    ),
-    "outlier-arrow": (metric(value=900.0), stat(), "ff495282b4217837"),
-    "close-edges": (
-        metric("interest_coverage", 90.0, band=Band(good=3, warn=1), unit="배"),
-        stat(median=1.5, p10=-10.0, q1=-2.0, q3=12.0, p90=100.0),
-        "234c8521b123bd94",
-    ),
-    "no-band": (
-        metric("asset_turnover", 0.8, signal=Signal.NEUTRAL, band=None, unit="회"),
-        stat(median=0.7, p10=0.2, q1=0.5, q3=1.0, p90=1.5),
-        "14a91583738b629f",
-    ),
-    "money": (
-        metric("fcf", 3.2e11, band=Band(good=0, warn=0), unit=MONEY),
-        stat(median=1e10, p10=-5e10, q1=-1e9, q3=8e10, p90=4e11),
-        "8bdabb60b803522e",
-    ),
-}
-
-
-@pytest.mark.parametrize(("m", "s", "digest"), PEER_CASES.values(), ids=PEER_CASES.keys())
-def test_peer_strip_svg_is_byte_stable(m, s, digest):
-    """분포 띠는 회사 페이지·API 에 그대로 실린다 — 그림을 고치는 커밋만 이 값을 바꾼다."""
-    assert _digest(peer_strip(m, s, "KRW", "p").svg) == digest
-
-
 DIST = dict(count=120, p10=20.0, q1=35.0, median=50.0, q3=70.0, p90=100.0, unit="%", chart_id="d")
 DIST_CASES = {
     "bands": (dict(DIST, label="부채비율", band=DEBT_BAND), "29adaed9ccd8a6a6"),
@@ -524,13 +381,6 @@ def test_signal_order_is_judged_colours_first_and_shared():
 
 # ── 같은 값은 같은 정밀도 (2026-12-14 분석 보고 4) ──────────────────
 # 카드 머리는 13.07%, 분포 띠 이름표·범례는 13.1% 였다 — 한 카드 안에서 같은 값이 두 모양으로 보였다.
-
-
-def test_strip_writes_values_with_the_body_precision():
-    strip = peer_strip(metric(value=13.0749), stat(median=4.3333, q1=1.25, q3=8.5), "KRW", "p")
-    assert strip.value_text == "이 회사 13.07%"
-    assert "가운데 50% 1.25% ~ 8.50%" in strip.spread_text and "중앙값 4.33%" in strip.spread_text
-    assert strip_texts(strip.svg, "fc-ch-mine-label") == ["13.07%"]
 
 
 def test_market_strip_labels_use_the_body_precision():
