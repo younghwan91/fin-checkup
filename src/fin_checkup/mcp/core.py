@@ -17,7 +17,6 @@ from typing import Any
 from fin_checkup.clock import KST, kst_today
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain import banned, explainers, get_disclosure_explainer, get_explainer, why_color
-from fin_checkup.explain.sectors import headline_peer_group
 from fin_checkup.mcp.client import Fetched, NotFound, Source, SourceError
 from fin_checkup.mcp.schemas import (
     CompanyBrief,
@@ -33,7 +32,7 @@ from fin_checkup.mcp.schemas import (
 from fin_checkup.metrics import engine
 from fin_checkup.metrics.basis import THRESHOLD_BASIS_EN, THRESHOLD_BASIS_KO
 from fin_checkup.metrics.engine import Category, Metric
-from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
+from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.onboarding import REPO_URL, SETUP_ANYWHERE
@@ -88,13 +87,13 @@ fin-checkup 은 공시 수치를 공개된 재무비율 공식으로 계산한 *
 6. 끝에 면책 문구(disclaimer)를 그대로 붙이고, 회사 페이지·DART 출처 링크를 함께 준다.
 7. 재촉하거나 서두르게 만드는 말을 쓰지 않는다.
 8. 진단 결과의 질문 묶음(groups: 돈을 버나·빚을 감당하나 …)은 보여 주는 순서일 뿐이다 — 질문에 예/아니오로 답하거나
-   묶음에 판정·신호 개수·점수·색을 달지 않는다. 지표마다 머리 문장(headline)은 고치지 않고 계산식·경계값과 함께 옮긴다.
+   묶음에 판정·신호 개수·점수·색을 달지 않는다. 지표마다 머리 문장(headline.lead)은 고치지 않고 계산식·경계값과 함께 옮긴다.
 
 English: fin-checkup returns measurements only. Never tell the user to buy, sell or hold, never rank companies
 or produce a composite score, show formula + thresholds with every value, keep ⚫ (missing) and ⊘ (not applicable)
 as they are, never invent numbers, and always end with the disclaimer and source links. The diagnose result's
 groups are question headings for ordering only — never answer them or attach a verdict, count or score to a group;
-quote each metric's headline as is, with its formula and threshold_text.
+quote each metric's headline.lead as is, with its formula and threshold_text.
 
 면책: """
     + DISCLAIMER
@@ -115,11 +114,13 @@ PRESENTATION_GUIDANCE = (
     "7. 끝에 disclaimer 를 그대로, 그리고 page_url 과 DART 출처 링크를 붙인다.\n"
     "8. 지표는 groups 의 질문 순서대로(질문 하나에 그 metrics 키들) 묶어 보여 준다. 질문(묶음)에는 판정·신호 개수·"
     "점수·색을 달지 않고, 질문에 예/아니오로 답하지 않는다.\n"
-    "9. 지표마다 headline 의 lead·details 를 고치지 말고 그대로 옮기고, 그 지표의 formula·threshold_text 를 함께 적는다.\n"
+    "9. 지표마다 headline.lead 를 고치지 말고 그대로 옮기고, 그 지표의 formula·threshold_text 를 함께 적는다. "
+    "작년·업종 문장은 delta.summary·peer.summary 에 있다(2번).\n"
     "English: report the measured facts with formula and thresholds, keep ⚫/⊘ as-is, never invent values, "
     "never advise buying or selling or rank companies, and end with the disclaimer and the source links. "
     "Present metrics grouped by the groups questions in order, never attach a verdict, count or score to a group, "
-    "and quote each headline (lead, details) as is together with its formula and threshold_text."
+    "and quote each headline.lead as is together with its formula and threshold_text "
+    "(last year and peers are in delta.summary and peer.summary)."
 )
 
 COMPARE_GUIDANCE = (
@@ -609,68 +610,27 @@ def _delta_view(raw: dict[str, Any]) -> DeltaView | None:
     }
 
 
-def _previous_signal(raw: dict[str, Any]) -> Signal | None:
-    """사이트 JSON 의 작년 신호(`previous_signal`, 2026-12 추가). 옛 JSON 이거나 읽을 수 없으면 None.
+def _headline(raw: dict[str, Any], sector: Sector | None, currency: str) -> HeadlineView | None:
+    """머리 문장의 굵은 한 줄 — 회사 페이지 보드와 같은 생성기(`presentation.metric_headline`)의 lead 와 그 틀.
 
-    Args:
-        raw: 사이트 JSON 의 지표 한 칸.
-
-    Returns:
-        작년 신호 또는 None.
-    """
-    prev = raw.get("previous_signal")
-    if not isinstance(prev, dict):
-        return None
-    try:
-        return Signal(prev.get("key"))
-    except ValueError:
-        return None
-
-
-def _headline(raw: dict[str, Any], sector: Sector | None, currency: str, peer_group: str) -> HeadlineView | None:
-    """머리 문장 — 회사 페이지 보드와 같은 생성기(`presentation.metric_headline`)·같은 입력.
-
-    MCP 에 없는 입력(시장 전체 🔴 수, T6)은 넘기지 않아 그 문장이 빠진다 — 지어내지 않는다. 작년 신호(T4)는
-    사이트 JSON 에 있을 때만. 계산식·경계값은 같은 칸의 formula·threshold_text 에, 경계값 근거는
-    `fin-checkup://legend`·explain_metric 에 있어 되풀이하지 않는다.
+    사이트 부제(작년·업종·시장 문장)는 싣지 않는다 — 같은 칸 delta.summary·peer.summary 가 같은 사실을 이미 말하고,
+    되풀이가 결과 크기의 대부분이었다(viz R8 후속). lead 는 작년·업종 입력과 상관없이 정해지므로 보드의 lead 와
+    글자까지 같다. 계산식·경계값은 같은 칸의 formula·threshold_text 에, 경계값 근거는 `fin-checkup://legend`·
+    explain_metric 에 있다.
 
     Args:
         raw: 사이트 JSON 의 지표 한 칸.
         sector: 회사 업종. 모르면 None(일반으로 보고, ⊘ 업종은 엔진 메모에서 읽는다).
         currency: 통화 코드.
-        peer_group: 업종 이름(`headline_peer_group`). 비면 "같은 업종".
 
     Returns:
-        lead·details, 스키마가 달라 만들 수 없으면 None.
+        template·lead, 스키마가 달라 만들 수 없으면 None.
     """
     try:
-        metric = _metric_from_json(raw)
-        peer = _peer_from_json(raw, metric, currency)
-        delta_raw = raw.get("delta")
-        delta = None
-        if isinstance(delta_raw, dict):
-            previous, current = _finite(delta_raw.get("previous")), _finite(delta_raw.get("current"))
-            if previous is not None and current is not None:
-                delta = SelfDelta(
-                    metric_key=metric.key,
-                    previous=previous,
-                    current=current,
-                    higher_is_better=metric.band.higher_is_better if metric.band else None,
-                    unit=metric.unit,
-                    currency=currency,
-                )
-        headline = metric_headline(
-            metric,
-            sector=sector or Sector.GENERAL,
-            currency=currency,
-            delta=delta,
-            peer=peer,
-            peer_group=peer_group if peer is not None and peer.scope is PeerScope.INDUSTRY else "",
-            previous_signal=_previous_signal(raw),
-        )
+        headline = metric_headline(_metric_from_json(raw), sector=sector or Sector.GENERAL, currency=currency)
     except (KeyError, ValueError, TypeError):
         return None
-    return {"lead": headline.lead, "details": list(headline.details)}
+    return {"template": headline.template, "lead": headline.lead}
 
 
 def _groups(metrics: list[MetricView]) -> list[GroupView]:
@@ -708,9 +668,7 @@ def _signal_view(signal: dict[str, Any] | None) -> SignalView:
     return {"key": s.value, "emoji": s.emoji, "label": s.label}
 
 
-def _metric_view(
-    source: Source, raw: dict[str, Any], sector: Sector | None, currency: str, peer_group: str = ""
-) -> MetricView:
+def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, currency: str) -> MetricView:
     """사이트 JSON 의 지표 한 칸을 `diagnose_company` 결과의 지표 한 칸으로.
 
     정적 JSON 지표 칸과 같은 이름·같은 모양이고, 문장과 같은 말을 되풀이하는 기계용 숫자만 뺀다.
@@ -721,7 +679,6 @@ def _metric_view(
         raw: 사이트 JSON 의 지표 한 칸.
         sector: 회사 업종. 모르면 None.
         currency: 통화 코드.
-        peer_group: 머리 문장 T5 의 업종 이름. 비면 "같은 업종".
 
     Returns:
         정적 JSON 지표 칸과 같은 모양의 `MetricView`. 없는 값은 None.
@@ -747,7 +704,7 @@ def _metric_view(
         "peer": _peer_view(raw, currency),
         "delta": _delta_view(raw),
         "why": why,
-        "headline": _headline(raw, sector, currency, peer_group),
+        "headline": _headline(raw, sector, currency),
         "explain_url": f"{source.base_url}m/{raw.get('key')}/",
     }
 
@@ -943,8 +900,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
         sector: Sector | None = Sector(info.get("sector"))
     except ValueError:
         sector = None
-    group = headline_peer_group(info.get("peer_group"))
-    metrics = [_metric_view(source, m, sector, currency, group) for m in doc.get("metrics") or []]
+    metrics = [_metric_view(source, m, sector, currency) for m in doc.get("metrics") or []]
 
     feed, feed_problem, _ = await _feed(source)
     company_disclosures = None

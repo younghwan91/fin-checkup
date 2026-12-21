@@ -55,7 +55,7 @@ def test_checkup_without_a_key_reads_the_public_site(site, capsys):
     assert "삼성전자 (005930) — 2025년" in out
     assert "사업보고서 · 연결재무제표 기준" in out
     # 출처와 기준일을 숨기지 않는다 — DART 에서 방금 받은 값이 아니다.
-    assert "공개 사이트" in out and "2026-11-22" in out
+    assert "공개 사이트" in out and fixture("api_c_005930.json")["built_on"] in out
     assert "🟢 영업이익률" in out and "13.07%" in out
     assert "면책" in out or "투자권유" in out
 
