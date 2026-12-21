@@ -419,36 +419,69 @@ h3 { font-size: .84rem; font-weight: 700; color: var(--ink-muted); margin: 1.2re
 .fc-resume { margin: .45rem 0 .6rem; font-size: .88rem; color: var(--ink-muted); }
 .fc-resume a { margin-left: .4rem; font-weight: 500; }
 .fc-asof { font-size: .85rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-/* 결과 예시 — 고정 규칙으로 고른 회사 한눈에 보기의 첫 묶음 (index.html). */
-.fc-example {
-  margin: 0; padding: 1.15rem 1.25rem;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+/* 첫 화면 = 도구 (viz R4, index.html · home_example.py). 예시 보드는 회사 페이지 보드 CSS 그대로 쓰고,
+   여기서는 배치만 — 휴대폰은 첫 패널 → 읽는 법 상자 → 나머지 패널, 넓은 화면은 읽는 법 상자가 오른쪽 기둥. */
+.fc-home-top { max-width: 42rem; margin: 0 auto; padding: 1.1rem 0 .4rem; text-align: center; }
+.fc-home-top h1 { font-size: clamp(1.3rem, 3vw, 1.75rem); line-height: 1.3; margin: 0 0 .7rem; }
+.fc-home-top .fc-search { text-align: left; display: flex; }
+.fc-home-top .fc-search-input {
+  font-size: 1.05rem; padding: .85rem 1rem .85rem 2.75rem; border: 2px solid var(--ink);
+  border-radius: 12px 0 0 12px; box-shadow: var(--shadow-md);
 }
-.fc-example-head { padding-bottom: .75rem; border-bottom: 1px solid var(--border); }
-.fc-example h2 { font-size: 1.05rem; margin: 0; }
-.fc-example-co { display: block; font-size: .85rem; font-weight: 500; color: var(--ink-muted); margin-top: .2rem; }
-.fc-example .fc-chips { margin: .65rem 0 0; gap: .35rem; }
-.fc-example-group {
-  font-weight: 700; font-size: .8rem; color: var(--ink-muted);
-  letter-spacing: .03em; margin: .85rem 0 .45rem;
+.fc-home-top .fc-search-icon { left: 1rem; width: 1.15rem; height: 1.15rem; }
+.fc-search-go {
+  flex: none; padding: 0 1.15rem; font: inherit; font-weight: 700; color: var(--surface); background: var(--ink);
+  border: 2px solid var(--ink); border-radius: 0 12px 12px 0; cursor: pointer;
 }
-.fc-example-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
-.fc-example-rows li {
-  border-left: 3px solid var(--sig); background: var(--tint); border-radius: var(--radius-sm);
-  transition: transform .12s ease;
+.fc-home-line { margin: .55rem 0 0; font-size: .84rem; color: var(--ink-muted); line-height: 1.5; }
+.fc-home-top .fc-resume { margin-top: .4rem; }
+.fc-example { margin: 1rem 0 0; }
+.fc-example-head h2 { font-size: 1.05rem; margin: 0; }
+.fc-example-head .fc-hint { margin: .15rem 0 .55rem; font-size: .8rem; }
+.fc-home-ex { display: grid; gap: .75rem; }
+.fc-home-ex > .fc-board { display: contents; }
+.fc-home-ex .fc-pnl { order: 3; min-width: 0; }
+.fc-home-ex .fc-pnl:first-child { order: 1; }
+.fc-home-notes { order: 2; min-width: 0; padding: .7rem .8rem; background: var(--surface); border: 2px solid var(--ink); border-radius: var(--radius-lg); }
+@media (min-width: 62.5rem) {
+  .fc-home-ex { grid-template-columns: minmax(0, 1fr) 20.5rem; align-items: start; }
+  .fc-home-ex .fc-pnl { grid-column: 1; }
+  .fc-home-notes { grid-column: 2; grid-row: 1 / span 5; position: sticky; top: 1rem; }
 }
-.fc-example-rows li:hover { transform: translateX(2px); }
-.fc-example-rows a {
-  display: flex; align-items: baseline; gap: .5rem; padding: .42rem .65rem;
-  color: var(--ink); text-decoration: none; font-size: .9rem;
+.fc-home-notes h2 { font-size: 1.05rem; margin: 0 0 .35rem; }
+.fc-home-notes h3 { font-size: .92rem; margin: .8rem 0 .35rem; }
+.fc-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; font-size: .84rem; line-height: 1.5; }
+.fc-notes > li { display: flex; gap: .4rem; align-items: flex-start; }
+.fc-notes-legend { display: flex; flex-wrap: wrap; gap: .1rem .6rem; margin-top: .2rem; font-size: .78rem; color: var(--ink-muted); }
+.fc-notes-legend .fc-sig-glyph { font-size: inherit; margin: 0 .2em 0 .1em; }
+.fc-notes-arrow { display: block; font-size: .76rem; color: var(--ink-muted); }
+/* 주석 번호 — 타일·그림 위의 ①… 과 읽는 법 상자의 같은 번호. */
+.fc-anno {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem;
+  margin-left: .3rem; font: 700 .72rem/1 system-ui, sans-serif; font-style: normal; color: var(--surface);
+  background: var(--ink); border-radius: 50%;
 }
-.fc-example-rows a:hover .fc-example-label { text-decoration: underline; }
-.fc-example-rows .fc-sig { background: var(--surface); }
-.fc-example-value { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fc-example-foot { margin-top: .85rem; padding-top: .7rem; border-top: 1px dashed var(--border); }
-.fc-example-more { font-size: .86rem; margin: 0 0 .3rem; }
-.fc-example .fc-hint { margin: 0; font-size: .8rem; line-height: 1.45; }
+.fc-notes .fc-anno { margin: .12rem 0 0; }
+.fc-fig figcaption .fc-anno { margin: 0 .3rem 0 0; }
+.fc-tile.has-notes { outline: 3px solid var(--ink); outline-offset: -1px; }
+.fc-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: .3rem; margin: 0 0 .5rem; }
+.fc-pair-y { margin: 0 0 .15rem; font-size: .76rem; font-weight: 700; color: var(--ink-muted); }
+.fc-pair-arrow { align-self: center; color: var(--ink-muted); }
+.fc-pair .fc-tile { height: 100%; }
+.fc-home-notes > .fc-hint { margin: .2rem 0 0; font-size: .76rem; }
+.fc-doors { display: grid; gap: .5rem; margin: 1rem 0; }
+@media (min-width: 47.5rem) { .fc-doors { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fc-door {
+  display: flex; flex-direction: column; gap: .15rem; padding: .7rem .85rem; color: var(--ink); text-decoration: none;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+}
+.fc-door:hover { border-color: var(--ink); text-decoration: none; }
+.fc-door span { font-size: .8rem; color: var(--ink-muted); }
+.fc-week { border-top: 1px solid var(--border); margin-top: .5rem; padding-top: .6rem; }
+.fc-week > h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+.fc-week .fc-section { margin-top: .6rem; }
+.fc-week h3 { font-size: .95rem; margin: 0 0 .2rem; }
+.fc-week-list > summary { cursor: pointer; font-size: .86rem; padding: .25rem 0; }
 .fc-not-found-links { margin: 1.2rem 0 0; padding-left: 1.1rem; display: grid; gap: .3rem; }
 
 /* ── 신호 ─────────────────────────────────────────────── */
