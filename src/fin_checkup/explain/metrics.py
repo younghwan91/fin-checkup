@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from fin_checkup.explain._korean import if_, is_
 from fin_checkup.metrics import engine
+from fin_checkup.metrics.basis import THRESHOLD_BASIS_KO
 from fin_checkup.metrics.engine import MONEY, Category, MetricDef
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Band, Signal
@@ -236,11 +237,8 @@ def threshold_text(key: str, sector: Sector = Sector.GENERAL) -> str:
 
 # ── 해설 ───────────────────────────────────────────────────────────
 
-_PROFIT_BASIS = (
-    "업종마다 '좋은 수익성'이 달라서 🟢 경계만은 절대 기준 대신 실제 상장사 분포에 맞췄어요. "
-    "🟢 경계는 2024 사업연도 일반업종 상장사를 값 순서로 세웠을 때 위에서 4분의 1 지점(75번째 백분위수) 근처예요. "
-    "🟡 주의와 🔴 위험은 흑자와 적자(0)로 갈라요. 수익성 밖의 지표는 분포와 무관한 절대 기준이에요."
-)
+#: 경계값 근거는 `metrics/basis.py` 한 문장 — 회사 카드·MCP·`/market/` 과 같은 원천(다시 적지 않는다).
+_PROFIT_BASIS = THRESHOLD_BASIS_KO + " 🟡 주의와 🔴 위험은 흑자와 적자(0)로 가릅니다."
 
 _GROWTH_BASIS = (
     "0%는 작년보다 늘었는지 줄었는지를 가르는 선이에요. "
@@ -392,7 +390,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         why_look="빚을 얼마나 썼는지와 상관없이, 가진 자산 전체를 얼마나 알차게 굴렸는지 보여 줘요.",
         basis=(
             _PROFIT_BASIS
-            + " 은행·보험은 자산이 매우 커서 ROA가 원래 낮기 때문에 금융업에는 따로 낮은 경계값을 써요."
+            + " 은행·보험은 자산이 매우 커서 ROA가 원래 낮기 때문에 금융업에는 따로 낮은 경계값을 씁니다."
         ),
         pitfalls=(
             "공장·설비가 많은 업종은 자산이 커서 ROA가 낮게 나오기 쉬워요.",

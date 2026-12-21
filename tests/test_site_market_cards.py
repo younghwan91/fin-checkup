@@ -24,16 +24,19 @@ from fin_checkup.explain import banned
 from fin_checkup.metrics.engine import METRIC_DEFS, Category
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.build import build_site, collect_companies
-from fin_checkup.site.groups import distribution
+from fin_checkup.site.groups import JUDGED, distribution
 from fin_checkup.site.images.cards import SOURCE_NAME, BannedPhraseError
 from fin_checkup.site.images.fonts import resolve_fonts
+from fin_checkup.site.images.layout import Box, Canvas
 from fin_checkup.site.images.market import (
     MARKET_OG_PATH,
     SHORT_DISCLAIMER,
+    Share,
     draw_market_deck,
     draw_market_og,
     market_deck,
     metric_og_path,
+    share_bar,
     share_text,
 )
 from fin_checkup.site.seo import check_seo
@@ -98,8 +101,15 @@ async def test_shares_are_the_market_page_distribution(entries):
     for spec, metric in zip(METRIC_DEFS, deck.metrics, strict=True):
         page = distribution(spec, entries)
         assert [s.signal for s in metric.shares] == list(SIGNAL_ORDER), "여섯 신호 전부, 0 곳도"
-        assert [(s.count, s.percent) for s in metric.shares] == [(s.count, s.percent) for s in page.signals]
+        assert [s.count for s in metric.shares] == [s.count for s in page.signals]
         assert sum(s.count for s in metric.shares) == metric.total == len(entries)
+        # 몫의 분모는 판정된 회사(🟢🟡🔴) — `/market/` 과 같은 `Distribution.judged_percent`.
+        assert metric.judged == page.judged
+        for share in metric.shares:
+            if share.signal in JUDGED:
+                assert share.percent == page.judged_percent(share.signal), (spec.key, share)
+            else:
+                assert share.percent is None, f"{spec.key}: {share.signal} 은 분모 밖 — 곳 수만"
         assert metric.measured == page.count
 
 
@@ -139,8 +149,13 @@ async def test_every_metric_shows_all_six_shares_standard_and_formula(entries, f
         if metric.sector_note:
             assert squash(f"업종 기준: {metric.sector_note}") in drawn
         assert squash(f"값이 있는 곳 {metric.measured:,}곳") in drawn
+        if metric.judged:
+            assert squash(f"판정된 {metric.judged:,}곳 중") in drawn, metric.key
         for share in metric.shares:
-            assert squash(f"{share.percent:.1f}% ({share.count:,}곳)") in drawn, (metric.key, share)
+            if share.percent is None:
+                assert squash(f"{share.signal.label}{share.count:,}곳") in drawn, (metric.key, share)
+            else:
+                assert squash(f"{share.percent:.1f}% ({share.count:,}곳)") in drawn, (metric.key, share)
 
 
 async def test_market_share_card_carries_year_count_bar_standard_formula_source(entries, fonts):
@@ -151,9 +166,29 @@ async def test_market_share_card_carries_year_count_bar_standard_formula_source(
     assert "2024 사업연도" in text and f"상장사 {deck.total:,}곳" in text
     assert metric.label in text and f"계산식: {metric.formula}" in text
     assert f"경계값(일반): {metric.standard}" in text
+    assert metric.judged and f"판정된 {metric.judged:,}곳 중" in text
     for share in metric.shares:
         assert share_text(share) in text, share
     assert_market_rules(canvas, entries, fonts, full_disclaimer=False)
+
+
+def test_share_text_states_a_share_only_for_judged_signals():
+    """⚪·⊘·⚫ 는 판정 몫의 분모 밖이라 비율 없이 곳 수만 — 전체 회사로 나눈 몫을 다시 적지 않는다."""
+    assert share_text(Share(Signal.RED, 871, 34.3)) == "위험 34.3% · 871곳"
+    assert share_text(Share(Signal.NOT_APPLICABLE, 12, None)) == "해당 없음 12곳"
+
+
+async def test_share_bar_spans_only_judged_companies(entries, fonts):
+    """띠 = 판정된 회사 100% — ⊘·⚫·⚪ 칸을 그리지 않는다(`/market/` 의 판정 막대와 같은 분모)."""
+    deck = market_deck(entries, 2024)
+    metric = next(m for m in deck.metrics if m.key == "operating_margin")
+    assert any(s.count for s in metric.shares if s.signal not in JUDGED), "⊘ 가 있는 지표로 본다"
+    canvas = Canvas(1200, 630, fonts, background="#ffffff")
+    box = Box(0, 0, 1000, 20)
+    share_bar(canvas, box, metric)
+    segments = canvas.shapes[1:]
+    assert len(segments) == sum(1 for s in metric.shares if s.signal in JUDGED and s.count)
+    assert segments[-1].x1 == box.x1
     with Image.open(io.BytesIO(canvas.png())) as image:
         assert image.size == (1200, 630)
 
