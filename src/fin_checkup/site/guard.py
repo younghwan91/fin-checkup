@@ -21,6 +21,8 @@
                   그림(`<svg role="img">`) 안의 색 도형은 그 그림의 title·desc 가 신호 이름을 말해야 한다.
 - `banned`      추천·매매 권유·재촉 표현(`explain.banned`)이 빌드된 HTML·템플릿·해설 데이터에 없다.
                 예외는 `ALLOWED_SENTENCES` 의 문장 그대로와, 검색 인덱스의 회사 이름(데이터)뿐.
+- `home`        예시 회사(`home_example.EXAMPLE_CODE`) 페이지가 있으면 첫 화면에 그 회사 보드·펼친 상세·
+                주석 번호·"같은 칸, 두 해" 가 있다 — 데이터가 빠져 빈칸이 나가지 않게.
 - 에이전트용 글(`llms.txt`·`llms-full.txt`·`*.md`)도 `disclaimer`·`banned` 를 본다 — 에이전트가 그대로
   옮겨 말하는 글이라 HTML 과 같은 선이다.
 """
@@ -599,7 +601,40 @@ def check_site(out: Path, sources: bool = True) -> list[Violation]:
         violations += check_file(rel, file.read_bytes(), nouns)
     if not pages:
         violations.append(Violation("", "site", "HTML 페이지가 하나도 없다 — 빈 빌드는 통과시키지 않는다"))
+    violations += check_home_example(out)
     return violations
+
+
+def check_home_example(out: Path) -> list[Violation]:
+    """`home` 규칙 — 예시 회사 페이지가 있는 빌드면 첫 화면에 그 회사 보드·주석·두 해 칸이 있다.
+
+    예시가 빠진 첫 화면은 오류 없이 빈칸으로 나간다 — 그래서 산출물에서 직접 본다(`site/home_example.py`).
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        위반 목록.
+    """
+    from fin_checkup.site.home_example import EXAMPLE_CODE, PAIR_KEYS
+
+    home = out / "index.html"
+    if not (out / "c" / EXAMPLE_CODE / "index.html").is_file() or not home.is_file():
+        return []
+    text = home.read_text(encoding="utf-8")
+    missing = [
+        what
+        for what, ok in (
+            ("예시 보드", f'href="./c/{EXAMPLE_CODE}/#m-' in text and 'class="fc-board"' in text),
+            ("펼친 상세", '<details class="fc-mdet' in text and " open>" in text),
+            ("주석 번호", 'class="fc-anno"' in text and 'id="notes-title"' in text),
+            ("같은 칸 두 해", text.count('class="fc-pair"') == len(PAIR_KEYS)),
+        )
+        if not ok
+    ]
+    if not missing:
+        return []
+    return [Violation("index.html", "home", f"첫 화면 예시에 {', '.join(missing)} 이(가) 없다")]
 
 
 def _pending_pages(out: Path) -> int:

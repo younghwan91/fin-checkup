@@ -3,16 +3,24 @@
   - 패널 제목 줄(`.fc-pq`)에는 질문과 "<분류> · 지표 N개" 뿐 — 답·색·신호 개수·점수·등급을 넣지 않는다.
   - 타일 = `<a href="#m-<key>">`. 상세는 패널 바로 아래 `<details>`, `id="m-<key>"` 는 그 안 내용 블록에 —
     조각 주소로 오면 JS 없이도 브라우저가 연다. JS(assets/board.js)는 닫힌 상세를 숨기고 연 것을 테두리로 잇는다.
+  - 첫 화면 예시(`board_open` 을 넘김)는 그 칸의 상세 하나만 펼쳐 두고 나머지 상세는 그리지 않는다 — 타일은
+    회사 페이지로 간다. `board_tile_notes`·`board_detail_notes` 는 주석 번호(home_example.py).
   - ⊘ 가 2개 이상인 패널은 타일 하나 "판정하지 않음 N개" 로 접고, 그 상세에는 자·5년 선이 없다.
 #}
 {% from "company/_tile.html" import tile %}
 {% from "company/_detail.html" import detail, na_group with context %}
+{% set b_open = board_open | default(none) %}
 <div class="fc-board" id="metrics">
 {% for p in board %}
 <section class="fc-pnl{% if p.all_na %} is-all-na{% endif %}" id="p-{{ p.key }}" aria-labelledby="q-{{ p.key }}">
   <div class="fc-pq"><h2 id="q-{{ p.key }}">{{ p.question }}</h2><p class="fc-pc">{{ p.category }} · 지표 {{ p.count }}개</p></div>
+  {% if b_open is none %}
   <div class="fc-tiles">{% for t in p.tiles %}{{ tile(t) }}{% endfor %}</div>
   <div class="fc-dets">{% for d in p.details %}{{ detail(d) }}{% endfor %}{% if p.na_group %}{{ na_group(p.na_group) }}{% endif %}</div>
+  {% else %}
+  <div class="fc-tiles">{% for t in p.tiles %}{{ tile(t, board_tile_notes if t.key == b_open else none) }}{% endfor %}</div>
+  {% for d in p.details if d.key == b_open %}<div class="fc-dets">{{ detail(d, true, board_detail_notes) }}</div>{% endfor %}
+  {% endif %}
 </section>
 {% endfor %}
 </div>
