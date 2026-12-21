@@ -2,15 +2,17 @@
   패널 아래 상세 (`board.Detail`) — 머리 문장(굵은 한 줄, ⚫·⊘ 는 그 사실이 먼저), 자(업종 가운데 50%)·덤벨·5년 선,
   부제(작년·업종·시장), 계산식·경계값·"이 선은 어디서"·뜻, 해설·분포 링크. 업종 문장(T5)은 휴대폰에서 숨긴다(자가 보여 준다).
   ⊘ 에는 자·5년 선이 없다. ⚫ 에는 점이 없고 업종 가운데 50% 범위를 글로만 적는다.
+  `open`·`notes` 는 첫 화면 예시만 넘긴다(펼쳐 둔 칸, 그림 위 주석 번호 ④⑤).
   `.fc-det` 는 가드(site/guard.py `basis`)가 계산식·경계값을 확인하는 블록이다.
 #}
 {% from "_signal.html" import mark %}
+{% from "company/_tile.html" import note %}
 {% macro links(d) %}<p class="fc-det-links"><a href="{{ url('m/' ~ d.key ~ '/') }}">{{ d.label }} 해설</a>{% if d.signal.key != "not_applicable" %} · <a href="{{ url('market/') }}#d-{{ d.key }}">시장 분포</a>{% if metric_dist.path != 'market/' %} · <a href="{{ url(metric_dist.path) }}#d-{{ d.key }}">{{ metric_dist.text }}</a>{% endif %}{% endif %}</p>{% endmacro %}
 {% macro basis_list(d) %}<dl class="fc-basis-list"><dt>계산식</dt><dd>{{ d.formula | math }}</dd><dt>경계값</dt><dd>{{ d.threshold }}</dd>{% if d.basis %}<dt>이 선은 어디서</dt><dd>{{ d.basis }}</dd>{% endif %}{% if d.note %}<dt>{{ '판정하지 않는 이유' if d.signal.key == 'not_applicable' else '값이 없는 이유' }}</dt><dd>{{ d.note }}</dd>{% endif %}{% if d.reference_value %}<dt>값(참고만)</dt><dd class="fc-ref">{{ d.reference_value }}</dd>{% endif %}<dt>뜻</dt><dd>{{ d.one_liner }}</dd></dl>{% endmacro %}
-{% macro detail(d) %}<details class="fc-mdet sig-{{ d.signal.key }}" data-k="{{ d.key }}"><summary>{{ mark(d.signal.key) }}<b>{{ d.label }}</b> <span class="fc-ez">{{ d.summary_hint }}</span><span class="fc-x" aria-hidden="true"></span></summary>
+{% macro detail(d, open=false, notes=none) %}<details class="fc-mdet sig-{{ d.signal.key }}" data-k="{{ d.key }}"{% if open %} open{% endif %}><summary>{{ mark(d.signal.key) }}<b>{{ d.label }}</b> <span class="fc-ez">{{ d.summary_hint }}</span><span class="fc-x" aria-hidden="true"></span></summary>
 <div class="fc-det sig-{{ d.signal.key }}" id="m-{{ d.key }}"><span class="fc-visually-hidden">{{ d.signal.label }}</span>
 <p class="fc-hl">{{ d.headline.lead }}</p>
-{% if d.ruler or d.dumbbell or d.spark %}<div class="fc-det-fig">{% if d.ruler %}<figure class="fc-fig"><figcaption>경계값 · 같은 업종 가운데 50%</figcaption>{{ d.ruler }}</figure>{% endif %}{% if d.dumbbell %}<figure class="fc-fig"><figcaption>작년 → 올해</figcaption>{{ d.dumbbell }}</figure>{% endif %}{% if d.spark %}<figure class="fc-fig"><figcaption>5년</figcaption>{{ d.spark }}</figure>{% endif %}</div>{% endif %}
+{% if d.ruler or d.dumbbell or d.spark %}<div class="fc-det-fig">{% if d.ruler %}<figure class="fc-fig"><figcaption>{{ note(notes, "ruler") }}경계값 · 같은 업종 가운데 50%</figcaption>{{ d.ruler }}</figure>{% endif %}{% if d.dumbbell %}<figure class="fc-fig"><figcaption>작년 → 올해</figcaption>{{ d.dumbbell }}</figure>{% endif %}{% if d.spark %}<figure class="fc-fig"><figcaption>{{ note(notes, "spark") }}5년</figcaption>{{ d.spark }}</figure>{% endif %}</div>{% endif %}
 {% for t, s in d.detail_lines %}<p class="fc-hl-sub{% if t == 'T5' %} is-peer{% endif %}">{{ s }}</p>{% endfor %}
 {% if d.peer_range %}<p class="fc-hl-sub">{{ d.peer_range }}</p>{% endif %}
 {{ basis_list(d) }}{{ links(d) }}</div></details>{% endmacro %}
