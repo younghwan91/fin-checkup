@@ -95,6 +95,31 @@ def test_basis_sentence_names_exactly_the_profitability_metrics():
     assert "절대 기준" in THRESHOLD_BASIS_KO and "absolute" in THRESHOLD_BASIS_EN
 
 
+#: 고친 뒤 src/ 어디에도(engine.py 의 날짜 붙은 실측 주석까지 포함해) 다시 나오면 안 되는 문구.
+#: '실제 상장사 분포에 맞췄어요' 는 `/m/<key>/` 에 남아 있던 옛 근거 문장, '880곳' 은 손으로 적은 낡은 모집단.
+SRC_BANNED = (r"실제\s*상장사\s*분포에\s*맞췄", r"880\s?곳")
+
+
+@pytest.mark.parametrize("pattern", SRC_BANNED)
+def test_stale_basis_wording_is_gone_from_all_of_src(pattern):
+    hits = [
+        f"{p.relative_to(ROOT)}: {m.group(0)}"
+        for p in SRC.rglob("*")
+        if p.is_file() and p.suffix in {".py", ".html", ".js", ".md", ".txt", ".json"}
+        for m in re.finditer(pattern, p.read_text(encoding="utf-8"))
+    ]
+    assert hits == []
+
+
+def test_profit_metric_pages_use_the_one_basis_sentence():
+    """`/m/<수익성 지표>/` 의 경계값 근거는 `metrics/basis.py` 문장 그대로 — 회사 카드·MCP 와 같은 원천."""
+    from fin_checkup.explain.metrics import get_explainer
+    from fin_checkup.metrics.basis import CALIBRATED, THRESHOLD_BASIS_KO
+
+    for spec in CALIBRATED:
+        assert THRESHOLD_BASIS_KO in get_explainer(spec.key).basis, spec.key
+
+
 def test_agents_get_the_same_basis_sentence():
     from fin_checkup.mcp.core import SIGNAL_LEGEND
     from fin_checkup.metrics.basis import THRESHOLD_BASIS_EN, THRESHOLD_BASIS_KO
