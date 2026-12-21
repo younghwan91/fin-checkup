@@ -151,7 +151,7 @@ uvx --from "fin-checkup @ git+https://github.com/younghwan91/fin-checkup" fin-ch
 | 도구 | 하는 일 |
 |---|---|
 | `search_companies(query)` | 회사 이름·6자리 종목코드·초성(`ㅅㅅㅈㅈ`)으로 찾기. 순서는 "얼마나 맞았나 → 짧은 이름 → 이름순", 잘리면 `total` 로 "외 N곳" |
-| `diagnose_company(company, year=None)` | 회사 하나의 진단 — 지표 17개마다 신호·값·계산식·경계값·동종업계 중앙값·작년 값·"왜 이 색" 문장, 위험 신호, 최근 위험 공시(DART 원문 링크), 출처, 면책, `presentation_guidance` |
+| `diagnose_company(company, year=None)` | 회사 하나의 진단 — 지표 17개마다 신호·값·계산식·경계값·동종업계 중앙값·작년 값·"왜 이 색" 문장·머리 문장(`headline`: `lead`·`details`, 회사 페이지와 같은 문장), 회사 페이지와 같은 질문 묶음 5개(`groups`: `key`·`question`·`metrics` — 판정·개수 없음), 위험 신호, 최근 위험 공시(DART 원문 링크), 출처, 면책, `presentation_guidance` |
 | `explain_metric(key_or_label)` | 지표 하나의 쉬운 설명 — 정의·계산식·업종별 경계값과 근거·한계·⊘ 업종과 대신 볼 것 |
 | `compare_companies(companies)` | 2~4곳을 정해진 지표 순서로 나란히. 회사 순서는 입력 순서이고 우열을 매기지 않음 |
 | `recent_risk_disclosures(company=None, days=7)` | 최근 위험 공시의 사실 목록 + DART 원문 링크 (회사 하나 또는 시장 전체) |
