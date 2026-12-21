@@ -4,6 +4,37 @@
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-21
+
+**회사 페이지를 질문 5개와 큰 신호 칸으로 다시 짰고, 첫 화면이 곧 도구가 됐습니다. 메뉴는 4개로 줄었고, 시장 페이지는 지표 하나씩 분포로 봅니다.**
+
+> **English summary.** Site redesign. The company page is now five question panels (돈을 버나 · 빚을 감당하나 · 크고 있나 · 현금이 도나 · 얼마나 빨리 돌리나) of large signal tiles. Each tile opens a detail with a signal ruler, last year's dumbbell, a five-year zone line, a headline sentence, the formula, the thresholds and their basis. The home page is the search plus the annotated board of a fixed example company. The menu has four items (회사 찾기 · 읽는 법 · 시장 · AI·API) and deep pages have breadcrumbs. `/market/` shows one metric at a time as a histogram over its threshold zones, with shares of judged companies only. `api/market/<metric>.json` is new. Metric explainer and learn pages are written in one register. **Additive MCP fields:** `diagnose_company` returns `groups` (the five panels in engine `Category` order: `key`, `question`, `metrics`; no verdict, count, colour or score) and `headline` (`template`, `lead`) on every metric. `lead` is the company page's bold line from the same generator. The static JSON metric gains `previous_signal`. No field was renamed or removed. **One-time step in market history:** from this release's first site build, no-data values and companies without a base-year filing leave the market aggregate, so `/s/` and `/market/` counts and the `api/market/history.json` medians step once. That is a method change, not a market move.
+
+### 사이트
+
+- **회사 페이지 = 질문 5개 패널 + 큰 신호 칸** — 지표를 엔진 분류 순서대로 다섯 질문(돈을 버나·빚을 감당하나·크고 있나·현금이 도나·얼마나 빨리 돌리나)에 나눠 담습니다. 패널 제목에는 "<분류> · 지표 N개" 만 적고 판정·점수를 달지 않습니다. 칸마다 신호 모양·값·경계값 숫자·이름을 크게 보여 주고, 누르면 아래에 자세히가 펼쳐집니다. 경계 구간 위의 신호 자, 작년→올해 막대, 5개년 구간 선, 머리 문장, 계산식·경계값과 "이 선은 어디서" 근거가 들어 있습니다. ⊘ 는 패널마다 2개 이상이면 "판정하지 않음 N개 — 왜?" 한 칸으로 묶고 분포에 올리지 않습니다. ⚫ 는 "값 없음 · 0이 아님" 으로만 적습니다. 머리에는 신호 개수 한 줄과 심각한 위험 공시 띠가 붙습니다. 전 화면의 한눈 표·칩·카드는 빼고, 옛 앵커(`#m-<지표>` 등)는 그대로 둡니다. (#239, #241, #242)
+- **첫 화면 = 도구** — 회사 검색과 고정 예시 회사(삼성전자)의 실제 신호판을 둡니다. 영업이익률 칸에 ①~⑤ 읽는 법을 달았고, "같은 칸, 두 해" 비교, 처음 읽기·시장·AI·API 로 가는 문, 이번 주 공시 목록이 있습니다. 예시 회사 데이터가 없으면 빌드가 멈춥니다. (#244)
+- **메뉴 4개** — 회사 찾기·읽는 법·시장·AI·API. 지금 있는 곳을 표시하고, 깊은 페이지에는 경로(`읽는 법 › 지표 › 영업이익률`)가 붙습니다. 나란히 보기·관심종목·지표 해설·업종은 바닥 줄로 옮겼습니다. 주소는 바뀌지 않았습니다. (#243)
+- **시장 페이지** — 지표를 하나씩 골라 경계 구간 위의 히스토그램, 판정된 회사 몫 막대, 100칸 그림으로 봅니다. 비율은 "판정된 N곳 중" 입니다. ⊘ 는 글로만 세고 분포에 그리지 않으며, ⚫ 는 0 자리에 놓지 않습니다. `/m/<지표>/` 에도 같은 히스토그램이 붙고, 지표별 `api/market/<지표>.json` 을 새로 냅니다. 신호 자의 축은 경계값·업종 가운데 50%·회사 값을 늘 담습니다. (#245)
+- **시장 이력에 한 번 생기는 계단** — 이번 릴리스의 첫 사이트 빌드부터 값이 없는 ⚫ 와 기준 사업연도 사업보고서가 아직 없는 회사를 시장 집계에서 뺍니다. 그래서 `/s/`·`/market/` 의 회사 수와 `api/market/history.json` 의 중앙값이 한 번 달라집니다. 집계 기준이 바뀐 것이지 시장이 움직인 것이 아닙니다. `history.json` 은 신호별 개수를 그대로 쌓으므로 어느 분모로든 다시 셀 수 있습니다. (#245, #247)
+- **공유 카드의 비율도 판정된 회사 기준** — `/market/`·`/m/<지표>/` 공유 카드와 시장 카드뉴스는 `/market/` 과 같은 분모(판정된 🟢🟡🔴 회사)를 쓰고 "판정된 N곳 중" 이라고 적습니다. ⚪·⊘·⚫ 는 곳 수만 적습니다. `/m/<지표>/` 의 수익성 경계값 근거는 회사 카드·MCP 와 같은 문장(`metrics/basis.py`)입니다. (#247)
+- **지표 해설·읽는 법을 합니다체 하나로** — `/m/`·`/learn/`·`/agents/` 의 해설 문장에 해요체가 섞여 있던 것을 합니다체로 맞췄습니다. 어미만 바꿨고 뜻은 같습니다. 회사 카드의 '왜 이 색' 문장은 공유 카드·MCP 와 같은 해요체로 둡니다. (#249)
+
+### 달라진 것
+
+- **MCP 결과에 회사 페이지와 같은 구조(필드 추가만)** — `diagnose_company` 에 질문 묶음 `groups`(`key`·`question`·`metrics`, 판정·개수·색·점수 없음)와 지표마다 머리 문장 `headline`(`template`·`lead`)을 더했습니다. `lead` 는 회사 페이지와 같은 생성기가 만든 굵은 한 줄과 글자까지 같습니다. 페이지의 부제(작년·업종 문장)는 같은 칸의 `delta.summary`·`peer.summary` 가 이미 말하므로 다시 싣지 않습니다. `presentation_guidance`·`fin-checkup://policy` 에는 "질문 순서로, 묶음에는 판정을 달지 않고, `headline.lead` 는 그대로" 라고 적었습니다. 필드 이름을 바꾸거나 지운 것은 없습니다. 결과 크기 상한은 19,500 → 26,100 바이트입니다(2026-12-21 사이트 JSON 기준 최대 25,648 바이트). (#246, #248)
+- **정적 JSON `previous_signal`** — 지표마다 작년 신호(회사 페이지 5년 선의 작년 칸)를 더했습니다. 스키마 판(1)은 그대로입니다. (#246)
+- MCP `explain_metric` 이 돌려주는 해설 문장도 사이트와 같은 합니다체가 됐습니다. 필드는 같습니다. (#249)
+
+### 설치
+
+- **Claude Desktop 확장** — 릴리스 파일 [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/download/v0.4.0/fin-checkup.mcpb)를 두 번 눌러 설치합니다. 공식 MCP Registry 항목 `io.github.younghwan91/fin-checkup` 도 0.4.0 으로 올라갑니다.
+- 키 없이 터미널에서(저장소를 받지 않고): `uvx --from "fin-checkup @ git+https://github.com/younghwan91/fin-checkup" fin-checkup checkup 삼성전자`
+
+숫자가 원문과 다르면 [숫자가 이상해요](https://github.com/younghwan91/fin-checkup/issues/new?template=data.yml)로 알려 주세요.
+
+본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며, 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
+
 ## [0.3.1] — 2026-12-21
 
 **업종 안 위치를 회사 페이지와 같은 말로 적고, 영문 이름·한글 조합 중에도 회사를 찾고, 시장 집계를 날마다 쌓아 둡니다.**

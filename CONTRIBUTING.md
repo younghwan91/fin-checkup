@@ -28,7 +28,7 @@ uv run ruff check src tests scripts         # CI 가 막는 린트
 **테스트는 `.env` 도 DART 인증키도 없이 돕니다.** `tests/conftest.py` 의 `Settings` 픽스처가 가짜 키를 넣고,
 정적 사이트 테스트는 `tests/hub_seed.py` 가 회사 몇 곳을 심은 임시 캐시로 빌드합니다. 네트워크를 부르는 테스트는 없습니다.
 
-전체 테스트(테스트 함수 1,500개 남짓)는 CI 에서 pytest 단계만 4~7분 걸립니다. 고치는 동안에는 그 부분만 돌리세요.
+전체 테스트(테스트 함수 1,900개 남짓)는 CI 에서 pytest 단계만 4~7분 걸립니다. 고치는 동안에는 그 부분만 돌리세요.
 
 | 고친 곳 | 명령 |
 |---|---|
@@ -313,7 +313,7 @@ Contributions of code, explanatory text and data-error reports are welcome.
 
 - **Setup:** Python 3.11+ and uv. `uv sync --all-extras`, then `uv run pytest -q` and `uv run ruff check src tests scripts`.
   Tests need no `.env` and no network — a settings fixture injects a fake key and site tests build from a seeded temporary cache.
-  The full suite (about 1,500 test functions) takes 4–7 minutes on CI; run the file you touched while working (table above).
+  The full suite (about 1,900 test functions) takes 4–7 minutes on CI; run the file you touched while working (table above).
 - **Real data without a DART key:** `uv run python -m fin_checkup.cli checkup 005930` reads the public site's JSON when no key is set.
   `scripts/fetch_snapshot.sh /tmp/fc-snap` downloads the daily `data-YYYYMMDD` snapshot release into a local cache (needs `gh`),
   and `site build --snapshot /tmp/fc-snap/files --limit 50` rebuilds the site from it.

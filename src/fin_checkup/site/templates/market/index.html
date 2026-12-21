@@ -1,45 +1,98 @@
 {#
-  시장 전체 분포. 값: total, sectors(적용된 판정 기준), blocks(sector.MetricBlock), legend, min_peers.
+  시장 전체 분포 — 지표 하나씩. 값: total, sectors, panels(market.MarketPanel), picker, first_key, bins, basis, legend, min_peers.
+  JS(assets/market.js)는 고른 지표 하나만 보이게 한다. JS 가 없으면 17개 <details> 가 그대로 있고(첫째만 열림),
+  지표 칩은 #d-<key> 앵커다 — 회사 페이지의 "시장 분포" 링크(/market/#d-<key>)도 같은 앵커.
   회사 이름·목록을 넣지 않는다 (pages/market.py).
 #}
 {% extends "base.html" %}
-{% from "_signal.html" import mark, badge %}
+{% from "_signal.html" import mark %}
 {% block title %}시장 전체 재무 지표 분포 {{ site.year }} · fin-checkup{% endblock %}
-{% block description %}상장사 {{ "{:,}".format(total) }}곳의 {{ site.year }} 사업연도 재무 지표 17개 분포(1사분위·중앙값·3사분위)와 신호별 비율, 계산식·경계값.{% endblock %}
+{% block description %}상장사 {{ "{:,}".format(total) }}곳의 {{ site.year }} 사업연도 재무 지표 17개 분포(히스토그램·경계값 구간)와 판정된 회사 가운데 신호별 몫, 계산식·경계값.{% endblock %}
 {% block main %}
 <article class="fc-market">
   <h1>시장 전체 분포</h1>
-  <p class="fc-lead">이 사이트에 페이지가 있는 상장사 {{ "{:,}".format(total) }}곳의 {{ site.year }} 사업연도 지표를 한데 모았습니다. 회사 하나의 숫자가 시장 전체에서 어디쯤인지 가늠할 때 쓰는 바탕입니다.</p>
+  <p class="fc-lead">이 사이트에 페이지가 있는 상장사 {{ "{:,}".format(total) }}곳의 {{ site.year }} 사업연도 지표를 하나씩 봅니다. 회사 하나의 숫자를 견줄 바탕이고, 회사 이름은 싣지 않습니다.</p>
+
+  <nav class="fc-mpick" aria-label="지표 고르기">
+    {% for cat, items in picker %}
+    <span class="fc-mpick-cat">{{ cat }}</span>{% for p in items %}<a href="#d-{{ p.key }}"{% if p.key == first_key %} aria-current="true"{% endif %}>{{ p.short_label }}</a>{% endfor %}
+    {% endfor %}
+  </nav>
+
+  <section class="fc-section" id="distribution" aria-labelledby="dist-title">
+    <h2 id="dist-title" class="fc-visually-hidden">지표 17개</h2>
+    {% for p in panels %}
+    {% set d = p.dist %}
+    <details class="fc-mp"{% if p.key == first_key %} open{% endif %}>
+      <summary><h3>{{ d.spec.label }} <small>{{ p.e.easy_name }}</small></h3></summary>
+      <div class="fc-mp-body" id="d-{{ d.key }}">
+        <p class="fc-mp-hl"><b>{{ p.headline }}</b></p>
+        <dl class="fc-basis-list">
+          <dt>계산식</dt><dd>{{ d.spec.formula | math }}</dd>
+          {% for t in p.thresholds %}
+          <dt>경계값{% if t.sector_label %} ({{ t.sector_label }}){% endif %}</dt><dd>{{ t.text | marks }}</dd>
+          {% endfor %}
+        </dl>
+        {% include "market/_hist.html" %}
+        {% if p.shares %}
+        <div class="fc-mp-count">
+          <figure class="fc-mp-share">
+            <figcaption class="fc-hint">회사 수 — 판정된 {{ "{:,}".format(d.judged) }}곳 = 100%</figcaption>
+            {{ p.share_svg }}
+            <ul class="fc-shares" aria-label="{{ d.spec.label }} 판정된 회사 가운데 신호별 몫">
+              {% for s in p.shares %}
+              <li class="sig-{{ s.signal.key }}">{{ mark(s.signal.key) }}{{ s.signal.label }} <b>{{ "{:,}".format(s.count) }}곳</b> {{ s.percent }}%</li>
+              {% endfor %}
+              {% if p.neutral %}<li class="sig-neutral">{{ mark("neutral") }}측정값 {{ "{:,}".format(p.neutral) }}곳 <small>(경계값 없이, 판정된 곳에 넣지 않음)</small></li>{% endif %}
+            </ul>
+          </figure>
+          {% if p.waffle %}
+          <figure class="fc-mp-waffle">
+            {{ p.waffle }}
+            <figcaption><b>100칸 중 {{ p.waffle_cells }}칸</b>이 위험 구간<br><small>한 칸 = 판정된 곳의 1%(약 {{ "{:,}".format((d.judged / 100) | round | int) }}곳)</small></figcaption>
+          </figure>
+          {% endif %}
+        </div>
+        {% elif p.neutral %}
+        <p class="fc-note">{{ mark("neutral") }}경계값이 없는 측정값이라 판정 몫이 없습니다 — 측정값 {{ "{:,}".format(p.neutral) }}곳.</p>
+        {% endif %}
+        <p class="fc-det-links"><a href="{{ url('m/' ~ d.key ~ '/') }}">{{ p.short_label }} 해설</a> · <a href="{{ url('s/') }}">업종별로 보기</a></p>
+      </div>
+    </details>
+    {% endfor %}
+    <p class="fc-hint">뒤 띠는 일반 업종 경계값입니다. 업종마다 경계가 다른 지표는 막대 색이 실제 판정입니다. {{ basis | marks }}</p>
+  </section>
 
   <section class="fc-section" aria-labelledby="read-title">
     <h2 id="read-title">읽는 법</h2>
-    <ul>
-      <li>가운데 절반의 회사가 <b>1사분위</b>와 <b>3사분위</b> 사이에 있고, <b>중앙값</b>은 한가운데 회사의 값입니다.</li>
-      <li>신호 비율은 회사마다 자기 섹터 기준({{ sectors | map(attribute="label") | join("·") }})으로 판정한 결과를 센 것입니다. 그래서 임계치를 기준마다 적었습니다.</li>
-      <li>값이 없는 회사({{ mark("unknown") }}데이터 없음)와 섹터에 맞지 않는 회사({{ mark("not_applicable") }}해당 없음)는 분포에서 빼고 몇 곳인지 적습니다. 0으로 세지 않습니다.</li>
-      <li>섹터마다 분포가 크게 다릅니다. 섹터별 분포는 <a href="{{ url('s/') }}">섹터</a>에서 볼 수 있습니다.</li>
-    </ul>
     <ul class="fc-shares" aria-label="신호 기호">
       {% for s in legend %}
       <li class="sig-{{ s.key }}">{{ mark(s.key) }}{{ s.label }} <small class="fc-sig-glyph">(글자로는 {{ s.emoji }})</small></li>
       {% endfor %}
     </ul>
+    <ul>
+      <li>신호 몫의 분모는 <b>판정된 회사</b>({{ mark("green") }}정상·{{ mark("yellow") }}주의·{{ mark("red") }}위험)입니다. 회사마다 자기 업종 기준({{ sectors | map(attribute="label") | join("·") }})으로 판정한 결과를 셉니다.</li>
+      <li>값이 없는 회사({{ mark("unknown") }}데이터 없음)와 업종에 맞지 않는 회사({{ mark("not_applicable") }}해당 없음)는 분포와 분모에서 빼고 몇 곳인지 적습니다. 0으로 세지 않습니다.</li>
+      <li>업종마다 분포가 크게 다릅니다. 업종별 분포는 <a href="{{ url('s/') }}">업종</a>에서 볼 수 있습니다.</li>
+    </ul>
   </section>
 
-  <section class="fc-section" id="distribution" aria-labelledby="dist-title">
-    <h2 id="dist-title">지표 17개</h2>
-    <p class="fc-hint">지표 이름을 누르면 해당 지표의 상세 분포 카드로 이동합니다.</p>
-    {% if signal_overview is defined and signal_overview %}
-    <div class="fc-overview-wrap">
-      <ul class="fc-shares fc-overview-legend" aria-label="신호 구성 범례">
-        {% for s in legend %}
-        <li class="sig-{{ s.key }}">{{ mark(s.key) }}{{ s.label }}</li>
-        {% endfor %}
-      </ul>
-      <div class="fc-table-scroll">{{ signal_overview }}</div>
+  {% set tabled = panels | selectattr("dist.enough") | list %}
+  {% if tabled %}
+  <details class="fc-table-view">
+    <summary>분포를 표로 보기</summary>
+    <div class="fc-table-scroll">
+    <table class="fc-dist-table">
+      <thead><tr><th scope="col">지표</th><th scope="col">곳</th><th scope="col">1사분위</th><th scope="col">중앙값</th><th scope="col">3사분위</th></tr></thead>
+      <tbody>
+      {% for p in tabled %}{% set d = p.dist %}
+        <tr><th scope="row"><a href="#d-{{ d.key }}">{{ d.spec.label }}</a></th><td>{{ "{:,}".format(d.count) }}</td><td>{{ d.text(d.q1) }}</td><td>{{ d.text(d.median) }}</td><td>{{ d.text(d.q3) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
     </div>
-    {% endif %}
-    {% with show_signals=True %}{% include "_distribution.html" %}{% endwith %}
-  </section>
+  </details>
+  {% endif %}
 </article>
 {% endblock %}
+{% block scripts %}<script src="{{ url('assets/market.js') }}" defer></script>{% endblock %}

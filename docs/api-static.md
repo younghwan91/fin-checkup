@@ -56,6 +56,7 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 | `note` | ⊘ 면 대신 볼 것, ⚫ 면 왜 값이 없는지, 그 밖의 판정 메모 |
 | `peer` | 대조군 분포 `scope`(`industry` 동종업계 / `market` 전체 상장사) · `sample_size` · `median` · `median_text`(표시 문자열) · `percentile`(0~100, 높을수록 그 지표 기준으로 나은 쪽 — 호환을 위해 남긴 기계용 숫자, 문장에는 쓰지 않는다) · `summary`(`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90`(10·25·75·90 백분위수, 회사 페이지 분포 그림과 같은 값) · `position`(`above`·`within`·`below` — 이 회사 값이 가운데 50%(`q1`~`q3`) 위·안·아래. 값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 `null`). 표본이 5개사 미만이면 `null`. `p10`~`position` 은 2026-12 에 더한 필드다(판은 그대로) |
 | `delta` | 작년 대비 `previous` · `current` · `improved`(같으면 `null`) · `summary`. 작년 값이 없거나 ⊘ 면 `null` |
+| `previous_signal` | 작년 같은 지표의 신호(`signal` 과 같은 모양) — 회사 페이지 5년 선의 작년 칸과 같은 판정. 작년 재무가 없으면 `null` (2026-12 추가) |
 
 판정 규칙·경계값의 근거는 `src/fin_checkup/metrics/engine.py`, 생성 코드는 `src/fin_checkup/site/pages/api.py`.
 쓰는 예: [`examples/`](../examples/README.md) — 두 회사를 나란히 출력하는 스크립트와 단계별 설명.
@@ -75,6 +76,16 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 값이 있는 회사만의 중앙값, 표본이 모자라면 null). 숫자는 `/market/` 을 그리는 분포 그대로이고, 값이 없는 회사(⚫)는
 `unknown` 에만 센다 — 0 으로 채우지 않는다. 빌드가 라이브의 지난 파일을 받아 `signals`·`median` 이 바뀐 날만 한 줄
 붙인다(붙이기만 한다, `src/fin_checkup/site/history.py`). 2026-12 에 시작해서 그 전 기록은 없다.
+
+## `api/market/<metric>.json` (2026-12 추가)
+
+지표 하나의 시장 분포 — `/market/`·`/m/<metric>/` 히스토그램과 같은 숫자다. `total`(회사 수) = `n`(값이 있어 분포에 든
+회사) + `excluded`(`missing` ⚫ · `judged_without_value` 값 없이 판정 · `not_applicable` ⊘ · `other_currency` 원화
+아닌 금액). `signals` 는 회사마다 자기 업종 기준으로 받은 신호별 수(합 = `total`), `judged` 는 판정된 회사(🟢🟡🔴) —
+시장 몫의 분모다. `quantiles`(p10·q1·median·q3·p90, 표본이 모자라면 null), `bins`(`scale` 선형·로그·대칭 로그 ·
+`edges` 31개 — 그려진 축에서 같은 폭 · `counts` 신호 → 구간 30개 · `under`·`over` 축 밖 개수, 구간 합 + 축 밖 = `n`),
+`thresholds`(판정 기준마다 `good`·`warn`·`higher_is_better`). ⚫·⊘ 는 어느 구간에도 없다. 회사 이름·코드는 싣지 않는다
+(`src/fin_checkup/site/pages/market.py`).
 
 ## `data/disclosures.json` (빌드에 공시 파일을 넘겼을 때만)
 

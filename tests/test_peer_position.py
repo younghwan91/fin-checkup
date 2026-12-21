@@ -37,7 +37,7 @@ def metric(key: str, **kwargs):
 
 
 def test_peer_position_edges_are_inclusive_like_the_site_strip():
-    """사이트 분포 띠(`charts.peer_strip`)와 같은 경계 — q1·q3 위의 값은 '안'."""
+    """사이트 신호 자(`charts.signal_ruler_svg`)와 같은 경계 — q1·q3 위의 값은 '안'."""
     assert peer_position(2.0, 2.0, 4.0).value == "within"
     assert peer_position(4.0, 2.0, 4.0).value == "within"
     assert peer_position(4.01, 2.0, 4.0).value == "above"
@@ -158,4 +158,63 @@ def test_no_source_string_ranks_a_company_against_its_peers():
             for n, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if RANK.search(text):
                     hits.append(f"{path.relative_to(ROOT)}:{n}: {text[:80]}")
+    assert not hits, "\n".join(hits)
+
+
+#: 머리 문장(`presentation.metric_headline`)에는 RANK 보다 넓게 —
+#: 순위·등수로 읽히는 말이 한 번도 나오면 안 된다.
+RANK_WORDS = re.compile(r"상위|하위|최상위|최하위|순위|등수|\d+\s*위(?!험)|\btop\s*-?\d+", re.IGNORECASE)
+
+
+def test_headline_generator_never_ranks_the_company():
+    """사이트·MCP 가 같이 쓰는 머리 문장 — 지표 17개 × 신호 × 표본 크기 × 대조군 범위, 순위 말 없음."""
+    from fin_checkup.metrics.engine import METRIC_DEFS, Metric
+    from fin_checkup.metrics.peers import PeerScope, SelfDelta
+    from fin_checkup.metrics.signals import Signal
+    from fin_checkup.presentation import company_headline, metric_headline
+
+    sentences: list[str] = []
+    for spec in METRIC_DEFS:
+        for value, signal in ((15.0, Signal.GREEN), (3.0, Signal.YELLOW), (-40.0, Signal.RED),
+                              (None, Signal.RED), (None, Signal.UNKNOWN), (2.0, Signal.NOT_APPLICABLE),
+                              (0.7, Signal.NEUTRAL)):
+            band = None if signal in (Signal.NEUTRAL, Signal.NOT_APPLICABLE) else spec.band
+            m = Metric(spec.key, spec.label, spec.category, value, spec.unit, signal, "", spec.formula,
+                       note="적자가 이어지고 손실 폭이 커졌다." if value is None else "", band=band)
+            last = SelfDelta(spec.key, 10.0, value, True, spec.unit) if value is not None else None
+            for n in (5, 9, 10, 30, 300):
+                for scope in PeerScope:
+                    peer = peer_stats(m, [float(i) for i in range(-n // 2, n - n // 2)], scope=scope)
+                    for previous in (None, Signal.GREEN, Signal.YELLOW, Signal.RED):
+                        h = metric_headline(m, delta=last, peer=peer, peer_group="전자부품 제조업",
+                                            market_red=(871, 2536), previous_signal=previous)
+                        sentences += [*h.sentences, h.basis, h.threshold]
+    sentences.append(company_headline(SimpleNamespace(counts={s: 3 for s in Signal})))
+    hits = sorted({s for s in sentences if RANK_WORDS.search(s)})
+    assert hits == [], hits[:5]
+
+
+#: 회사 페이지 보드(viz R2) — 패널·타일·상세·배너·더 보기. 문자열 상수뿐 아니라 줄 전체를 넓은 RANK_WORDS 로.
+BOARD_SOURCES = (
+    "src/fin_checkup/site/templates/company/_board.html",
+    "src/fin_checkup/site/templates/company/_tile.html",
+    "src/fin_checkup/site/templates/company/_detail.html",
+    "src/fin_checkup/site/templates/company/_risk_banner.html",
+    "src/fin_checkup/site/templates/company/_summary.html",
+    "src/fin_checkup/site/templates/company/_more.html",
+    "src/fin_checkup/site/templates/company/_trend.html",
+    "src/fin_checkup/site/static/board.js",
+)
+
+
+def test_board_templates_and_strings_never_rank_the_company():
+    hits = []
+    for rel in BOARD_SOURCES:
+        for n, text in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
+            if RANK_WORDS.search(text):
+                hits.append(f"{rel}:{n}: {text[:80]}")
+    for rel in ("src/fin_checkup/site/board.py", "src/fin_checkup/site/pages/company_board.py"):
+        for line, text in _literals(ast.parse((ROOT / rel).read_text(encoding="utf-8"))):
+            if RANK_WORDS.search(text):
+                hits.append(f"{rel}:{line}: {text[:80]}")
     assert not hits, "\n".join(hits)

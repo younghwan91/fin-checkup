@@ -1,0 +1,27 @@
+{#
+  더 보기 — 옛 페이지의 섹션들을 접힘 줄로 옮겼다(지운 데이터 없음). 옛 섹션 id 는 접힘 안 내용 블록에 그대로 —
+  #quarter · #disclosures · #red-flags · #changes · #same-sector · #season · #footnote · #embed 로 오면 브라우저가 연다.
+#}
+<section class="fc-more" aria-labelledby="more-title">
+  <h2 id="more-title">더 보기</h2>
+  <details class="fc-fold"><summary>최근 분기{% if quarter %} — {{ quarter.period_label }}{% endif %}</summary><div class="fc-fold-b" id="quarter">
+{% include "company/_quarter.html" %}
+  </div></details>
+  <details class="fc-fold"><summary>재무제표 위험 신호 {{ c.red_flags | length }}개{% if recent_disclosures %} · 최근 위험 공시 {{ recent_disclosures.items | length + recent_disclosures.more }}건{% endif %}</summary><div class="fc-fold-b" id="disclosures">
+{% include "company/_red_flags.html" %}
+{% include "company/_disclosures.html" %}
+  </div></details>
+  <details class="fc-fold"><summary>5년 × {{ c.groups | map(attribute="rows") | map("length") | sum }}개 신호 표 · 작년과 달라진 것</summary><div class="fc-fold-b" id="changes">
+{% include "company/_changes.html" %}
+  </div></details>
+  <details class="fc-fold"><summary>같은 업종 회사</summary><div class="fc-fold-b" id="same-sector">
+{% include "company/_same_sector.html" %}
+  </div></details>
+  <details class="fc-fold"><summary>산출 방법 · 데이터 기준일</summary><div class="fc-fold-b" id="season">
+{% include "company/_footnote.html" %}
+{% include "_season.html" %}
+  </div></details>
+  <details class="fc-fold"><summary>블로그에 붙이기</summary><div class="fc-fold-b" id="embed">
+{% include "company/_embed.html" %}
+  </div></details>
+</section>

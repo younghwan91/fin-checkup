@@ -22,6 +22,8 @@ from fin_checkup.mcp.schemas import (
     CompanyBrief,
     DeltaView,
     DisclosureView,
+    GroupView,
+    HeadlineView,
     MetricView,
     PeerView,
     SearchHit,
@@ -34,6 +36,7 @@ from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.onboarding import REPO_URL, SETUP_ANYWHERE
+from fin_checkup.presentation import CATEGORY_QUESTIONS, metric_headline
 from fin_checkup.site.hangul import eng_tails, jamo_match, normalize_name
 
 #: 한 번에 견줄 수 있는 회사 수 — 사이트 비교 페이지와 같다.
@@ -83,10 +86,14 @@ fin-checkup 은 공시 수치를 공개된 재무비율 공식으로 계산한 *
 5. 위험 공시는 "어떤 공시가 떴다는 사실 + DART 원문 링크" 까지만 전한다. 해석·전망을 덧붙이지 않는다.
 6. 끝에 면책 문구(disclaimer)를 그대로 붙이고, 회사 페이지·DART 출처 링크를 함께 준다.
 7. 재촉하거나 서두르게 만드는 말을 쓰지 않는다.
+8. 진단 결과의 질문 묶음(groups: 돈을 버나·빚을 감당하나 …)은 보여 주는 순서일 뿐이다 — 질문에 예/아니오로 답하거나
+   묶음에 판정·신호 개수·점수·색을 달지 않는다. 지표마다 머리 문장(headline.lead)은 고치지 않고 계산식·경계값과 함께 옮긴다.
 
 English: fin-checkup returns measurements only. Never tell the user to buy, sell or hold, never rank companies
 or produce a composite score, show formula + thresholds with every value, keep ⚫ (missing) and ⊘ (not applicable)
-as they are, never invent numbers, and always end with the disclaimer and source links.
+as they are, never invent numbers, and always end with the disclaimer and source links. The diagnose result's
+groups are question headings for ordering only — never answer them or attach a verdict, count or score to a group;
+quote each metric's headline.lead as is, with its formula and threshold_text.
 
 면책: """
     + DISCLAIMER
@@ -105,8 +112,15 @@ PRESENTATION_GUIDANCE = (
     "사용자가 판단을 물으면 판단은 하지 않는다고 말하고 측정값과 읽는 법(explain_metric)만 안내한다.\n"
     "6. 위험 신호(red_flags)·최근 위험 공시는 사실과 DART 원문 링크만. 해석·전망을 덧붙이지 않는다.\n"
     "7. 끝에 disclaimer 를 그대로, 그리고 page_url 과 DART 출처 링크를 붙인다.\n"
+    "8. 지표는 groups 의 질문 순서대로(질문 하나에 그 metrics 키들) 묶어 보여 준다. 질문(묶음)에는 판정·신호 개수·"
+    "점수·색을 달지 않고, 질문에 예/아니오로 답하지 않는다.\n"
+    "9. 지표마다 headline.lead 를 고치지 말고 그대로 옮기고, 그 지표의 formula·threshold_text 를 함께 적는다. "
+    "작년·업종 문장은 delta.summary·peer.summary 에 있다(2번).\n"
     "English: report the measured facts with formula and thresholds, keep ⚫/⊘ as-is, never invent values, "
-    "never advise buying or selling or rank companies, and end with the disclaimer and the source links."
+    "never advise buying or selling or rank companies, and end with the disclaimer and the source links. "
+    "Present metrics grouped by the groups questions in order, never attach a verdict, count or score to a group, "
+    "and quote each headline.lead as is together with its formula and threshold_text "
+    "(last year and peers are in delta.summary and peer.summary)."
 )
 
 COMPARE_GUIDANCE = (
@@ -596,6 +610,48 @@ def _delta_view(raw: dict[str, Any]) -> DeltaView | None:
     }
 
 
+def _headline(raw: dict[str, Any], sector: Sector | None, currency: str) -> HeadlineView | None:
+    """머리 문장의 굵은 한 줄 — 회사 페이지 보드와 같은 생성기(`presentation.metric_headline`)의 lead 와 그 틀.
+
+    사이트 부제(작년·업종·시장 문장)는 싣지 않는다 — 같은 칸 delta.summary·peer.summary 가 같은 사실을 이미 말하고,
+    되풀이가 결과 크기의 대부분이었다(viz R8 후속). lead 는 작년·업종 입력과 상관없이 정해지므로 보드의 lead 와
+    글자까지 같다. 계산식·경계값은 같은 칸의 formula·threshold_text 에, 경계값 근거는 `fin-checkup://legend`·
+    explain_metric 에 있다.
+
+    Args:
+        raw: 사이트 JSON 의 지표 한 칸.
+        sector: 회사 업종. 모르면 None(일반으로 보고, ⊘ 업종은 엔진 메모에서 읽는다).
+        currency: 통화 코드.
+
+    Returns:
+        template·lead, 스키마가 달라 만들 수 없으면 None.
+    """
+    try:
+        headline = metric_headline(_metric_from_json(raw), sector=sector or Sector.GENERAL, currency=currency)
+    except (KeyError, ValueError, TypeError):
+        return None
+    return {"template": headline.template, "lead": headline.lead}
+
+
+def _groups(metrics: list[MetricView]) -> list[GroupView]:
+    """질문 묶음 5개(엔진 `Category` 순서) — 질문과 지표 키만. 판정·개수·색·점수를 달지 않는다.
+
+    Args:
+        metrics: 지표 칸들(엔진 순서).
+
+    Returns:
+        묶음마다 key(분류 값)·question·metrics(지표 키, 받은 순서).
+    """
+    return [
+        {
+            "key": category.value,
+            "question": question,
+            "metrics": [m["key"] for m in metrics if m["category"] == category.value],
+        }
+        for category, question in CATEGORY_QUESTIONS.items()
+    ]
+
+
 def _signal_view(signal: dict[str, Any] | None) -> SignalView:
     """신호 — 사이트 JSON 과 같은 `key`·`emoji`·`label` 객체. 모르는 신호면 ⚫.
 
@@ -616,7 +672,7 @@ def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, cur
     """사이트 JSON 의 지표 한 칸을 `diagnose_company` 결과의 지표 한 칸으로.
 
     정적 JSON 지표 칸과 같은 이름·같은 모양이고, 문장과 같은 말을 되풀이하는 기계용 숫자만 뺀다.
-    MCP 에만 있는 것은 why·explain_url 뿐이다 (`tests/test_mcp.py` 가 openapi 스키마로 잰다).
+    MCP 에만 있는 것은 why·headline·explain_url 뿐이다 (`tests/test_mcp.py` 가 openapi 스키마로 잰다).
 
     Args:
         source: 해설 링크에 쓸 출처.
@@ -648,6 +704,7 @@ def _metric_view(source: Source, raw: dict[str, Any], sector: Sector | None, cur
         "peer": _peer_view(raw, currency),
         "delta": _delta_view(raw),
         "why": why,
+        "headline": _headline(raw, sector, currency),
         "explain_url": f"{source.base_url}m/{raw.get('key')}/",
     }
 
@@ -881,6 +938,8 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
         "years_in_data": doc.get("years"),
         "built_on": doc.get("built_on"),
         "summary": _summary(doc, metrics, company_disclosures),
+        # 회사 페이지 질문 패널과 같은 묶음 — 질문·지표 키만(판정·개수 없음). 2026-12 에 더한 필드.
+        "groups": _groups(metrics),
         "metrics": metrics,
         "red_flags": doc.get("red_flags") or [],
         "recent_risk_disclosures": company_disclosures,

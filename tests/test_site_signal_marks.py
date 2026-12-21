@@ -74,15 +74,17 @@ def test_screens_draw_signals_with_css_marks_not_emoji(out, path):
     assert set(marks) <= {s.value for s in Signal}
 
 
-def test_every_metric_card_mark_matches_its_signal_and_carries_the_label(out):
+def test_every_metric_tile_mark_matches_its_signal_and_carries_the_label(out):
+    """보드 타일(company/_tile.html)마다 모양 = 신호. 🟢🟡🔴⚪ 타일은 신호 이름을 그대로 적는다."""
     body = main(out / "c" / "005930" / "index.html")
-    cards = re.findall(r'<li class="fc-metric sig-(\w+)" id="m-\w+">(.*?)</li>\n', body, re.S)
-    assert cards
+    tiles = re.findall(r'<a class="fc-tile sig-(\w+)[^"]*" href="#(?:m|na)-\w+"[^>]*>(.*?)</a>', body, re.S)
+    assert len(tiles) >= 10
     labels = {s.value: s.label for s in Signal}
-    for key, card in cards:
+    for key, tile in tiles:
         mark = f'<span class="fc-mark mark-{key}" aria-hidden="true"></span>'
-        badge = f'<span class="fc-sig sig-{key}">{mark}{labels[key]}</span>'
-        assert badge in card
+        assert mark in tile, key
+        if key in {"green", "yellow", "red", "neutral"}:
+            assert f'{mark}<span class="fc-t-st">{labels[key]}</span>' in tile
 
 
 def test_neutral_mark_is_a_filled_shape_not_an_empty_ring(out):

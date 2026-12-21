@@ -24,7 +24,7 @@ from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat
 from fin_checkup.metrics.signals import Band, Signal
 from fin_checkup.site.build import build_site
-from fin_checkup.site.charts import BAND_LABEL_MIN_WIDTH, badge_svg, peer_strip
+from fin_checkup.site.charts import BAND_LABEL_MIN_WIDTH, badge_svg, dist_strip_svg
 from fin_checkup.storage import Cache
 from fin_checkup.theme import SIGNAL_COLORS
 
@@ -106,14 +106,14 @@ class _SignalElements(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.stack: list[dict] = []
-        self.found: list[tuple[Signal, str, str]] = []
+        self.found: list[tuple[Signal, str, str, str]] = []
 
     def handle_starttag(self, tag, attrs):
         classes = (dict(attrs).get("class") or "").split()
         sig = next((c[4:] for c in classes if c.startswith("sig-")), None)
         if tag in self.VOID:
             if sig:
-                self.found.append((Signal(sig), "", " ".join(classes)))
+                self.found.append((Signal(sig), "", " ".join(classes), tag))
             return
         hidden = tag in ("title", "desc") or bool(self.stack and self.stack[-1]["hidden"])
         self.stack.append({"tag": tag, "sig": sig, "text": [], "classes": classes, "hidden": hidden})
@@ -125,13 +125,30 @@ class _SignalElements(HTMLParser):
             if self.stack and not el["hidden"]:
                 self.stack[-1]["text"].append(text)
             if el["sig"]:
-                self.found.append((Signal(el["sig"]), text, " ".join(el["classes"])))
+                self.found.append((Signal(el["sig"]), text, " ".join(el["classes"]), el["tag"]))
             if el["tag"] == tag:
                 return
 
     def handle_data(self, data):
         if self.stack and not self.stack[-1]["hidden"]:
             self.stack[-1]["text"].append(data)
+
+
+#: 자·5년 선(charts.signal_ruler_svg 등)의 이 회사 점은 모양이 신호를 말한다 — 범례와 같은 ● ▲ ■ ▬.
+MARK_SHAPES = {Signal.GREEN: "circle", Signal.YELLOW: "polygon", Signal.RED: "rect", Signal.NEUTRAL: "rect"}
+#: 자의 색 구간(fc-ru-zone)은 바탕색일 뿐이다 — 구간 경계는 그림 안 숫자 눈금이, 구간 이름은 같은 상세의
+#: '경계값' 줄과 타일의 "정상 X↑ · 주의 Y↑" 가 글자로 말한다(그림이 넓으면 구간 안에도 이름을 쓴다).
+#: 시장 그림(R5)도 같다 — 히스토그램 막대(fc-hb)는 이름 붙은 구간 띠·경계 눈금 위에 서고 그림 desc 가
+#: 신호 이름을 적는다. 판정 막대(fc-share-seg)는 순서가 고정(위험·주의·정상)이고 바로 아래 목록이
+#: 모양+이름+곳 수를, 100칸(fc-wf)은 옆 글이 "100칸 중 N칸이 위험 구간" 을 말한다.
+CHART_NAMED = ("fc-ru-zone", "fc-hb", "fc-share-seg", "fc-wf")
+
+
+def _chart_named(signal: Signal, classes: str, tag: str) -> bool:
+    names = classes.split()
+    if "fc-ru-mark" in names:
+        return MARK_SHAPES.get(signal) == tag
+    return any(c in names for c in CHART_NAMED)
 
 
 #: 신호 색을 쓰지만 이름은 둘레가 말해 주는 곳.
@@ -161,9 +178,11 @@ async def test_every_signal_colored_element_in_the_site_also_says_its_name(out):
         html = path.read_text(encoding="utf-8")
         parser = _SignalElements()
         parser.feed(html)
-        for signal, text, classes in parser.found:
+        for signal, text, classes, tag in parser.found:
             checked += 1
             if _has_text(signal, text) or (text.strip() and _context_named(html, text.strip())):
+                continue
+            if _chart_named(signal, classes, tag):
                 continue
             missing.append(f"{path.relative_to(out)}: .{classes} — {text.strip()[:40]!r}")
     assert checked > 50
@@ -203,8 +222,12 @@ STRIPS = [
 
 
 @pytest.mark.parametrize(("metric", "stat"), STRIPS)
-def test_peer_strip_bands_are_named_where_there_is_room(metric, stat):
-    root = ET.fromstring(str(peer_strip(metric, stat, "KRW", "p").svg))
+def test_distribution_bands_are_named_where_there_is_room(metric, stat):
+    svg = dist_strip_svg(
+        label=metric.label, count=stat.sample_size, p10=stat.p10, q1=stat.q1, median=stat.median,
+        q3=stat.q3, p90=stat.p90, unit=metric.unit, band=metric.band, chart_id="p",
+    )
+    root = ET.fromstring(str(svg))
     labels = [
         (float(t.get("x")), t.text) for t in root.iter(f"{SVG}text") if t.get("class") == "fc-ch-band-label"
     ]

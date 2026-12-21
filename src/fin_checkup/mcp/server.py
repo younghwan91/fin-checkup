@@ -148,12 +148,14 @@ def build_server(source: Source) -> MCPServer:
         title="재무 진단 (diagnose company)",
         description=(
             "회사 하나의 재무 신호등 진단. 이름이나 종목코드를 받아 회사를 찾고, 지표 17개마다 신호·값·단위·계산식·경계값·"
-            "동종업계 중앙값·작년 값·'왜 이 색' 문장, 재무제표 위험 신호, 최근 위험 공시(DART 원문 링크), 출처, 면책 문구, "
+            "동종업계 중앙값·작년 값·'왜 이 색' 문장·머리 문장(headline), 회사 페이지와 같은 질문 묶음 5개(groups, 판정 없음), "
+            "재무제표 위험 신호, 최근 위험 공시(DART 원문 링크), 출처, 면책 문구, "
             "그리고 보여 주는 법(presentation_guidance)을 돌려준다. 회사가 여럿 맞으면 status=ambiguous 와 후보를 돌려준다. "
             "없는 값은 null·⚫ 그대로다 — 추정해 채우지 말 것.\n"
             "Financial traffic-light check-up of one Korean listed company (DART filings): per-metric signal, value, "
-            "formula, thresholds, peer median, last year, a 'why this colour' sentence, red flags, recent risk "
-            "disclosures, sources and presentation_guidance. Follow presentation_guidance when answering."
+            "formula, thresholds, peer median, last year, a 'why this colour' sentence and a headline; five question "
+            "groups (no verdicts) as on the company page; red flags, recent risk disclosures, sources and "
+            "presentation_guidance. Follow presentation_guidance when answering."
             + NOT_ADVICE
         ),
         annotations=_READ_ONLY,
@@ -305,8 +307,9 @@ def build_server(source: Source) -> MCPServer:
             "fin-checkup MCP 도구로 다음 순서대로 해 주세요.\n"
             f'1. diagnose_company(company="{company}") 를 부른다. status 가 ambiguous 면 candidates 를 보여 주고 '
             "사용자에게 고르게 한 뒤 그 stock_code 로 다시 부른다. not_found 면 search_companies 로 표기를 찾는다.\n"
-            "2. 결과의 presentation_guidance 를 그대로 따른다: summary 의 사실 → 묶음(category)별 지표마다 신호·값·계산식·"
-            "경계값·why 문장 → 위험 신호(red_flags)·최근 위험 공시(사실과 DART 링크만).\n"
+            "2. 결과의 presentation_guidance 를 그대로 따른다: summary 의 사실 → groups 의 질문 순서로 지표마다 headline.lead·"
+            "신호·값·계산식·경계값·why 문장(질문에는 판정·개수를 달지 않는다) → 위험 신호(red_flags)·최근 위험 공시"
+            "(사실과 DART 링크만).\n"
             "3. ⚫ 데이터 없음·⊘ 해당 없음은 그대로 전하고(⊘ 는 why 의 대신 볼 것과 함께), 값을 지어내지 않는다.\n"
             "4. 사용자가 지표 뜻을 물으면 explain_metric 을 쓴다. 다른 회사와 견주자고 하면 compare_companies.\n"
             "5. 종합 점수·순위를 만들지 않고, 사고팔라는 말을 하지 않는다. 종목 추천이나 투자 판단은 하지 않습니다.\n"

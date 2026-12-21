@@ -129,10 +129,10 @@
     var q = String(raw || "").trim();
     if (!q) return "";
     if (total === 0) {
-      return "\u201c" + q + "\u201d 검색 결과가 없어요. 한국 상장사(코스피·코스닥·코넥스)만 있어요 — "
-        + "종목코드 6자리·초성(ㅅㅅㅈㅈ)·영문 이름으로도 찾을 수 있어요.";
+      return "\u201c" + q + "\u201d 검색 결과가 없습니다. 한국 상장사(코스피·코스닥·코넥스)만 있습니다 — "
+        + "종목코드 6자리·초성(ㅅㅅㅈㅈ)·영문 이름으로도 찾을 수 있습니다.";
     }
-    if (total > shown) return total + "곳 중 " + shown + "곳만 보여요. 이름을 더 입력해 보세요.";
+    if (total > shown) return total + "곳 중 " + shown + "곳만 보입니다. 이름을 더 입력해 보세요.";
     return "";
   }
 
@@ -235,7 +235,7 @@
       var q = input.value;
       load().then(function (items) {
         if (input.value !== q) return;
-        note = items ? "" : (q.trim() ? "검색 목록을 받지 못했어요. 잠시 뒤 다시 입력해 주세요." : "");
+        note = items ? "" : (q.trim() ? "검색 목록을 받지 못했습니다. 잠시 뒤 다시 입력해 주세요." : "");
         hits = items ? matchAll(items, q) : [];
         limit = LIMIT;
         // 그대로 맞은 회사가 하나뿐일 때만 미리 고른다 — Enter 가 그 회사로 간다.
@@ -283,7 +283,7 @@
           return;
         }
         hits = all;
-        note = all.length ? "정확히 같은 이름이 하나가 아니에요 — 목록에서 골라 주세요." : "";
+        note = all.length ? "정확히 같은 이름이 하나가 아닙니다 — 목록에서 골라 주세요." : "";
         paint();
       });
     });

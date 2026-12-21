@@ -143,7 +143,7 @@ def test_quartiles_are_in_a_table_outside_the_chart(grouped, rel):
     for head in ("지표", "1사분위", "중앙값", "3사분위"):
         assert f"<th scope=\"col\">{head}</th>" in body, head
     rows = re.findall(r'<tr><th scope="row">', body)
-    cards = len(re.findall(r'<li class="fc-metric" id="d-', text))
+    cards = len(re.findall(r'(?:<li class="fc-metric"|<div class="fc-mp-body") id="d-', text))
     assert 0 < len(rows) <= cards
     assert re.search(r"<td>-?[0-9][0-9,.]*", body), "숫자가 본문 글자로 있다"
 

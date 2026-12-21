@@ -18,8 +18,11 @@
 - `a11y`        `<html lang="ko">` · 본문 건너뛰기 링크(`#main`)
                 · 랜드마크(머리 header·nav·main 하나·꼬리 footer)
                 · 신호(`sig-*`)는 색만으로 말하지 않는다 — 기호(🟢…)나 글자(정상…)가 함께 있다.
+                  그림(`<svg role="img">`) 안의 색 도형은 그 그림의 title·desc 가 신호 이름을 말해야 한다.
 - `banned`      추천·매매 권유·재촉 표현(`explain.banned`)이 빌드된 HTML·템플릿·해설 데이터에 없다.
                 예외는 `ALLOWED_SENTENCES` 의 문장 그대로와, 검색 인덱스의 회사 이름(데이터)뿐.
+- `home`        예시 회사(`home_example.EXAMPLE_CODE`) 페이지가 있으면 첫 화면에 그 회사 보드·펼친 상세·
+                주석 번호·"같은 칸, 두 해" 가 있다 — 데이터가 빠져 빈칸이 나가지 않게.
 - 에이전트용 글(`llms.txt`·`llms-full.txt`·`*.md`)도 `disclaimer`·`banned` 를 본다 — 에이전트가 그대로
   옮겨 말하는 글이라 HTML 과 같은 선이다.
 """
@@ -157,6 +160,9 @@ class _PageScan(HTMLParser):
         #: (신호 클래스, 그 요소의 글자) — 닫힐 때 모인다.
         self.signals: list[tuple[str, str]] = []
         self._open_signals: list[tuple[str, int, list[str]]] = []
+        #: 그림(`<svg role="img">`) 안의 신호 도형은 그림의 title·desc 가 이름을 말한다.
+        #: (깊이, 글자, 신호 클래스).
+        self._open_chart: tuple[int, list[str], set[str]] | None = None
         #: 제목(h1~h3) 안의 aria-hidden 요소 — 낭독기는 건너뛰지만 textContent·검색 결과에는 붙는다.
         self.hidden_in_heading: list[str] = []
         self._open_hidden: list[tuple[str, int, list[str]]] = []
@@ -215,9 +221,14 @@ class _PageScan(HTMLParser):
         if hidden_heading:
             self._open_hidden.append((f"<{tag} class={a.get('class', '')!r}>", len(self.stack), []))
         classes = set(a.get("class", "").split())
-        for cls in classes & SIGNAL_TEXT.keys():
-            self._open_signals.append((cls, len(self.stack), []))
-        if "fc-metric" in classes:
+        if tag == "svg" and a.get("role") == "img" and self._open_chart is None:
+            self._open_chart = (len(self.stack), [], set())
+        if self._open_chart is not None:
+            self._open_chart[2].update(classes & SIGNAL_TEXT.keys())
+        else:
+            for cls in classes & SIGNAL_TEXT.keys():
+                self._open_signals.append((cls, len(self.stack), []))
+        if classes & {"fc-metric", "fc-det"}:
             card = _Card(classes=classes, ident=a.get("id", ""), depth=len(self.stack))
             self._open_cards.append(card)
         if self._open_cards:
@@ -261,6 +272,10 @@ class _PageScan(HTMLParser):
             while self._open_signals and self._open_signals[-1][1] == len(self.stack) + 1:
                 cls, _depth, text = self._open_signals.pop()
                 self.signals.append((cls, "".join(text)))
+            if self._open_chart is not None and self._open_chart[0] == len(self.stack) + 1:
+                _depth, text, chart_signals = self._open_chart
+                self.signals.extend((cls, "".join(text)) for cls in sorted(chart_signals))
+                self._open_chart = None
             while self._open_hidden and self._open_hidden[-1][1] == len(self.stack) + 1:
                 where, _depth, text = self._open_hidden.pop()
                 if "".join(text).strip():
@@ -282,6 +297,8 @@ class _PageScan(HTMLParser):
             self._dd.append(data)
         for _cls, _depth, text in self._open_signals:
             text.append(data)
+        if self._open_chart is not None:
+            self._open_chart[1].append(data)
         for _where, _depth, text in self._open_hidden:
             text.append(data)
 
@@ -584,7 +601,40 @@ def check_site(out: Path, sources: bool = True) -> list[Violation]:
         violations += check_file(rel, file.read_bytes(), nouns)
     if not pages:
         violations.append(Violation("", "site", "HTML 페이지가 하나도 없다 — 빈 빌드는 통과시키지 않는다"))
+    violations += check_home_example(out)
     return violations
+
+
+def check_home_example(out: Path) -> list[Violation]:
+    """`home` 규칙 — 예시 회사 페이지가 있는 빌드면 첫 화면에 그 회사 보드·주석·두 해 칸이 있다.
+
+    예시가 빠진 첫 화면은 오류 없이 빈칸으로 나간다 — 그래서 산출물에서 직접 본다(`site/home_example.py`).
+
+    Args:
+        out: 빌드 출력 폴더.
+
+    Returns:
+        위반 목록.
+    """
+    from fin_checkup.site.home_example import EXAMPLE_CODE, PAIR_KEYS
+
+    home = out / "index.html"
+    if not (out / "c" / EXAMPLE_CODE / "index.html").is_file() or not home.is_file():
+        return []
+    text = home.read_text(encoding="utf-8")
+    missing = [
+        what
+        for what, ok in (
+            ("예시 보드", f'href="./c/{EXAMPLE_CODE}/#m-' in text and 'class="fc-board"' in text),
+            ("펼친 상세", '<details class="fc-mdet' in text and " open>" in text),
+            ("주석 번호", 'class="fc-anno"' in text and 'id="notes-title"' in text),
+            ("같은 칸 두 해", text.count('class="fc-pair"') == len(PAIR_KEYS)),
+        )
+        if not ok
+    ]
+    if not missing:
+        return []
+    return [Violation("index.html", "home", f"첫 화면 예시에 {', '.join(missing)} 이(가) 없다")]
 
 
 def _pending_pages(out: Path) -> int:

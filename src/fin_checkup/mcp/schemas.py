@@ -60,10 +60,22 @@ class DeltaView(TypedDict):
     summary: str | None
 
 
+class HeadlineView(TypedDict):
+    """머리 문장 — 회사 페이지 보드와 같은 생성기(`presentation.metric_headline`)의 굵은 한 줄과 그 틀.
+
+    사이트 부제(작년·업종·시장 문장)는 싣지 않는다 — 같은 칸 delta.summary·peer.summary 가 말한다.
+    계산식·경계값도 같은 칸의 formula·threshold_text 에 있다(되풀이하지 않는다).
+    """
+
+    #: 머리 문장을 고른 틀(`presentation` 의 T0 ⚫·T1 ⊘·T2 값 없이 판정·T3 구간·T7 ⚪).
+    template: str
+    lead: str
+
+
 class MetricView(TypedDict):
     """`diagnose_company` 의 지표 한 칸 (`core._metric_view`). 순서는 엔진 정의 순서.
 
-    `why`·`explain_url` 말고는 정적 JSON `metrics[]` 의 필드를 같은 이름·같은 모양으로 싣는다(되풀이하는
+    `why`·`headline`·`explain_url` 말고는 정적 JSON `metrics[]` 의 필드를 같은 이름·같은 모양으로 싣는다(되풀이하는
     기계용 숫자 thresholds 는 뺀다) — `tests/test_mcp.py` 가 `openapi.json` 의 Metric 스키마로 잰다.
     """
 
@@ -83,7 +95,20 @@ class MetricView(TypedDict):
     delta: DeltaView | None
     #: 사이트 회사 페이지 카드와 같은 '왜 이 색' 문장(업종·작년 괄호 없이 — peer·delta 에 있다).
     why: str | None
+    #: 회사 페이지 보드와 같은 머리 문장. 사이트 JSON 이 낯선 모양이라 만들 수 없으면 None.
+    headline: HeadlineView | None
     explain_url: str
+
+
+class GroupView(TypedDict):
+    """`diagnose_company` 의 질문 묶음 하나 — 회사 페이지 질문 패널과 같다. 판정·개수·색·점수가 없다."""
+
+    #: 엔진 `Category` 값(수익성·안정성·성장성·이익의 질·효율성).
+    key: str
+    #: `presentation.CATEGORY_QUESTIONS` 의 질문. 답(예/아니오)을 달지 않는다.
+    question: str
+    #: 그 묶음의 지표 키(metrics 순서).
+    metrics: list[str]
 
 
 class DisclosureView(TypedDict):

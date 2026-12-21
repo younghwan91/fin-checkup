@@ -96,7 +96,7 @@ SCALED_TEXT = """svg => {
 
 @pytest.mark.parametrize(
     ("path", "selector"),
-    [("s/", "svg.fc-ch-sector-hm"), ("market/", "svg.fc-ch-overview"), ("s/26/", "svg.fc-ch-overview")],
+    [("s/", "svg.fc-ch-sector-hm"), ("s/26/", "svg.fc-ch-overview")],
 )
 def test_sector_and_market_charts_scroll_instead_of_shrinking(browse, path, selector):
     page = browse(390, path)
@@ -105,6 +105,15 @@ def test_sector_and_market_charts_scroll_instead_of_shrinking(browse, path, sele
     assert got["font"] >= 10, f"{path}: 그림 글자 {got['font']:.1f}px"
     assert got["tap"] >= 24, f"{path}: 줄 링크 높이 {got['tap']:.0f}px"
     assert got["scrolls"], f"{path}: 그림을 감싼 상자가 옆으로 밀리지 않는다"
+
+
+@pytest.mark.parametrize("path", ["market/", "m/operating_margin/"])
+def test_market_histogram_keeps_eleven_pixel_text_on_a_phone(browse, path):
+    """시장 히스토그램(R5)은 옆으로 밀지 않고 카드 폭에 맞춘다 — 390px 화면에서도 그림 글자가 11px 그대로."""
+    page = browse(390, path)
+    got = page.locator("svg.fc-hist").first.evaluate(SCALED_TEXT)
+    page.close()
+    assert got["font"] >= 10.95, f"{path}: 그림 글자 {got['font']:.1f}px"
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -143,28 +152,24 @@ def test_compare_says_when_more_companies_are_off_screen(browse):
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-def test_summary_shows_the_latest_year_and_the_name_without_scrolling(browse, width):
-    # 예전 5개년 히트맵은 휴대폰 첫 화면에 가장 오래된 두 해만 보였다. 지금 연도별 신호는
-    # 요약표(company/_glance.html) 한 줄 안에 있다 — 옆으로 밀지 않아도 최신 연도 기호·지표 이름·값이
-    # 화면 안에 있어야 한다.
+def test_board_tiles_fit_the_phone_without_sideways_scrolling(browse, width):
+    # 회사 페이지 첫 화면은 질문 패널의 타일 칸이다(company/_board.html). 휴대폰에서 타일의 값·경계값·이름이
+    # 옆으로 밀지 않아도 화면 안에 있어야 하고, 페이지 전체도 가로로 넘치지 않는다.
     page = browse(width, "c/005930/")
     got = page.evaluate(
         """() => {
-      const row = document.querySelector('.fc-summary .fc-sum-top');
       const r = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.right]; };
-      const marks = row.querySelectorAll('.fc-sum-hist > span');
-      return {vw: document.documentElement.clientWidth,
-              name: r(row.querySelector('th a')),
-              last: marks.length ? r(marks[marks.length - 1]) : null,
-              value: r(row.querySelector('.fc-sum-v'))};
+      return {vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth,
+              tiles: [...document.querySelectorAll('.fc-tile')].map(r),
+              parts: [...document.querySelectorAll('.fc-t-val, .fc-t-th, .fc-t-nm')].map(r)};
     }"""
     )
     page.close()
     vw = got["vw"]
-    assert got["last"] is not None, f"연도별 신호 기호가 없다: {got}"
-    for part in ("name", "last", "value"):
-        left, right = got[part]
-        assert -1 <= left and right <= vw + 1, f"{part} 가 첫 화면 밖 ({width}px): {got}"
+    assert got["sw"] <= vw, f"가로로 넘친다 ({width}px): {got['sw']} > {vw}"
+    assert len(got["tiles"]) >= 10
+    for left, right in got["tiles"] + got["parts"]:
+        assert -1 <= left and right <= vw + 1, f"타일이 첫 화면 밖 ({width}px): {left}~{right}"
 
 
 @pytest.mark.parametrize("width", (360, 390))

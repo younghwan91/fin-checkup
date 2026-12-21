@@ -5,6 +5,7 @@
 {% extends "base.html" %}
 {% from "_signal.html" import mark, badge %}
 {% set e = p.e %}
+{% set crumb = e.label %}
 {# 제목은 지표 이름으로 검색해 오는 사람의 말('부채비율 뜻'·'계산식')로 시작한다 (플랜 1-4, tests/test_site_metric.py). #}
 {% block title %}{{ e.label }} 뜻·계산식·경계값 — {{ e.easy_name }} · fin-checkup{% endblock %}
 {% block description %}{{ e.label }} 뜻: {{ e.one_liner | marks }} 계산식 {{ e.formula }}. 신호등 경계값과 업종별 주의점, 실제 회사 숫자로 계산해 보는 예시.{% endblock %}
@@ -25,6 +26,14 @@
       {% endfor %}
     </dl>
     <p>{{ e.basis | marks }}</p>
+    {% if p.market %}
+    {% with p = p.market %}
+    <h3 id="market-hist">상장사 {{ "{:,}".format(p.dist.total) }}곳의 분포 <small class="fc-hint">({{ site.year }} 사업연도)</small></h3>
+    <p class="fc-mp-hl"><b>{{ p.headline }}</b></p>
+    {% include "market/_hist.html" %}
+    <p class="fc-det-links"><a href="{{ url('market/') }}#d-{{ p.key }}">시장 분포에서 판정 몫·100칸 보기</a></p>
+    {% endwith %}
+    {% endif %}
     {% if p.rules %}
     <h3>경계값 말고 규칙으로 정하는 경우</h3>
     <ul class="fc-rules">
@@ -64,7 +73,7 @@
     <h2 id="example-title">실제 숫자로 계산해 보기</h2>
     {% set ex = p.example %}
     {% if ex %}
-    <p>{% if not ex.is_default %}기본 예시 회사로는 이 지표를 계산할 수 없어서, 아래 규칙에 따라 다른 회사를 썼어요. {% endif %}<a href="{{ url(ex.entry.path) }}">{{ ex.entry.name }}</a>의 {{ ex.worked.year }} 사업연도 공시 숫자예요. <span class="fc-hint">({{ site.season.next_annual.period }} 사업보고서는 {{ site.season.next_annual.due.isoformat() }}까지 공시되므로, 현재 가장 최근 확정 연간 보고서는 {{ ex.worked.year }}년입니다.)</span></p>
+    <p>{% if not ex.is_default %}기본 예시 회사로는 이 지표를 계산할 수 없어서, 아래 규칙에 따라 다른 회사를 썼습니다. {% endif %}<a href="{{ url(ex.entry.path) }}">{{ ex.entry.name }}</a>의 {{ ex.worked.year }} 사업연도 공시 숫자입니다. <span class="fc-hint">({{ site.season.next_annual.period }} 사업보고서는 {{ site.season.next_annual.due.isoformat() }}까지 공시되므로, 현재 가장 최근 확정 연간 보고서는 {{ ex.worked.year }}년입니다.)</span></p>
     <dl class="fc-basis-list fc-worked">
       {% for i in ex.worked.inputs %}
       <dt>{{ i.label }}</dt><dd>{{ i.text | marks }} <small>({{ i.year }}년 {{ i.statement }})</small></dd>
@@ -72,9 +81,9 @@
       <dt>계산</dt><dd>{{ ex.worked.expression }}</dd>
       <dt>결과</dt><dd><b>{{ ex.worked.result_text | marks }}</b></dd>
     </dl>
-    <p class="fc-hint">{{ rounding_note }} 이 회사의 신호등과 경계값은 <a href="{{ url(ex.entry.path) }}#m-{{ e.key }}">회사 페이지</a>에서 볼 수 있어요.</p>
+    <p class="fc-hint">{{ rounding_note }} 이 회사의 신호등과 경계값은 <a href="{{ url(ex.entry.path) }}#m-{{ e.key }}">회사 페이지</a>에서 볼 수 있습니다.</p>
     {% else %}
-    <p>이 사이트의 회사 중에는 이 지표를 계산할 숫자가 모두 공시된 회사가 없어 예시를 싣지 않았어요. 없는 숫자를 0으로 채우지 않아요.</p>
+    <p>이 사이트의 회사 중에는 이 지표를 계산할 숫자가 모두 공시된 회사가 없어 예시를 싣지 않았습니다. 없는 숫자를 0으로 채우지 않습니다.</p>
     {% endif %}
     <p class="fc-hint">{{ rule_text }}</p>
   </section>
@@ -92,7 +101,7 @@
 
   <section class="fc-section" id="distribution" aria-labelledby="distribution-title">
     <h2 id="distribution-title">다른 회사들은 어떻게 퍼져 있나요</h2>
-    <p>같은 지표의 분포(1사분위·중앙값·3사분위)를 볼 수 있어요. 순위가 아니라 퍼진 모양이에요.</p>
+    <p>같은 지표의 분포(1사분위·중앙값·3사분위)를 볼 수 있습니다. 순위가 아니라 퍼진 모양입니다.</p>
     <ul>
       {% for d in p.dist_links %}
       <li><a href="{{ url(d.path) }}">{{ d.text }}</a></li>

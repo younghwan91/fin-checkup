@@ -120,8 +120,14 @@ def read(out, *parts):
 
 
 def section(html: str, ident: str) -> str:
+    """첫 화면의 `<section id>` 또는 회사 페이지 '더 보기' 접힘 안의 `#disclosures` 내용 블록."""
     m = re.search(rf'<section[^>]*id="{ident}".*?</section>', html, re.S)
+    m = m or re.search(rf'<div class="fc-fold-b" id="{ident}">.*?</div></details>', html, re.S)
     return m.group(0) if m else ""
+
+
+#: 회사 페이지의 공시 목록 제목 — 목록이 없으면 이 줄도 없다(앵커 #disclosures 는 '더 보기' 접힘에 늘 남는다).
+LIST_HEADING = "<h3>최근 위험 공시</h3>"
 
 
 # ── 회사 페이지 ─────────────────────────────────────────────────────
@@ -146,15 +152,16 @@ async def test_without_a_file_both_sections_are_omitted(tmp_path):
     out = await build(tmp_path, None, "plain")
     for path in out.rglob("*.html"):
         text = path.read_text(encoding="utf-8")
-        assert 'id="disclosures"' not in text, path
+        assert LIST_HEADING not in text and "fc-banner" not in text, path
         assert 'id="market-disclosures"' not in text, path
+    assert 'id="disclosures"' in read(out, "c", "005930", "index.html"), "옛 앵커는 남는다"
     assert not (out / "data" / "disclosures.json").exists()
 
 
 async def test_file_with_no_items_for_a_company_omits_its_section(tmp_path):
     out = await build(tmp_path, load_disclosures(write(tmp_path, payload(items=[ITEMS[0]]))), "one")
-    assert section(read(out, "c", "005930", "index.html"), "disclosures")
-    assert not section(read(out, "c", "105560", "index.html"), "disclosures")
+    assert LIST_HEADING in section(read(out, "c", "005930", "index.html"), "disclosures")
+    assert LIST_HEADING not in section(read(out, "c", "105560", "index.html"), "disclosures")
     # CRITICAL 이 하나도 없으면 첫 화면 섹션도 없다
     assert not section(read(out, "index.html"), "market-disclosures")
 
@@ -247,4 +254,4 @@ def test_cli_build_goes_on_without_disclosures_when_the_file_is_missing_or_broke
     for path in (tmp_path / "nope.json", broken):
         assert main([*args, str(path)]) == 0
         assert "공시 없이 만듭니다" in capsys.readouterr().out
-        assert 'id="disclosures"' not in read(out, "c", "005930", "index.html")
+        assert LIST_HEADING not in read(out, "c", "005930", "index.html")

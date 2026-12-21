@@ -518,14 +518,8 @@ class CheckupService:
         sector = result.sector
         stats: dict[str, PeerStat] = {}
 
-        group = peer_group_for(company.industry_code)
-        industry_codes = [
-            code for code in self.cache.list_by_industry(group) if code != company.corp_code
-        ]
-        if group in SPLIT_PEER_GROUPS:
-            # 은행·금융지주는 은행·금융지주끼리, 비금융 지주는 비금융끼리 (`SPLIT_PEER_GROUPS`).
-            sides = self._financial_sides(industry_codes, bsns_year)
-            industry_codes = [code for code in industry_codes if sides.get(code) is sector.is_financial]
+        _, members = self.industry_peers(company.industry_code, sector, bsns_year)
+        industry_codes = [code for code in members if code != company.corp_code]
         # 대조군 금액은 원화다. 달러로 공시하는 기업의 FCF 를 거기 견주면 자릿수가 다르다.
         comparable = [m for m in result.metrics if _comparable(m, result.currency)]
 
@@ -561,6 +555,30 @@ class CheckupService:
             if stat is not None:
                 stats[metric.key] = stat
         return stats
+
+    def industry_peers(
+        self, industry_code: str | None, sector: Sector, bsns_year: int
+    ) -> tuple[str, list[str]]:
+        """동종업계 대조군의 묶음 이름과 회원 — `peer_comparison` 과 사이트의 업종 값 목록이 같은 회원을 쓴다.
+
+        회원에는 보는 회사 자신도 들어 있다(쓰는 쪽이 뺀다). 나눠 쓰는 묶음(`SPLIT_PEER_GROUPS`)은
+        은행·금융지주는 은행·금융지주끼리, 비금융 지주는 비금융끼리 — 묶음 이름에 그 쪽을 붙인다.
+
+        Args:
+            industry_code: 보는 회사의 업종코드.
+            sector: 보는 회사의 판정 업종.
+            bsns_year: 사업연도(금융회사 판정에 그해 재무를 본다).
+
+        Returns:
+            (묶음 이름, 상장 corp_code 목록). 업종코드가 없으면 ("", []).
+        """
+        group = peer_group_for(industry_code)
+        codes = self.cache.list_by_industry(group)
+        if group in SPLIT_PEER_GROUPS:
+            sides = self._financial_sides(codes, bsns_year)
+            codes = [code for code in codes if sides.get(code) is sector.is_financial]
+            group = f"{group}:{'financial' if sector.is_financial else 'other'}"
+        return group, codes
 
     def _financial_sides(self, corp_codes: list[str], bsns_year: int) -> dict[str, bool]:
         """회사마다 그해 재무로 금융회사 판정을 받는가(`sector_for(...).is_financial`).

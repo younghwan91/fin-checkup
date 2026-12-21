@@ -1,5 +1,8 @@
 {#
-  공통 레이아웃. 블록: title · description · head · header_search · main · scripts.
+  공통 레이아웃. 메뉴 4개(회사 찾기·읽는 법·시장·AI·API)·강조·이동 경로는 site/nav.py — 깊은 페이지는
+  `{% set crumb = 이름 %}` 로 이동 경로 마지막 칸을 넘긴다(고정 이름은 nav.FIXED_NAMES). 나란히 보기·관심종목은 꼬리글.
+  블록: title · description · head · header_search · main_class · main · scripts.
+  main_class 는 <main> 에 덧붙일 클래스(회사 페이지의 넓은 판 ` fc-wrap-wide`).
   랜드마크(header·nav·main·footer)·건너뛰기 링크·lang="ko" 는 가드(site/guard.py `a11y`)가 모든 페이지에서 본다.
   title·description 은 검색 결과와 공유 미리보기(og:·twitter:)·JSON-LD 에 그대로 쓰인다 — 페이지마다 다르게.
   jsonld 는 컨텍스트 값(선택) — WebPage 에 보탤 schema.org 속성 dict (회사 페이지는 pages/company.py).
@@ -55,13 +58,11 @@
 <header class="fc-header">
   <div class="fc-wrap fc-header-row">
     <a class="fc-brand" href="{{ url('') }}">{{ LOGO }}fin-checkup</a>
+    {% set nav_here = nav_section(page_path) %}
     <nav class="fc-nav" aria-label="사이트">
-      <a href="{{ url('learn/') }}">읽는 법</a>
-      <a href="{{ url('m/') }}">지표</a>
-      <a href="{{ url('s/') }}">섹터</a>
-      <a href="{{ url('market/') }}">시장 전체</a>
-      <a href="{{ url('compare/') }}">나란히 보기</a>
-      <a href="{{ url('watch/') }}">관심종목</a>
+    {% for item in MENU %}
+      <a href="{{ url(item.path) }}"{% if item.key == nav_here %} class="is-current" aria-current="{{ 'page' if page_path == item.path ~ 'index.html' else 'true' }}"{% endif %}>{{ item.label }}</a>
+    {% endfor %}
     </nav>
     {% block header_search %}
     {% include "_search_box.html" %}
@@ -82,12 +83,17 @@
     </div>
   </div>
 </header>
-<main id="main" class="fc-wrap">
+<main id="main" class="fc-wrap{% block main_class %}{% endblock %}">
+{% set trail = nav_crumbs(page_path, crumb | default('')) %}
+{% if trail %}
+<nav class="fc-crumbs" aria-label="현재 위치"><ol>{% for step in trail %}<li>{% if step.path is none %}<span aria-current="page">{{ step.label }}</span>{% else %}<a href="{{ url(step.path) }}">{{ step.label }}</a>{% endif %}</li>{% endfor %}</ol></nav>
+{% endif %}
 {% block main %}{% endblock %}
 </main>
 <footer class="fc-footer">
   <div class="fc-wrap">
     <p class="fc-disclaimer">{{ DISCLAIMER }}</p>
+    <p class="fc-foot-links"><a href="{{ url('compare/') }}">나란히 보기</a> · <a href="{{ url('watch/') }}">관심종목</a> · <a href="{{ url('m/') }}">지표 해설</a> · <a href="{{ url('s/') }}">업종</a></p>
     <p>데이터 출처: 금융감독원 전자공시시스템(DART). 계산식과 경계값은 각 지표 옆에 그대로 적었습니다.</p>
     <p>데이터 기준: {{ site.year }} 사업연도{% if site.snapshot and site.checked_on %} (스냅샷 {{ site.snapshot.built_on }} · 마지막 확인 {{ site.checked_on.isoformat() }}){% elif site.snapshot %} (스냅샷 {{ site.snapshot.built_on }}){% elif site.checked_on %} (마지막 확인 {{ site.checked_on.isoformat() }}){% endif %} · 빌드 {{ site.built_on.isoformat() }} · <a href="{{ url('build.json') }}">빌드 정보</a> · <a href="{{ url('agents/') }}">AI 에이전트에서 쓰기</a> (<a href="{{ url('llms.txt') }}">llms.txt</a>)</p>
     <p class="fc-star-note">이 사이트의 계산 코드는 모두 공개돼 있습니다(MIT) — <a href="https://github.com/younghwan91/fin-checkup" referrerpolicy="origin">GitHub 에서 보기</a> · <a href="https://github.com/younghwan91/fin-checkup/issues/new/choose" referrerpolicy="origin">문제 알리기</a>{% block star_ask %}{% endblock %}</p>

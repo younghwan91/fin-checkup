@@ -80,9 +80,10 @@ async def test_watch_page_is_a_noindex_shell_without_personal_data(out):
 
 
 async def test_every_page_links_to_the_watchlist_without_a_count(out):
+    """관심종목은 메뉴 밖(viz R6) — 모든 페이지 꼬리글에 숫자 배지 없이 링크로 남는다."""
     for path in ("index.html", "c/005930/index.html", "learn/index.html"):
         text = read(out, path)
-        m = re.search(r'<nav class="fc-nav"[^>]*>(.*?)</nav>', text, re.S)
+        m = re.search(r'<p class="fc-foot-links">(.*?)</p>', text, re.S)
         assert m and ">관심종목</a>" in m.group(1), path
         assert not re.search(r"\d", re.sub(r"<[^>]+>", "", m.group(1))), "숫자 배지 없음"
 
@@ -225,10 +226,15 @@ def test_js_signal_table_matches_the_engine():
 
 
 async def test_js_chip_counts_match_the_company_page(out):
-    """watch.js 의 칩 순서·개수는 presentation.summary_chips 와 같다 (회사 페이지와 비교)."""
+    """watch.js 의 칩 순서·개수는 presentation.summary_chips 와 같다 (같은 빌드의 api/c JSON 과 비교)."""
+    from collections import Counter
+
+    from fin_checkup.presentation import PRIMARY_SIGNALS, SECONDARY_SIGNALS
+
     for code in ("005930", "105560"):
         company = json.loads(read(out, f"api/c/{code}.json"))
-        page_chips = re.findall(
-            r'<li class="fc-chip sig-([a-z_]+)">.*?<b>(\d+)</b></li>', read(out, f"c/{code}/index.html")
-        )
-        assert node(f"w.chipCounts({json.dumps(company)})") == [[k, int(n)] for k, n in page_chips]
+        counts = Counter(m["signal"]["key"] for m in company["metrics"])
+        expected = [[s.value, counts[s.value]] for s in PRIMARY_SIGNALS]
+        expected += [[s.value, counts[s.value]] for s in SECONDARY_SIGNALS if counts[s.value]]
+        assert sum(counts.values()) == 17
+        assert node(f"w.chipCounts({json.dumps(company)})") == expected

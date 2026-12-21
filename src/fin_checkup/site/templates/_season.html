@@ -5,11 +5,11 @@
 #}
 {% set s = site.season %}
 {% macro season_body() %}
-  <p>여기 숫자는 <b>{{ s.year }} 사업연도</b> 사업보고서 기준이에요. 사이트를 마지막으로 만든 날은 {{ s.built_on.isoformat() }}입니다.</p>
+  <p>여기 숫자는 <b>{{ s.year }} 사업연도</b> 사업보고서 기준입니다. 사이트를 마지막으로 만든 날은 {{ s.built_on.isoformat() }}입니다.</p>
   {% if s.pending_year %}
   <p>{{ s.pending_year }} 사업연도 사업보고서는 제출 기한({{ s.pending_due.isoformat() }})이 지났지만 이 사이트에는 아직 반영되지 않았습니다.</p>
   {% endif %}
-  <p>보통 이때 새 숫자가 나와요 <small>(12월 결산 회사의 법정 제출 기한)</small></p>
+  <p>보통 이때 새 숫자가 나옵니다 <small>(12월 결산 회사의 법정 제출 기한)</small></p>
   <ul class="fc-season-list">
     {% for f in s.upcoming %}
     <li{% if f.used_here %} class="fc-season-used"{% endif %}><time datetime="{{ f.due.isoformat() }}">{{ f.due.isoformat() }}</time>까지 · {{ f.period }} {{ f.report }}{% if f.used_here %} <small>— 이 사이트가 쓰는 보고서</small>{% endif %}</li>
