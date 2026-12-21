@@ -1,7 +1,8 @@
 """MCP 서버 — 출처(사이트 JSON·캐시·로컬 DB), 도구 결과, MCP 배선, 넘지 않는 선.
 
 HTTP 는 respx 로 막고 실제 사이트에서 복사한 JSON(`tests/fixtures/mcp/`)을 돌려준다 — 삼성전자(일반, 🟢·⚪),
-KB금융(금융업, ⚫·⊘). 네트워크 없이 돈다.
+KB금융(은행·금융지주, ⊘). 2026-12-21 판 — 두 회사에 ⚫ 가 없어 ⚫ 는 엔진·정적 JSON 생성기로 만들어 끼운다.
+네트워크 없이 돈다.
 """
 
 from __future__ import annotations
@@ -32,9 +33,10 @@ from fin_checkup.storage import Cache
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mcp"
 #: diagnose_company 결과 크기 상한(UTF-8 바이트) — `test_diagnose_result_stays_small`.
-#: 19,500 → 25,000 (viz R8): groups·headline 이 픽스처에서 최대 +5,466 바이트
-#: (005930 19,097 → 24,563). 여유는 전과 같은 ~0.4KB.
-MCP_DIAGNOSE_MAX_BYTES = 25_000
+#: 19,500 → 25,000 (viz R8) → 26,100 (R8 후속): 픽스처를 2026-12-21 공개 사이트 JSON
+#: (q1·q3·summary_ko 가 있는)으로 새로 뜨고 headline 을 lead·template 로 줄인 뒤 최대 25,648 바이트(105560).
+#: 여유 ~0.45KB.
+MCP_DIAGNOSE_MAX_BYTES = 26_100
 BASE = "https://fin.example.test/fin-checkup/"
 ROUTES = {
     "search-index.json": "search-index.json",
@@ -312,21 +314,46 @@ async def test_diagnose_includes_the_companys_recent_risk_disclosures_as_facts(s
     assert out["disclosure_window"] == {"begin": "2026-11-16", "end": "2026-11-22"}
 
 
-async def test_diagnose_keeps_missing_as_none_and_not_applicable_with_alternative(source):
+def _missing_metric_json(key: str) -> dict:
+    """계정이 하나도 없는 공시로 엔진이 낸 ⚫ 를 정적 JSON 생성기(`site.pages.api`)에 그대로 통과시킨 칸.
+
+    2026-12-21 사이트 JSON 의 두 회사에는 ⚫ 가 없다(KB금융 매출 지표는 은행·금융지주 분류가 생겨 ⊘ 가 됐다).
+    """
+    from fin_checkup.metrics.engine import checkup
+    from fin_checkup.metrics.signals import Signal
+    from fin_checkup.models import Financials, FsDiv, ReportCode
+    from fin_checkup.site.pages import api
+
+    base = dict(corp_code="1", bsns_year=2025, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS)
+    metric = checkup(Financials(**base)).by_key(key)
+    assert metric is not None and metric.signal is Signal.UNKNOWN
+    return api._metric(metric, None, None, "KRW")
+
+
+async def test_diagnose_keeps_missing_as_none_and_not_applicable_with_alternative(site, source):
+    doc = fixture("api_c_005930.json")
+    doc["metrics"] = [
+        _missing_metric_json(m["key"]) if m["key"] == "operating_margin" else m for m in doc["metrics"]
+    ]
+    site.routes["api/c/005930.json"].mock(return_value=httpx.Response(200, json=doc))
+    samsung = await core.diagnose_company(source, "005930")
+    missing = next(m for m in samsung["metrics"] if m["key"] == "operating_margin")
+    assert missing["signal"]["key"] == "unknown" and missing["value"] is None
+    assert missing["value_text"] == "데이터 없음"
+    assert "데이터 없음" in missing["why"] and "0으로 채우지" in missing["why"]
+    assert missing["note"] == ""
+    assert any("⚫ 데이터 없음:" in f for f in samsung["summary"])
+
     out = await core.diagnose_company(source, "KB금융")
     by_key = {m["key"]: m for m in out["metrics"]}
-    missing = by_key["operating_margin"]
-    assert missing["signal"]["key"] == "unknown" and missing["value"] is None and missing["value_text"] == "—"
-    assert "데이터 없음" in missing["why"] and "0으로 채우지" in missing["why"]
     na = by_key["current_ratio"]
     assert na["signal"]["key"] == "not_applicable" and "thresholds" not in na
     assert "대신 볼 것" in na["why"]
     # ⊘·⚫ 의 note 는 why 가 다시 말한다(사유 + 대신 볼 것) — 같은 말을 두 번 싣지 않는다.
-    assert na["note"] == "" and missing["note"] == ""
+    assert na["note"] == ""
     assert by_key["roe"]["note"] == next(
         m["note"] for m in fixture("api_c_105560.json")["metrics"] if m["key"] == "roe"
     )
-    assert any("⚫ 데이터 없음:" in f for f in out["summary"])
 
 
 RANK = re.compile(r"상위\s*\d+\s*%|하위\s*\d+\s*%|최상위|최하위")
@@ -414,14 +441,17 @@ async def test_diagnose_result_stays_small(source, code):
     2026-12-21 픽스처 실측(UTF-8): 005930 20,518 → 18,970 바이트, 105560 20,665 → 18,906 바이트.
     지금 사이트 JSON 에는 summary_ko·agent_guidance 가 더 있어 예전 MCP 는 약 1KB 를 더 되풀이했다.
     viz R8(질문 묶음 groups + 지표마다 headline): 005930 19,097 → 24,563, 105560 19,033 → 23,499 바이트.
-    headline 에는 계산식·경계값·경계값 근거를 다시 싣지 않는다
-    (같은 칸 formula·threshold_text, legend 에 있다).
+    그 픽스처는 2026-11-22 판이라 peer 에 q1·q3 가 없어 크기를 덜 쟀다. 2026-12-21 공개 사이트 JSON 으로
+    새로 뜬 픽스처에서 R8 그대로면 005930 28,153 · 105560 26,080 바이트, headline 을 lead·template 로 줄여
+    005930 24,775 · 105560 25,648 바이트. 사이트 부제(작년·업종 문장)는 같은 칸 delta·peer 의 summary 가,
+    계산식·경계값·경계값 근거는 같은 칸 formula·threshold_text 와 legend 가 말한다
+    — headline 에 다시 싣지 않는다.
     """
     out = await core.diagnose_company(source, code)
     size = len(json.dumps(out, ensure_ascii=False).encode("utf-8"))
     assert size <= MCP_DIAGNOSE_MAX_BYTES, size
     assert not {"site_summary_ko", "site_agent_guidance"} & set(out)
-    assert all(set(m["headline"]) == {"lead", "details"} for m in out["metrics"])
+    assert all(set(m["headline"]) == HEADLINE_KEYS for m in out["metrics"])
 
 
 # ── 질문 묶음(groups)과 머리 문장(headline) — 회사 페이지 보드와 같은 구조 (viz R8) ──
@@ -434,8 +464,12 @@ VERDICT_FIELDS = {
 }
 
 
+#: MCP 머리 문장의 칸 — 굵은 한 줄과 그 틀 이름. 부제(details)·계산식·경계값·근거는 싣지 않는다.
+HEADLINE_KEYS = {"template", "lead"}
+
+
 def _headline_texts(out):
-    return [t for m in out["metrics"] for t in (m["headline"]["lead"], *m["headline"]["details"])]
+    return [m["headline"]["lead"] for m in out["metrics"]]
 
 
 @pytest.mark.parametrize("code", ["005930", "105560"])
@@ -462,10 +496,12 @@ def test_guidance_policy_and_skill_say_how_to_present_groups_and_headlines():
     for text in (core.PRESENTATION_GUIDANCE, core.POLICY):
         assert "groups" in text and "headline" in text
         assert "판정·신호 개수·점수" in text
+        assert "details" not in text  # MCP 머리 문장에는 부제가 없다 — 없는 칸을 옮기라고 하지 않는다.
     skill_md = Path(__file__).parents[1] / "plugins/fin-checkup/skills/diagnose/SKILL.md"
     skill = skill_md.read_text(encoding="utf-8")
     assert "·".join(CATEGORY_QUESTIONS.values()) in skill.replace("·\n  ", "·")
     assert "headline" in skill and "groups" in skill
+    assert "`details`" not in skill
 
 
 @pytest.mark.parametrize("code", ["005930", "105560"])
@@ -479,16 +515,18 @@ async def test_groups_carry_no_verdict_count_colour_or_score(source, code):
 
 @pytest.mark.parametrize("code", ["005930", "105560"])
 async def test_every_metric_has_a_headline_without_ranking_words(source, code):
-    """머리 문장은 lead 한 줄 + details(작년·업종 문장). 순위 말·금지 표현이 없다.
+    """머리 문장은 lead 한 줄과 그 틀(template). 순위 말·금지 표현이 없다.
 
     옛 JSON 의 '상위 N%' 도 옮기지 않는다.
     """
+    from fin_checkup.presentation import T_JUDGED, T_MISSING, T_NEUTRAL, T_NOT_APPLICABLE, T_ZONE
+
     out = await core.diagnose_company(source, code)
     for m in out["metrics"]:
         h = m["headline"]
-        assert set(h) == {"lead", "details"}, m["key"]
+        assert set(h) == HEADLINE_KEYS, m["key"]
         assert isinstance(h["lead"], str) and h["lead"], m["key"]
-        assert all(isinstance(t, str) and t for t in h["details"]), m["key"]
+        assert h["template"] in {T_MISSING, T_NOT_APPLICABLE, T_JUDGED, T_ZONE, T_NEUTRAL}, m["key"]
     texts = _headline_texts(out)
     assert not [t for t in texts if RANK_WORDS.search(t)]
     assert core.banned_in(texts, proper_nouns()) == []
@@ -509,33 +547,25 @@ async def test_times_metrics_headline_names_the_side_of_the_line_not_a_multiple(
     assert "배 높" not in ic["headline"]["lead"]
 
 
-async def test_headline_says_the_signal_changed_when_the_site_json_has_last_years_signal(site):
-    """T4 의 '신호는 주의 → 정상으로' 는 사이트가 넘기는 작년 신호(`previous_signal`)로만 켠다.
-
-    없으면 말하지 않는다.
+@pytest.mark.parametrize("code", ["005930", "105560"])
+async def test_headline_does_not_repeat_what_the_metric_already_says(source, code):
+    """사이트 부제(작년·업종 문장)는 같은 칸 delta.summary·peer.summary 가, 계산식·경계값은
+    formula·threshold_text 가 이미 말한다 — MCP 머리 문장에는 lead 와 틀만 싣는다
+    (결과 크기의 대부분이 이 되풀이였다).
     """
-    doc = fixture("api_c_005930.json")
-    op = next(m for m in doc["metrics"] if m["key"] == "operating_margin")
-    assert op["signal"]["key"] == "green" and op["delta"]
-    op["previous_signal"] = {"key": "yellow", "emoji": "🟡", "label": "주의"}
-    site.routes["api/c/005930.json"].mock(return_value=httpx.Response(200, json=doc))
-    src = SiteSource(BASE, cache_dir=None)
-    try:
-        out = await core.diagnose_company(src, "005930")
-    finally:
-        await src.aclose()
-    by_key = {m["key"]: m for m in out["metrics"]}
-    op_details = by_key["operating_margin"]["headline"]["details"]
-    assert any("신호는 주의 → 정상으로 바뀌었습니다." in t for t in op_details)
-    others = [t for k, m in by_key.items() if k != "operating_margin" for t in m["headline"]["details"]]
-    assert not any("신호는" in t for t in others)
-    assert "previous_signal" not in by_key["operating_margin"]  # 입력일 뿐 결과 칸에는 싣지 않는다
+    out = await core.diagnose_company(source, code)
+    for m in out["metrics"]:
+        repeated = {"details", "detail_templates", "formula", "threshold", "basis"}
+        assert not repeated & set(m["headline"]), m["key"]
+        for said in (m["formula"], m["threshold_text"]):
+            assert not said or said not in m["headline"]["lead"], m["key"]
 
 
 async def test_mcp_headline_is_the_site_boards_headline_for_the_same_company(tmp_path):
-    """같은 진단에서 회사 페이지 보드(`site.board`)가 쓰는 머리 문장과 MCP 의 머리 문장이 글자까지 같다.
+    """같은 진단에서 회사 페이지 보드(`site.board`)의 굵은 한 줄(lead)·틀과 MCP 의 머리 문장이 글자까지 같다.
 
-    MCP 에 없는 입력(시장 전체 🔴 수 — T6)은 보드에도 비워 넘긴다. 작년 신호(T4)·업종 이름(T5)은 둘 다 넘긴다.
+    보드는 부제(작년·업종·시장 문장)까지 다 보여 준다. MCP 는 lead 만 — 부제는 같은 칸 delta·peer 의
+    summary 가 말한다.
     """
     from fin_checkup.explain.sectors import headline_peer_group
     from fin_checkup.metrics.sector import peer_group_for
@@ -560,12 +590,8 @@ async def test_mcp_headline_is_the_site_boards_headline_for_the_same_company(tmp
             assert set(site_headlines) == {m["key"] for m in out["metrics"]}
             for m in out["metrics"]:
                 expected = site_headlines[m["key"]]
-                assert m["headline"] == {"lead": expected.lead, "details": list(expected.details)}, m["key"]
+                assert m["headline"] == {"template": expected.template, "lead": expected.lead}, m["key"]
                 compared += 1
-            if code == "005930":
-                # 시드: 영업이익률 2023 🟢 12.5% → 2024 🟡 — 작년 신호가 정적 JSON 을 거쳐 MCP 까지 온다.
-                op = next(m for m in out["metrics"] if m["key"] == "operating_margin")
-                assert any("신호는 정상 → 주의로 바뀌었습니다." in t for t in op["headline"]["details"])
         assert compared == 34
 
 

@@ -61,14 +61,15 @@ class DeltaView(TypedDict):
 
 
 class HeadlineView(TypedDict):
-    """머리 문장 — 회사 페이지 보드와 같은 생성기(`presentation.metric_headline`)의 굵은 한 줄과 부제.
+    """머리 문장 — 회사 페이지 보드와 같은 생성기(`presentation.metric_headline`)의 굵은 한 줄과 그 틀.
 
-    계산식·경계값은 같은 칸의 formula·threshold_text 에 있다(되풀이하지 않는다). 시장 전체 문장(T6)은 MCP 에 없다.
+    사이트 부제(작년·업종·시장 문장)는 싣지 않는다 — 같은 칸 delta.summary·peer.summary 가 말한다.
+    계산식·경계값도 같은 칸의 formula·threshold_text 에 있다(되풀이하지 않는다).
     """
 
+    #: 머리 문장을 고른 틀(`presentation` 의 T0 ⚫·T1 ⊘·T2 값 없이 판정·T3 구간·T7 ⚪).
+    template: str
     lead: str
-    #: 작년(T4)·업종(T5) 문장, 맞는 것만 그 순서로.
-    details: list[str]
 
 
 class MetricView(TypedDict):

@@ -307,7 +307,7 @@ def build_server(source: Source) -> MCPServer:
             "fin-checkup MCP 도구로 다음 순서대로 해 주세요.\n"
             f'1. diagnose_company(company="{company}") 를 부른다. status 가 ambiguous 면 candidates 를 보여 주고 '
             "사용자에게 고르게 한 뒤 그 stock_code 로 다시 부른다. not_found 면 search_companies 로 표기를 찾는다.\n"
-            "2. 결과의 presentation_guidance 를 그대로 따른다: summary 의 사실 → groups 의 질문 순서로 지표마다 headline·"
+            "2. 결과의 presentation_guidance 를 그대로 따른다: summary 의 사실 → groups 의 질문 순서로 지표마다 headline.lead·"
             "신호·값·계산식·경계값·why 문장(질문에는 판정·개수를 달지 않는다) → 위험 신호(red_flags)·최근 위험 공시"
             "(사실과 DART 링크만).\n"
             "3. ⚫ 데이터 없음·⊘ 해당 없음은 그대로 전하고(⊘ 는 why 의 대신 볼 것과 함께), 값을 지어내지 않는다.\n"

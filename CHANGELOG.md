@@ -4,12 +4,12 @@
 
 ## [Unreleased]
 
-> **English summary.** Additive MCP fields: `diagnose_company` now returns `groups` — the company page's five question panels in engine `Category` order (`key`, `question`, `metrics`; no verdict, count, colour or score) — and a `headline` (`lead`, `details`) on every metric, built by the same generator as the company page. `presentation_guidance` and `fin-checkup://policy` say to present metrics by question and quote headlines as is. The static JSON metric gains `previous_signal`. No field was renamed or removed. Market share cards now use judged companies as the denominator, like `/market/`; from the 2026-12-22 build `/s/`, `/market/` counts and the `history.json` median step once because no-data values and companies without a base-year filing left the market aggregate (a method change, not a market move).
+> **English summary.** Additive MCP fields: `diagnose_company` now returns `groups` — the company page's five question panels in engine `Category` order (`key`, `question`, `metrics`; no verdict, count, colour or score) — and a `headline` (`template`, `lead`) on every metric: the company page's bold line from the same generator. The page's sub-lines (last year, peers) are not repeated because `delta.summary` and `peer.summary` already carry them. `presentation_guidance` and `fin-checkup://policy` say to present metrics by question and quote `headline.lead` as is. The static JSON metric gains `previous_signal`. No field was renamed or removed. Market share cards now use judged companies as the denominator, like `/market/`; from the 2026-12-22 build `/s/`, `/market/` counts and the `history.json` median step once because no-data values and companies without a base-year filing left the market aggregate (a method change, not a market move).
 
 ### 달라진 것
 
-- **MCP 결과에 회사 페이지와 같은 구조** — `diagnose_company` 에 질문 묶음 `groups`(돈을 버나·빚을 감당하나·크고 있나·현금이 도나·얼마나 빨리 돌리나 — `key`·`question`·`metrics`, 판정·개수·점수 없음)와 지표마다 머리 문장 `headline`(`lead`·`details`)을 더했습니다. 머리 문장은 회사 페이지와 같은 생성기·같은 입력으로 만들고, MCP 에 없는 시장 전체 문장은 빠집니다. `presentation_guidance`·`fin-checkup://policy` 에 "질문 순서로, 묶음에는 판정을 달지 않고, 머리 문장은 그대로" 를 적었습니다. 필드를 더하기만 했습니다. 결과 크기 상한은 19,500 → 25,000 바이트입니다.
-- **정적 JSON `previous_signal`** — 지표마다 작년 신호(회사 페이지 5년 선의 작년 칸)를 더했습니다. MCP 머리 문장의 "신호는 주의 → 정상으로 바뀌었습니다" 가 이것으로 켜집니다. 판(1)은 그대로입니다.
+- **MCP 결과에 회사 페이지와 같은 구조** — `diagnose_company` 에 질문 묶음 `groups`(돈을 버나·빚을 감당하나·크고 있나·현금이 도나·얼마나 빨리 돌리나 — `key`·`question`·`metrics`, 판정·개수·점수 없음)와 지표마다 머리 문장 `headline`(`template`·`lead`)을 더했습니다. `lead` 는 회사 페이지와 같은 생성기가 만든 굵은 한 줄과 글자까지 같습니다. 페이지의 부제(작년·업종 문장)는 같은 칸의 `delta.summary`·`peer.summary` 가 이미 말하므로 MCP 에는 다시 싣지 않습니다. `presentation_guidance`·`fin-checkup://policy` 에 "질문 순서로, 묶음에는 판정을 달지 않고, `headline.lead` 는 그대로" 를 적었습니다. 필드를 더하기만 했습니다. 결과 크기 상한은 19,500 → 26,100 바이트입니다(2026-12-21 사이트 JSON 기준 최대 25,648 바이트).
+- **정적 JSON `previous_signal`** — 지표마다 작년 신호(회사 페이지 5년 선의 작년 칸)를 더했습니다. 판(1)은 그대로입니다.
 
 ### 사이트
 
