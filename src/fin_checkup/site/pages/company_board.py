@@ -7,7 +7,7 @@ from typing import Any
 from fin_checkup.explain.sectors import peer_group_info
 from fin_checkup.metrics.sector import SPLIT_PEER_GROUPS
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
-from fin_checkup.presentation import PRIMARY_SIGNALS, company_headline
+from fin_checkup.presentation import company_headline
 from fin_checkup.site.board import BoardInputs, board
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.groups import market_distributions, peer_group_of
@@ -36,8 +36,8 @@ def market_red(site: Site) -> dict[str, tuple[int, int]]:
         return _RED_MEMO[1]
     out: dict[str, tuple[int, int]] = {}
     for key, dist in market_distributions(site).items():
-        counts = {s.signal: s.count for s in dist.signals}
-        out[key] = (counts.get(Signal.RED, 0), sum(counts.get(s, 0) for s in PRIMARY_SIGNALS))
+        red = next(s.count for s in dist.signals if s.signal is Signal.RED)
+        out[key] = (red, dist.judged)
     _RED_MEMO = (site, out)
     return out
 

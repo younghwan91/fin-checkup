@@ -37,7 +37,7 @@ def metric(key: str, **kwargs):
 
 
 def test_peer_position_edges_are_inclusive_like_the_site_strip():
-    """사이트 분포 띠(`charts.peer_strip`)와 같은 경계 — q1·q3 위의 값은 '안'."""
+    """사이트 신호 자(`charts.signal_ruler_svg`)와 같은 경계 — q1·q3 위의 값은 '안'."""
     assert peer_position(2.0, 2.0, 4.0).value == "within"
     assert peer_position(4.0, 2.0, 4.0).value == "within"
     assert peer_position(4.01, 2.0, 4.0).value == "above"

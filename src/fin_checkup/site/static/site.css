@@ -1080,3 +1080,35 @@ a.fc-button:hover { text-decoration: none; }
   .fc-pq { margin-left: .1rem; }
   .fc-det, .fc-nab { padding-left: .55rem; padding-right: .55rem; }
 }
+
+/* 시장 분포 /market/ (pages/market.py · market.js) — 지표 칩 + 지표 하나씩. 값 축(히스토그램)과 개수 축(판정 막대·100칸)은
+   모양이 다르다. JS 가 없으면 17개 <details> 가 그대로(첫째만 열림). */
+.fc-mpick { display: flex; gap: .35rem; overflow-x: auto; padding: .2rem 0 .5rem; margin: .6rem 0 .4rem; scrollbar-width: thin; }
+.fc-mpick a, .fc-mpick-cat { flex: none; white-space: nowrap; font-size: .85rem; }
+.fc-mpick-cat { align-self: center; color: var(--ink-muted); font-size: .75rem; margin-left: .35rem; }
+.fc-mpick a { padding: .3rem .7rem; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: var(--ink); }
+.fc-mpick a[aria-current="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.fc-mp { border-top: 1px solid var(--border); padding: .35rem 0; }
+.fc-mp > summary { cursor: pointer; padding: .25rem 0; }
+.fc-mp > summary h3 { display: inline; margin: 0; font-size: 1.05rem; }
+.fc-mp[open] > summary h3 { font-size: 1.2rem; }
+.fc-mp > summary small { font-size: .8rem; font-weight: 400; color: var(--ink-muted); }
+.fc-mp-js .fc-mp { border-top: 0; }
+.fc-mp-js .fc-mp > summary { list-style: none; pointer-events: none; }
+.fc-mp-js .fc-mp > summary::-webkit-details-marker { display: none; }
+.fc-mp-hl { margin: .2rem 0 .5rem; }
+.fc-hist { margin: .6rem 0 .2rem; }
+.fc-ru.fc-hist { max-width: 25rem; }
+.fc-hist figcaption { margin-top: .2rem; }
+.fc-hb { fill: var(--sig); stroke: var(--sig-edge, transparent); stroke-width: .8; }
+.fc-hb-base { stroke: var(--ink-muted); stroke-width: 1; }
+.fc-ch .fc-ru-out { fill: var(--ink-muted); }
+.fc-mp-count { display: flex; flex-wrap: wrap; gap: .8rem 1.4rem; align-items: flex-start; margin: .5rem 0; }
+.fc-mp-count figure { margin: 0; }
+.fc-mp-share { flex: 1 1 16rem; max-width: 27.5rem; }
+.fc-share { max-width: 27.5rem; }
+.fc-share-seg { fill: var(--sig); stroke: var(--sig-edge, transparent); stroke-width: 1; }
+.fc-mp-waffle { display: flex; gap: .7rem; align-items: center; font-size: .85rem; }
+.fc-wf-svg { width: 7rem; flex: none; }
+.fc-wf.sig-red { fill: var(--sig-red); }
+.fc-wf.rest { fill: var(--ink-muted); fill-opacity: .28; }

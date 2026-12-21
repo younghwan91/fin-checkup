@@ -48,7 +48,7 @@ class PeerPosition(str, Enum):
 
     @property
     def text(self) -> str:
-        """화면에 쓰는 말 — 사이트 분포 띠(`charts.PeerStrip.position_text`)와 같다.
+        """화면에 쓰는 말 — 사이트 신호 자(`charts.signal_ruler_svg`)·머리 문장과 같다.
 
         Returns:
             "가운데 50% 위" · "가운데 50% 안" · "가운데 50% 아래".

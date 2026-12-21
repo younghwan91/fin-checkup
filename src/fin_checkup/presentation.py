@@ -584,11 +584,46 @@ def _market_sentence(metric: Metric, market_red: tuple[int, int]) -> str | None:
     red, judged = market_red
     if judged <= 0:
         return None
+    return _red_share_sentence(short_label(metric), red, judged)
+
+
+def _red_share_sentence(name: str, red: int, judged: int) -> str:
+    """"영업이익률이 위험 구간인 상장사는 판정된 2,536곳 중 871곳(34.3%)입니다." — 회사 T6·시장 페이지 공용.
+
+    Args:
+        name: 지표 짧은 이름.
+        red: 🔴 곳 수.
+        judged: 판정된(🟢🟡🔴) 곳 수(0 보다 크다).
+
+    Returns:
+        문장.
+    """
     share = red / judged * 100
-    return (
-        f"{_subject(short_label(metric))} 위험 구간인 상장사는 판정된 {judged:,}곳 중 "
-        f"{red:,}곳({share:.1f}%)입니다."
-    )
+    return f"{_subject(name)} 위험 구간인 상장사는 판정된 {judged:,}곳 중 {red:,}곳({share:.1f}%)입니다."
+
+
+def market_headline(label: str, counts: dict[Signal, int], measured: int) -> str:
+    """`/market/` 지표 하나의 머리 문장 — 주어는 지표, 분모는 판정된 회사(🟢🟡🔴). 순위·평가 말 없음.
+
+    Args:
+        label: 지표 이름(괄호 덧말은 뗀다).
+        counts: 신호 → 회사 수(시장 전체).
+        measured: 값이 있어 분포에 든 회사 수.
+
+    Returns:
+        문장 하나.
+    """
+    name = label.split(" (")[0]
+    red, yellow, green = (counts.get(s, 0) for s in PRIMARY_SIGNALS)
+    judged = red + yellow + green
+    if judged and red:
+        return _red_share_sentence(name, red, judged)
+    if judged:
+        parts = [f"{label_} {n:,}곳" for label_, n in (("정상", green), ("주의", yellow)) if n]
+        return f"{topic(name)} 판정된 {judged:,}곳 중 {' · '.join(parts)}입니다. 위험 구간인 곳은 없습니다."
+    if not measured:
+        return f"{topic(name)} 경계값이 없는 측정값이고, 값이 있는 회사가 없습니다."
+    return f"{topic(name)} 경계값이 없는 측정값입니다 — 값이 있는 {measured:,}곳의 분포만 보여 줍니다."
 
 
 def metric_headline(

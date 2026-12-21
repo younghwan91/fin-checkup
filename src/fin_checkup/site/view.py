@@ -220,7 +220,7 @@ def _row(
 def _peer_text(metric: Metric, stat: PeerStat | None) -> str:
     """요약표의 대조군 글자 — 중앙값과 가운데 50% 위/안/아래. 순위·백분위 숫자는 쓰지 않는다.
 
-    회사 카드의 분포 띠(`charts.peer_strip`)와 같은 조건에서만 낸다 — ⊘·⚫ 를 분포에 올리면 판정처럼 읽힌다.
+    신호 자(`charts.signal_ruler_svg`)와 같은 조건에서만 낸다 — ⊘·⚫ 를 분포에 올리면 판정처럼 읽힌다.
 
     Args:
         metric: 이 회사의 지표.

@@ -19,11 +19,13 @@ from fin_checkup.explain.worked import ROUNDING_NOTE
 from fin_checkup.metrics.engine import NOT_APPLICABLE_BY_SECTOR, Category
 from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import Sector
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.site.charts import HIST_BINS
 from fin_checkup.site.context import CompanyEntry, Site
 from fin_checkup.site.examples import RULE_TEXT, Example, example_for
-from fin_checkup.site.groups import market_distributions, peer_group_of, peer_groups, red_share, sector_path
+from fin_checkup.site.groups import market_distributions, peer_group_of, peer_groups, sector_path
 from fin_checkup.site.images.market import metric_og_path
+from fin_checkup.site.pages.market import MarketPanel, market_panel
+from fin_checkup.site.pages.sector import member_sectors
 from fin_checkup.site.registry import Output, company_context, page
 from fin_checkup.site.related import NextRead, next_reads
 from fin_checkup.site.view import SignalView
@@ -91,6 +93,8 @@ class MetricPage:
     example: Example | None
     dist_links: tuple[DistLink, ...]
     next_reads: tuple[NextRead, ...]
+    #: 시장 히스토그램(`/market/` 과 같은 그림·같은 수). 분포가 없으면 None.
+    market: MarketPanel | None = None
 
 
 def dist_links_for(site: Site, key: str, example: Example | None) -> tuple[DistLink, ...]:
@@ -136,30 +140,6 @@ def company_metric_dist(entry: CompanyEntry, site: Site) -> dict[str, Any]:
     return {"metric_dist": link}
 
 
-@company_context("red_share")
-def company_red_shares(entry: CompanyEntry, site: Site) -> dict[str, Any]:
-    """이 회사가 🔴 인 지표마다, 같은 지표가 🔴 인 상장사 수·비율(`/market/` 과 같은 수).
-
-    🔴 하나가 흔한 상태인지 드문 상태인지 읽히게 한다(2026-12-14 분석 보고 5). 순위·백분위가 아니라
-    시장 전체에 대한 사실이다 — 이 회사가 몇 번째인지는 말하지 않는다.
-
-    Args:
-        entry: 페이지를 만들 회사.
-        site: 빌드 중인 사이트.
-
-    Returns:
-        `red_shares` 키 하나 (지표 key → `groups.RedShare`).
-    """
-    market = market_distributions(site)
-    return {
-        "red_shares": {
-            m.key: red_share(market[m.key])
-            for m in entry.checkup.result.metrics
-            if m.signal is Signal.RED and m.key in market
-        }
-    }
-
-
 def thresholds_for(e: MetricExplainer) -> tuple[ThresholdLine, ...]:
     """일반 기준 한 줄 + 업종 경계값이 따로 있는 업종마다 한 줄. ⊘ 업종은 caveats 가 말한다.
 
@@ -190,12 +170,13 @@ def caveats_for(e: MetricExplainer) -> tuple[CaveatLine, ...]:
     return tuple(CaveatLine(c.sector.label, c.why, c.instead) for c in e.sector_caveats)
 
 
-def metric_page(site: Site, e: MetricExplainer) -> MetricPage:
+def metric_page(site: Site, e: MetricExplainer, sectors: list[Sector] | None = None) -> MetricPage:
     """지표 해설 페이지 하나의 값.
 
     Args:
         site: 빌드 중인 사이트.
         e: 지표 해설.
+        sectors: 모집단에 쓰인 판정 기준 — 주면 시장 히스토그램을 싣는다.
 
     Returns:
         경계값·⊘ 업종·특별 규칙·용어·예시 계산·분포 링크·다음 읽을거리.
@@ -211,7 +192,23 @@ def metric_page(site: Site, e: MetricExplainer) -> MetricPage:
         example=example,
         dist_links=dist_links_for(site, e.key, example),
         next_reads=next_reads(metric_path(e.key)),
+        market=_market(site, e.key, sectors) if sectors is not None else None,
     )
+
+
+def _market(site: Site, key: str, sectors: list[Sector]) -> MarketPanel | None:
+    """이 지표의 시장 그림 — `/market/` 패널과 같은 객체에서(V4).
+
+    Args:
+        site: 빌드 중인 사이트.
+        key: 지표 key.
+        sectors: 모집단에 쓰인 판정 기준.
+
+    Returns:
+        시장 패널, 지표가 시장 분포에 없으면 None.
+    """
+    dist = market_distributions(site).get(key)
+    return market_panel(dist, sectors, cid="m") if dist is not None else None
 
 
 @dataclass(frozen=True)
@@ -253,8 +250,9 @@ def metric_pages(site: Site) -> Iterator[Output]:
         metric_path=metric_path,
         next_reads=next_reads("m/"),
     )
+    sectors = member_sectors(site.current_companies)
     for e in explainers():
-        mp = metric_page(site, e)
+        mp = metric_page(site, e, sectors)
         yield site.render(
             "metric/page.html",
             metric_path(e.key) + "index.html",
@@ -263,4 +261,6 @@ def metric_pages(site: Site) -> Iterator[Output]:
             rule_text=RULE_TEXT,
             rounding_note=ROUNDING_NOTE,
             og_image=site.image_url(metric_og_path(e.key)),
+            bins=HIST_BINS,
+            min_peers=MIN_PEERS,
         )

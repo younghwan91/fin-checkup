@@ -75,13 +75,14 @@ async def test_row_counts_equal_the_market_page_numbers(out):
     assert set(row["signals"]) == set(row["median"]) == {d.key for d in engine.METRIC_DEFS}
     for spec in engine.METRIC_DEFS:
         block = card(page, spec.key)
-        shown = {
-            BY_LABEL[label]: int(n)
-            for label, n in re.findall(r"[🟢🟡🔴⚪⊘⚫] ([^<\d]+?) [\d.]+% <small>\((\d+)곳\)</small>", block)
-        }
+        found = re.findall(r"[🟢🟡🔴] (정상|주의|위험) <b>(\d+)곳</b>", block)
+        shown = {BY_LABEL[label]: int(n) for label, n in found}
         counts = row["signals"][spec.key]
         assert set(counts) == set(SIGNAL_KEYS), spec.key
-        assert {k: v for k, v in counts.items() if v} == {k: v for k, v in shown.items() if v}, spec.key
+        judged = {k: v for k, v in counts.items() if v and k in ("green", "yellow", "red")}
+        assert judged == shown, spec.key
+        metric_json = json.loads((out / "api" / "market" / f"{spec.key}.json").read_text(encoding="utf-8"))
+        assert metric_json["signals"] == counts, "히스토그램 JSON 과 이력 줄은 한 분포에서"
         assert sum(counts.values()) == TOTAL, spec.key
 
 

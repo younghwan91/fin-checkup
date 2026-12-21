@@ -16,8 +16,11 @@ from fin_checkup.metrics.signals import Band, Signal
 from fin_checkup.site.build import collect_companies
 from fin_checkup.site.charts import (
     RULER_BOX_MIN,
+    RULER_W,
     SparkYear,
     _ru_mark,
+    _ruler_axis,
+    _ruler_peers,
     dumbbell_svg,
     signal_ruler_svg,
     spark5_svg,
@@ -239,7 +242,7 @@ def test_ten_to_twenty_nine_peers_draw_every_dot_plus_the_middle_half():
 
 def test_thirty_or_more_peers_draw_twenty_quantile_dots():
     m = metric(value=1.0, signal=Signal.YELLOW)
-    values = spread(294, -10, 10)
+    values = spread(294, -3, 3)
     ruler = signal_ruler_svg(m, chart_id="r", stat=stat_for(m, values), peer_values=values)
     root = parse(ruler.svg)
     assert len(by_class(root, "fc-ru-dot")) == 20
@@ -267,20 +270,69 @@ def test_market_scope_is_named_as_all_listed_companies():
 # ── 축 (DS E2) ──────────────────────────────────────────────────────
 
 
-def test_peers_outside_the_one_to_ninety_nine_percent_are_counted_not_dropped():
+def test_peers_outside_the_axis_are_counted_not_dropped():
     m = metric(value=3.0, signal=Signal.YELLOW)
-    values = [*spread(1000, -5, 5), -900.0, -850.0, -800.0, 700.0, 750.0]
+    values = [*spread(1000, -2, 2), -900.0, -850.0, -800.0, 700.0, 750.0]
     ruler = signal_ruler_svg(m, chart_id="r", stat=stat_for(m, values), peer_values=values)
     root = parse(ruler.svg)
     left, right = ruler.outside
-    assert (left, right) == (3, 2), "1~99% 밖 꼬리를 말없이 지우지 않고 센다"
+    assert (left, right) == (3, 2), "먼 꼬리를 말없이 지우지 않고 센다"
     assert f"← {left:,}곳 밖" in texts(root) and f"{right:,}곳 밖 →" in texts(root)
     assert f"왼쪽 {left:,}곳, 오른쪽 {right:,}곳" in root.find(f"{SVG}desc").text
 
 
+def zone_share(root: ET.Element, signal: Signal = Signal.YELLOW) -> float:
+    """그 구간 띠가 트랙 폭에서 차지하는 몫."""
+    (zone,) = [z for z in by_class(root, "fc-ru-zone") if f"sig-{signal.value}" in z.get("class").split()]
+    return (float(zone.get("width")) + 2) / (RULER_W - 28)
+
+
+def skewed_margins() -> list[float]:
+    """실데이터 모양 — 업종 300곳, 몸통은 -4%~14%, 음수 쪽으로 -600% 까지 긴 꼬리(KSIC 26 영업이익률)."""
+    tail = [-600 + 590 * i / 59 for i in range(60)]
+    return [*tail, *spread(240, -4, 14)]
+
+
+def test_skewed_peers_do_not_squeeze_the_threshold_zone():
+    """업종 영업이익률이 음수로 길게 뻗어도 0%~7% 구간이 몇 px 로 눌리지 않는다(R1 뒤 실데이터)."""
+    m = metric()
+    values = skewed_margins()
+    s, d = stat_for(m, values), delta(m, 10.88)
+    ruler = signal_ruler_svg(m, chart_id="r", stat=s, peer_values=values, delta=d)
+    root = parse(ruler.svg)
+    assert zone_share(root) >= 0.25, "경계 0%~7% 가 그림 폭의 4분의 1 이상"
+    left, right = ruler.outside
+    assert (left, right) == (60, 0), "꼬리는 '← N곳 밖' 으로 센다"
+    assert f"← {left:,}곳 밖" in texts(root)
+    (box,) = by_class(root, "fc-ru-box")
+    x0, w = float(box.get("x")), float(box.get("width"))
+    assert 14 <= x0 and x0 + w <= RULER_W - 14, "가운데 50% 는 축 안에 다 들어간다"
+    assert not by_class(root, "fc-ru-arrow"), "이 회사 값은 축 안"
+    bell = parse(dumbbell_svg(m, d, chart_id="d", stat=s, peer_values=values))
+    assert zone_share(bell) == pytest.approx(zone_share(root), abs=0.01), "자와 덤벨은 한 축"
+    assert mark_x(bell) == pytest.approx(mark_x(root))
+
+
+def test_thresholds_are_always_on_the_axis_even_when_peers_sit_far_away():
+    m = metric(value=30.0)
+    values = spread(40, 20, 40)
+    root = parse(signal_ruler_svg(m, chart_id="r", stat=stat_for(m, values), peer_values=values).svg)
+    assert len(by_class(root, "fc-ch-edge")) == 2, "경계 0%·7% 선 둘 다"
+    assert len(by_class(root, "fc-ru-zone")) == 3
+
+
+def test_lower_is_better_skew_keeps_the_zone_too():
+    """부채비율처럼 오른쪽 꼬리가 길어도(로그축) 경계 100%~200% 구간이 보인다."""
+    m = metric("debt_ratio", 80.0, band=DEBT_BAND, label="부채비율")
+    values = [*spread(240, 30, 250), *(300 * 1.08**i for i in range(60))]
+    root = parse(signal_ruler_svg(m, chart_id="r", stat=stat_for(m, values), peer_values=values).svg)
+    assert zone_share(root) >= 0.15
+    assert by_class(root, "fc-ru-out")
+
+
 def test_no_outside_label_when_nothing_is_outside():
     m = metric(value=3.0, signal=Signal.YELLOW)
-    values = spread(20, -5, 5)
+    values = spread(20, -3, 3)
     ruler = signal_ruler_svg(m, chart_id="r", stat=stat_for(m, values), peer_values=values)
     assert ruler.outside == (0, 0)
     assert not any("곳 밖" in t for t in texts(parse(ruler.svg)))
@@ -302,15 +354,11 @@ def test_far_company_value_is_pinned_to_the_edge_with_an_arrow():
 
 def test_log_axis_spaces_ratios_by_multiples():
     """부채비율은 로그축 — 10%→100% 와 100%→1000% 가 같은 폭이다(DS M3)."""
-    m = metric("debt_ratio", 100.0, band=DEBT_BAND, label="부채비율")
-    xs = {}
-    for v in (10.0, 100.0, 1000.0):
-        mm = metric("debt_ratio", v, Signal.GREEN, band=DEBT_BAND, label="부채비율")
-        peers = [10.0, 30.0, 100.0, 300.0, 1000.0] * 2
-        root = parse(signal_ruler_svg(mm, chart_id="r", peer_values=peers).svg)
-        xs[v] = mark_x(root)
-    assert m.key == "debt_ratio"
-    assert xs[100.0] - xs[10.0] == pytest.approx(xs[1000.0] - xs[100.0], abs=0.2)
+    m = metric("debt_ratio", 1000.0, Signal.RED, band=DEBT_BAND, label="부채비율")
+    peers = [10.0, 30.0, 100.0, 300.0, 1000.0] * 2
+    axis = _ruler_axis(m, _ruler_peers(m, None, peers), 10.0, "KRW")
+    assert axis.x(100.0) - axis.x(10.0) == pytest.approx(axis.x(1000.0) - axis.x(100.0), abs=0.2)
+    assert not axis.side(10.0) and not axis.side(1000.0)
 
 
 def test_log_axis_falls_back_when_a_value_is_not_positive():
