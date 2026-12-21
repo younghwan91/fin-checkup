@@ -24,10 +24,8 @@ class SectorCaveat:
     """이 업종에는 이 지표로 판정하지 않는다(⊘). engine.NOT_APPLICABLE_BY_SECTOR 와 1:1."""
 
     sector: Sector
-    #: 왜 이 업종엔 맞지 않는가. 지표 해설 페이지용 — 사이트 글이라 합니다체.
+    #: 왜 이 업종엔 맞지 않는가(합니다체). 지표 해설 페이지와 '왜 이 색' 문장(`why_color`)이 같이 쓴다.
     why: str
-    #: 같은 까닭의 '왜 이 색' 문장용 해요체. 회사 카드·MCP 의 ⊘ 문장(`why_color`)이 해요체라 따로 둔다.
-    fact: str
     #: 대신 볼 것.
     instead: str
 
@@ -39,7 +37,7 @@ class SpecialRule:
     #: 규칙 설명 ("~면 ~로 표시합니다"). 지표 해설 페이지용 — 사이트 글이라 합니다체.
     when: str
     signal: Signal
-    #: 이 회사에 그 규칙이 적용됐을 때의 사실 문장 ("~라 ~했어요"). '왜 이 색' 문장용 — 회사 카드·MCP 와 같은 해요체.
+    #: 이 회사에 그 규칙이 적용됐을 때의 사실 문장 ("~라 ~했습니다"). '왜 이 색' 문장용 — 합니다체.
     fact: str
     #: 같은 신호의 규칙이 여럿일 때, 엔진 메모(Metric.note)에 이 문구가 들어 있어야 이 규칙이다.
     #: 비우면 그 신호의 규칙 전부에 해당한다.
@@ -261,47 +259,46 @@ def _turnaround_rules(noun: str) -> tuple[SpecialRule, ...]:
         SpecialRule(
             f"작년 {noun}이 적자였는데 올해 흑자가 되면 증가율 대신 '흑자 전환'으로 표시합니다.",
             Signal.GREEN,
-            f"작년 {noun} 적자에서 올해 흑자로 돌아섰어요(흑자 전환).",
+            f"작년 {noun} 적자에서 올해 흑자로 돌아섰습니다(흑자 전환).",
         ),
         SpecialRule(
             f"작년 {noun}이 적자였는데 올해 정확히 0이면 흑자 전환으로 보지 않고 그 사실을 적습니다.",
             Signal.RED,
-            f"작년 {noun} 적자에서 올해 손익 0이 됐어요 — 흑자로 돌아서지는 않았어요.",
+            f"작년 {noun} 적자에서 올해 손익 0이 됐습니다 — 흑자로 돌아서지는 않았습니다.",
             note_marker="손익 0이 됐다",
         ),
         SpecialRule(
             f"작년에 이어 올해도 {noun}이 적자면 손실 폭이 줄었든 같든 커졌든 '적자 지속'으로 표시합니다.",
             Signal.RED,
-            f"작년에 이어 올해도 {noun}이 적자예요(적자 지속).",
+            f"작년에 이어 올해도 {noun}이 적자입니다(적자 지속).",
             note_marker="적자가 이어지고",
         ),
         SpecialRule(
             f"작년 {noun}이 흑자였는데 올해 적자면 증가율과 함께 '적자 전환'으로 표시합니다.",
             Signal.RED,
-            f"작년 {noun} 흑자에서 올해 적자로 돌아섰어요(적자 전환).",
+            f"작년 {noun} 흑자에서 올해 적자로 돌아섰습니다(적자 전환).",
             note_marker="흑자에서 적자로",
         ),
         SpecialRule(
             f"작년 {noun}이 정확히 0이면 증가율을 낼 수 없어 비워 둡니다.",
             Signal.UNKNOWN,
-            f"작년 {noun}이 정확히 0이라 증가율을 낼 수 없어요.",
+            f"작년 {noun}이 정확히 0이라 증가율을 낼 수 없습니다.",
         ),
     )
 
 
-def _financial(why: str, fact: str, instead: str) -> tuple[SectorCaveat, ...]:
+def _financial(why: str, instead: str) -> tuple[SectorCaveat, ...]:
     """금융업 규칙은 은행·증권·금융지주에도 그대로 적용된다(engine.BANKING_NOT_APPLICABLE ⊃ 금융업).
 
     Args:
-        why: 이 업종에 맞지 않는 까닭(해설 페이지, 합니다체).
-        fact: 같은 까닭의 '왜 이 색' 문장용 해요체.
+        why: 이 업종에 맞지 않는 까닭(합니다체).
         instead: 대신 볼 것.
 
     Returns:
         금융업·은행 업종의 `SectorCaveat` 두 개.
     """
     return tuple(
-        SectorCaveat(s, why=why, fact=fact, instead=instead) for s in (Sector.FINANCIAL, Sector.BANKING)
+        SectorCaveat(s, why=why, instead=instead) for s in (Sector.FINANCIAL, Sector.BANKING)
     )
 
 
@@ -313,11 +310,6 @@ _BANK_CASH_FLOW = SectorCaveat(
         "늘어난 해에는 이익을 내도 영업현금이 크게 마이너스가 됩니다. 이 숫자의 부호가 본업이 현금을 벌었는지를 "
         "말해 주지 않아서 판정하지 않습니다."
     ),
-    fact=(
-        "은행·증권은 대출해 준 돈, 맡은 예금, 사고판 증권이 늘고 준 것을 '영업활동'으로 적어요. 그래서 대출이 많이 "
-        "늘어난 해에는 이익을 내도 영업현금이 크게 마이너스가 돼요. 이 숫자의 부호가 본업이 현금을 벌었는지를 "
-        "말해 주지 않아서 판정하지 않아요."
-    ),
     instead="이 페이지의 ROE·ROA, 사업보고서의 BIS 자기자본비율·유동성커버리지비율(LCR)",
 )
 
@@ -326,7 +318,7 @@ _BANK_CASH_FLOW = SectorCaveat(
 _ZERO_REVENUE = SpecialRule(
     "매출액이 0이면(아직 매출이 없는 회사) 0으로 나눌 수 없어 계산하지 않습니다.",
     Signal.UNKNOWN,
-    "매출액이 0이라 0으로 나눌 수 없어 계산하지 않았어요.",
+    "매출액이 0이라 0으로 나눌 수 없어 계산하지 않았습니다.",
 )
 
 _NO_SALES = SectorCaveat(
@@ -335,11 +327,6 @@ _NO_SALES = SectorCaveat(
         "은행·금융지주에는 '매출' 개념이 없어 매출 기반 지표가 뜻이 없습니다. 증권사가 적는 영업수익도 "
         "주식·채권·파생상품을 사고팔거나 평가해서 생긴 이익을 손실과 따로 총액으로 담아서(2024 미래에셋증권은 "
         "영업수익 22.2조 원의 63%) 매출이 아닙니다."
-    ),
-    fact=(
-        "은행·금융지주에는 '매출' 개념이 없어 매출 기반 지표가 뜻이 없어요. 증권사가 적는 영업수익도 "
-        "주식·채권·파생상품을 사고팔거나 평가해서 생긴 이익을 손실과 따로 총액으로 담아서(2024 미래에셋증권은 "
-        "영업수익 22.2조 원의 63%) 매출이 아니에요."
     ),
     instead="이 페이지의 ROE·ROA, 사업보고서의 순이자마진(NIM)·영업이익경비율(CIR)",
 )
@@ -394,7 +381,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "자기자본이 0 이하(자본잠식)면 비율이 뜻을 잃어 계산하지 않습니다.",
                 Signal.UNKNOWN,
-                "자기자본이 0 이하(자본잠식)라 비율이 뜻을 잃어 계산하지 않았어요.",
+                "자기자본이 0 이하(자본잠식)라 비율이 뜻을 잃어 계산하지 않았습니다.",
             ),
         ),
     ),
@@ -429,7 +416,6 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="은행은 고객 예금이, 보험사는 보험금을 줄 준비금이 부채로 잡혀서 1,000%가 넘는 게 보통입니다.",
-                fact="은행은 고객 예금이, 보험사는 보험금을 줄 준비금이 부채로 잡혀서 1,000%가 넘는 게 보통이에요.",
                 instead="은행은 BIS 자기자본비율, 보험사는 지급여력비율(K-ICS)",
             ),
         ),
@@ -437,7 +423,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "자기자본이 0 이하(자본잠식)면 비율을 계산하지 않고 바로 🔴으로 표시합니다.",
                 Signal.RED,
-                "자기자본이 0 이하(자본잠식)라 비율 없이 🔴으로 표시했어요.",
+                "자기자본이 0 이하(자본잠식)라 비율 없이 🔴으로 표시했습니다.",
             ),
         ),
     ),
@@ -457,7 +443,6 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="금융회사 재무상태표는 유동·비유동을 나누지 않아서 이 비율을 만들 수 없습니다.",
-                fact="금융회사 재무상태표는 유동·비유동을 나누지 않아서 이 비율을 만들 수 없어요.",
                 instead="은행은 감독 규제 지표인 유동성커버리지비율(LCR) 같은 별도 유동성 지표",
             ),
         ),
@@ -477,7 +462,6 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="금융회사에게 이자는 빌린 돈의 값이 아니라 장사의 원가(예금 이자 등)라서 1 미만이 흔하고, 갚을 능력을 나타내지 않습니다.",
-                fact="금융회사에게 이자는 빌린 돈의 값이 아니라 장사의 원가(예금 이자 등)라서 1 미만이 흔하고, 갚을 능력을 나타내지 않아요.",
                 instead="BIS 자기자본비율 같은 규제 자본비율, 그리고 이자 장사의 수익성을 보는 순이자마진(NIM)",
             ),
         ),
@@ -485,15 +469,15 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "이자비용이 0으로 공시되면 사실상 빚이 없다고 보고 값 없이 🟢으로 표시합니다.",
                 Signal.GREEN,
-                "이자비용이 0으로 공시돼 사실상 빚이 없다고 보고 🟢으로 표시했어요.",
+                "이자비용이 0으로 공시돼 사실상 빚이 없다고 보고 🟢으로 표시했습니다.",
             ),
             SpecialRule(
                 "이자비용도 이자 지급액도 없으면 '금융원가'로 계산만 하고 색은 매기지 않습니다. "
                 "금융원가에는 환율 손실처럼 이자가 아닌 비용이 섞여 배율이 실제보다 낮게 나옵니다. "
                 "업종 비교에도 넣지 않습니다.",
                 Signal.NEUTRAL,
-                "이자비용 항목도 이자 지급액도 없어 금융원가로 계산했어요. 환율 손실처럼 이자가 아닌 "
-                "비용이 섞여 실제보다 낮게 나올 수 있어 색을 매기지 않았어요.",
+                "이자비용 항목도 이자 지급액도 없어 금융원가로 계산했습니다. 환율 손실처럼 이자가 아닌 "
+                "비용이 섞여 실제보다 낮게 나올 수 있어 색을 매기지 않았습니다.",
                 note_marker="금융원가",
             ),
             SpecialRule(
@@ -501,8 +485,8 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
                 "색은 매기지 않습니다. 순이자비용은 이자비용에서 이자수익을 뺀 값이라 배율이 실제보다 "
                 "높게 나옵니다. 업종 비교에도 넣지 않습니다.",
                 Signal.NEUTRAL,
-                "이자비용 총액이 없어 순이자비용(이자수익을 뺀 값)으로 계산했어요. 실제보다 높게 나올 수 "
-                "있어 색을 매기지 않았어요.",
+                "이자비용 총액이 없어 순이자비용(이자수익을 뺀 값)으로 계산했습니다. 실제보다 높게 나올 수 "
+                "있어 색을 매기지 않았습니다.",
                 note_marker="순이자비용",
             ),
         ),
@@ -519,7 +503,6 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="남의 돈(예금·보험료)으로 영업하는 업종이라 한 자릿수가 보통입니다.",
-                fact="남의 돈(예금·보험료)으로 영업하는 업종이라 한 자릿수가 보통이에요.",
                 instead="BIS 자기자본비율·지급여력비율(K-ICS) 같은 규제 자본비율",
             ),
         ),
@@ -540,7 +523,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "작년 매출액이 0이면 증가율을 낼 수 없어 비워 둡니다.",
                 Signal.UNKNOWN,
-                "작년 매출액이 0이라 증가율을 낼 수 없어요.",
+                "작년 매출액이 0이라 증가율을 낼 수 없습니다.",
             ),
         ),
     ),
@@ -583,7 +566,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "장부상 흑자인데 영업현금이 유출됐으면 🔴으로 표시하고 그 사실을 따로 적습니다.",
                 Signal.RED,
-                "장부상으로는 흑자인데 영업현금은 빠져나갔어요.",
+                "장부상으로는 흑자인데 영업현금은 빠져나갔습니다.",
             ),
         ),
         sector_caveats=(_BANK_CASH_FLOW,),
@@ -602,7 +585,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "적자 회사는 비율의 뜻이 뒤집혀(적자에 현금이 들어와도 음수가 됨) 계산하지 않습니다. 영업활동현금흐름 자체를 보세요.",
                 Signal.NOT_APPLICABLE,
-                "올해 적자라 이 비율은 뜻이 뒤집혀 계산하지 않았어요. 영업활동현금흐름 자체를 보세요.",
+                "올해 적자라 이 비율은 뜻이 뒤집혀 계산하지 않았습니다. 영업활동현금흐름 자체를 보세요.",
             ),
         ),
         sector_caveats=(_BANK_CASH_FLOW,),
@@ -632,7 +615,6 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="금융회사는 큰 자산(대출·투자)이 영업의 결과가 아니라 영업의 전제라서 회전율이 뜻을 잃습니다.",
-                fact="금융회사는 큰 자산(대출·투자)이 영업의 결과가 아니라 영업의 전제라서 회전율이 뜻을 잃어요.",
                 instead="금융업 기준 경계값을 쓰는 ROA (총자산이익률)",
             ),
         ),
@@ -651,13 +633,11 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="금융회사에는 재고자산이 없습니다.",
-                fact="금융회사에는 재고자산이 없어요.",
                 instead="ROA·ROE 같은 수익성 지표",
             ),
             SectorCaveat(
                 Sector.REAL_ESTATE,
                 why="재고자산이 분양용 땅·건물이라 한 바퀴 도는 데 몇 년이 걸립니다.",
-                fact="재고자산이 분양용 땅·건물이라 한 바퀴 도는 데 몇 년이 걸려요.",
                 instead="사업보고서 본문의 사업별 분양·공사 진행 현황과 영업활동현금흐름",
             ),
         ),
@@ -665,7 +645,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "재고자산이 0으로 공시된 회사(서비스업 등)는 회전율을 계산하지 않습니다.",
                 Signal.NOT_APPLICABLE,
-                "재고자산이 0으로 공시돼 회전율을 계산하지 않았어요.",
+                "재고자산이 0으로 공시돼 회전율을 계산하지 않았습니다.",
             ),
         ),
     ),
@@ -683,7 +663,6 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
         sector_caveats=(
             *_financial(
                 why="금융회사는 매출채권 대신 대출채권으로 영업합니다.",
-                fact="금융회사는 매출채권 대신 대출채권으로 영업해요.",
                 instead="대출의 건전성을 보는 고정이하여신비율(부실채권 비율)",
             ),
         ),
@@ -691,7 +670,7 @@ _ENTRIES: tuple[MetricExplainer, ...] = (
             SpecialRule(
                 "매출채권이 0으로 공시된 회사는 회전율을 계산하지 않습니다.",
                 Signal.NOT_APPLICABLE,
-                "매출채권이 0으로 공시돼 회전율을 계산하지 않았어요.",
+                "매출채권이 0으로 공시돼 회전율을 계산하지 않았습니다.",
             ),
         ),
     ),

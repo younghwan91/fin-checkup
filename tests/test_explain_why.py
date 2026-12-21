@@ -52,7 +52,7 @@ CASES = [
         None,
         Sector.GENERAL,
         Signal.GREEN,
-        ["15.00%는", "7% 이상이라", "🟢 정상이에요"],
+        ["15.00%는", "7% 이상이라", "🟢 정상입니다"],
     ),
     (
         "operating_margin",
@@ -60,7 +60,7 @@ CASES = [
         None,
         Sector.GENERAL,
         Signal.YELLOW,
-        ["3.00%는", "0% 이상 7% 미만이라", "🟡 주의예요."],
+        ["3.00%는", "0% 이상 7% 미만이라", "🟡 주의입니다."],
     ),
     (
         "operating_margin",
@@ -149,7 +149,7 @@ CASES = [
         dict(operating_income=-5),
         Sector.GENERAL,
         Signal.GREEN,
-        ["🟢 정상이에요", "흑자 전환"],
+        ["🟢 정상입니다", "흑자 전환"],
     ),
     (
         "net_income_growth",
@@ -157,7 +157,7 @@ CASES = [
         dict(net_income=-5),
         Sector.GENERAL,
         Signal.RED,
-        ["🔴 위험이에요", "적자 지속"],
+        ["🔴 위험입니다", "적자 지속"],
     ),
     (
         "interest_coverage",
@@ -239,7 +239,7 @@ def test_banded_sentence_is_one_sentence_with_peer_and_delta():
     text = why_color(m, peer, delta)
     # 업종 자리는 순위("상위 20%")가 아니라 가운데 50% 위·안·아래 — 사이트 분포 띠와 같은 말.
     assert text == (
-        "영업이익률 15.00%는 7% 이상이라 🟢 정상이에요"
+        "영업이익률 15.00%는 7% 이상이라 🟢 정상입니다"
         "(동종업계 34개사 중앙값 3.10%·가운데 50% 위, 작년 8.00%)."
     )
 
@@ -262,7 +262,7 @@ def test_every_metric_and_signal_from_engine_gets_a_sentence():
     for result in samples:
         for m in result.metrics:
             text = why_color(m)
-            assert text and text.endswith((".", "요")), (m.key, text)
+            assert text and text.endswith("."), (m.key, text)
             assert banned.find(text) == []
 
 
@@ -289,14 +289,14 @@ def test_profit_without_cash_fact_is_appended():
     m = metric("operating_cash_flow", dict(operating_cash_flow=-10e8, net_income=5e8))
     text = why_color(m)
     assert text == (
-        "영업활동현금흐름 -10억원은 0 미만이라 🔴 위험이에요. "
-        "장부상으로는 흑자인데 영업현금은 빠져나갔어요."
+        "영업활동현금흐름 -10억원은 0 미만이라 🔴 위험입니다. "
+        "장부상으로는 흑자인데 영업현금은 빠져나갔습니다."
     )
 
 
 def test_loss_with_cash_outflow_has_no_extra_fact():
     m = metric("operating_cash_flow", dict(operating_cash_flow=-10e8, net_income=-5e8))
-    assert why_color(m) == "영업활동현금흐름 -10억원은 0 미만이라 🔴 위험이에요."
+    assert why_color(m) == "영업활동현금흐름 -10억원은 0 미만이라 🔴 위험입니다."
 
 
 # ── 이자보상배율의 분모 출처 ───────────────────────────────────────
@@ -413,25 +413,25 @@ def test_tiny_denominator_notes_are_appended_as_facts():
     assert "🔴" in margin and BASIS_SENTENCES[TINY_REVENUE_NOTE] in margin
 
 
-def test_basis_notes_are_appended_in_haeyo_style():
-    """근거 비고는 엔진의 평서체 메모(…빠진다.)를 그대로 붙이면 앞 문장(…정상이에요)과 말투가 갈린다
-    (2026-11-21 삼성전자 카드 4장 이자보상배율). '왜 이 색' 문장은 끝까지 해요체."""
+def test_basis_notes_are_appended_in_hamnida_style():
+    """근거 비고는 엔진의 평서체 메모(…빠진다.)를 그대로 붙이면 앞 문장(…정상입니다)과 말투가 갈린다
+    (2026-11-21 삼성전자 카드 4장 이자보상배율). '왜 이 색' 문장은 끝까지 합니다체."""
     import re
 
     from fin_checkup.explain.why import BASIS_SENTENCES
     from fin_checkup.metrics.engine import BASIS_NOTES
 
-    assert set(BASIS_SENTENCES) == set(BASIS_NOTES), "새 근거 비고엔 해요체 문장도 함께"
+    assert set(BASIS_SENTENCES) == set(BASIS_NOTES), "새 근거 비고엔 합니다체 문장도 함께"
     for note, sentence in BASIS_SENTENCES.items():
-        assert sentence.endswith("요."), sentence
-        assert not re.search(r"다\.(\s|$)", sentence), sentence
+        assert sentence.endswith("니다."), sentence
+        assert not re.search(r"(?<!니)다\.(\s|$)", sentence), sentence
         assert note not in sentence
 
     m = metric("interest_coverage", dict(operating_income=500, interest_expense=100,
                                          interest_expense_source=InterestSource.CASH_FLOW))
     text = why_color(m)
-    assert not re.search(r"다\.(\s|$)", text), text
-    assert text.endswith("요."), text
+    assert not re.search(r"(?<!니)다\.(\s|$)", text), text
+    assert text.endswith("니다."), text
 
 
 def test_zero_revenue_margin_reason_is_the_zero_not_a_missing_account():

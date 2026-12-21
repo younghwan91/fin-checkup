@@ -14,6 +14,7 @@ from collections import Counter
 import pytest
 from hub_seed import seed_site_cache
 from PIL import Image
+from site_text import haeyo_endings
 
 from fin_checkup.cli import main
 from fin_checkup.config import settings
@@ -161,7 +162,7 @@ async def test_every_metric_counted_on_the_summary_is_on_some_card(checkups, fon
         assert squash(block.band) in drawn
         if block.signal is Signal.NOT_APPLICABLE:
             assert squash(block.why_keep) in drawn, "⊘ 는 대신 볼 것을 남긴다"
-    assert "사이트에서볼수있어요" not in drawn, "블록을 빼지 않는다"
+    assert "사이트에서볼수있습니다" not in drawn, "블록을 빼지 않는다"
 
 
 def _checkup(checkups, code):
@@ -204,7 +205,7 @@ def _with_interest_paid_note(checkup):
 
 @pytest.mark.parametrize("code", ["005930", "105560"])
 async def test_card_sentences_speak_in_one_voice(checkups, fonts, code):
-    """카드 본문은 해요체 하나로 — 평서체(…빠진다.)·합니다체(…않습니다.)가 섞이지 않는다.
+    """카드 본문은 합니다체 하나로 — 평서체(…빠진다.)·해요체(…않아요.)가 섞이지 않는다.
     바닥글 면책 문구는 정해진 문구라 빼고 본다."""
     checkup = checkups[code]
     if code == "005930":
@@ -212,7 +213,8 @@ async def test_card_sentences_speak_in_one_voice(checkups, fonts, code):
     deck = card_deck(checkup)
     for _name, canvas in draw_deck(deck, fonts):
         body = squash(canvas.all_text()).replace(squash(DISCLAIMER), "")
-        assert not re.search(r"다\.", body), re.findall(r".{20}다\.", body)
+        assert not re.search(r"(?<!니)다\.", body), re.findall(r".{20}(?<!니)다\.", body)
+        assert not haeyo_endings(body), haeyo_endings(body)
 
 
 def test_clamp_says_where_the_rest_is(fonts):
@@ -257,7 +259,7 @@ def test_a_too_long_why_is_swapped_whole_never_cut(fonts):
     2026-11-21 카드에선 줄 수를 잘라 '…않았을 수…' 같은 끊긴 문장이 나갔다."""
     deck = _stress_deck()
     base = deck.sections[0].blocks[0]
-    short = dataclasses.replace(base, why="짧은 설명이에요.", why_short="짧은 설명이에요.")
+    short = dataclasses.replace(base, why="짧은 설명입니다.", why_short="짧은 설명입니다.")
     very_long = "아주 긴 설명이 이어지는 경우를 본다. " * 40
     long = dataclasses.replace(base, why=very_long, why_short=very_long, why_tiny="작년 1.00%")
     deck = dataclasses.replace(deck, sections=(Section("수익성", "부제", (short, long, short)),))
@@ -267,7 +269,7 @@ def test_a_too_long_why_is_swapped_whole_never_cut(fonts):
     assert "작년 1.00%" in lines, "긴 설명 대신 한 줄짜리"
     assert not any("아주 긴 설명" in t for t in lines)
     assert not any("…" in t for t in lines)
-    assert sum("짧은 설명이에요." in t for t in lines) == 2, "짧은 설명은 그대로"
+    assert sum("짧은 설명입니다." in t for t in lines) == 2, "짧은 설명은 그대로"
     for _name, canvas in pages:
         assert_card_rules(canvas, deck, fonts)
 
@@ -308,7 +310,7 @@ def test_company_name_with_a_banned_word_is_data_not_advice(fonts):
 
 def test_plain_strips_signal_symbols_but_keeps_the_word():
     assert (
-        plain("영업이익률 10.88%는 7% 이상이라 🟢 정상이에요") == "영업이익률 10.88%는 7% 이상이라 정상이에요"
+        plain("영업이익률 10.88%는 7% 이상이라 🟢 정상입니다") == "영업이익률 10.88%는 7% 이상이라 정상입니다"
     )
     assert plain("업종에 맞지 않는 지표는 ⊘로 표시") == "업종에 맞지 않는 지표는 ‘해당 없음’으로 표시"
     assert plain("부채비율 ⚫ 데이터 없음") == "부채비율 데이터 없음"
