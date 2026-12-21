@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from hub_seed import seed_site_cache
-from site_text import unmark
+from site_text import haeyo_endings, unmark
 
 from fin_checkup.explain import banned
 from fin_checkup.explain.disclosures import HOW_TO_READ_ON_DART, disclosure_explainers
@@ -92,7 +92,7 @@ async def test_first_read_without_companies_still_renders(tmp_path):
     with Cache(tmp_path / "empty.duckdb") as cache:
         target = tmp_path / "out"
         await build_site(cache, target, 2024, built_on=date(2026, 11, 21))
-    assert "예시로 쓸 회사가 없어요" in read(target, "learn/first-read")
+    assert "예시로 쓸 회사가 없습니다" in read(target, "learn/first-read")
 
 
 async def test_redflags_page_renders_every_explainer_with_anchor(out):
@@ -136,9 +136,10 @@ async def test_metric_page_terms_link_to_the_glossary(out):
     assert 'href="../../learn/glossary/#equity"' in text
 
 
-async def test_learn_pages_use_haeyo_style_and_no_banned_phrases(out):
+async def test_learn_pages_use_hamnida_style_and_no_banned_phrases(out):
+    """사이트 글은 합니다체 (`tests/test_site_register.py`)."""
     for page in LEARN_PAGES:
         text = read(out, page)
         assert not banned.find(body_text(text)), (page, banned.find(body_text(text)))
         main = re.sub(r"<[^>]+>", " ", text.split("<main", 1)[1].split("</main>", 1)[0])
-        assert "습니다" not in main, f"{page}: 해요체로 쓴다"
+        assert not haeyo_endings(main), (page, haeyo_endings(main))

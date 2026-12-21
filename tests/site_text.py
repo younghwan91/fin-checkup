@@ -19,3 +19,21 @@ def unmark(text: str) -> str:
         _MARK + r'<span class="fc-visually-hidden">[^<]*</span>', lambda m: _EMOJI[m.group(1)], text
     )
     return re.sub(_MARK, lambda m: _EMOJI[m.group(1)] + " ", text)
+
+
+#: 해요체 어미 — 사이트 독자용 글(지표 해설 `/m/`·읽는 법 `/learn/`)은 합니다체로 쓴다.
+#: 허용 하나: 권유형 '…세요.'(확인해 주세요·함께 보세요) — 합니다체 안내문에서도 그대로 쓰는 꼴이라
+#: '(?<!세)요[.!]' 로 뺀다. 묻는 제목('왜 보나요', '무엇을 뜻하나요')은 문장 끝 마침표가 없어 걸리지 않는다.
+HAEYO = re.compile(r"(?<!세)요[.!]|예요|에요|해요|어요|아요|여요|워요|와요|줘요|봐요|돼요|져요|려요|래요")
+
+
+def haeyo_endings(text: str) -> list[str]:
+    """text 안의 해요체 어미와 앞 글자 몇 개(어디인지 보이게).
+
+    Args:
+        text: 검사할 글(HTML 이면 태그를 걷어 낸 뒤).
+
+    Returns:
+        찾은 자리마다 '…앞 글자 + 어미' 문자열. 없으면 빈 목록.
+    """
+    return [text[max(0, m.start() - 12) : m.end()] for m in HAEYO.finditer(text)]

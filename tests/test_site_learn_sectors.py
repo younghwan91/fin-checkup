@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 from hub_seed import seed_site_cache
-from site_text import unmark
+from site_text import haeyo_endings, unmark
 
 from fin_checkup.explain import banned, sector_reading
 from fin_checkup.explain.metrics import get_explainer, threshold_text
@@ -85,9 +85,10 @@ async def test_hub_links_the_sector_guide(out):
     assert 'href="../learn/sectors/"' in hub
 
 
-async def test_no_banned_phrases_and_haeyo_style(out):
+async def test_no_banned_phrases_and_hamnida_style(out):
+    """사이트 글은 합니다체 (`tests/test_site_register.py`)."""
     text = page(out)
     visible = re.sub(r"<[^>]+>", " ", text.split("<body>", 1)[1])
     assert not banned.find(visible), banned.find(visible)
     main = text.split("<main", 1)[1].split("</main>", 1)[0]
-    assert "습니다" not in re.sub(r"<[^>]+>", " ", main)
+    assert not haeyo_endings(re.sub(r"<[^>]+>", " ", main))

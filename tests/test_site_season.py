@@ -77,7 +77,7 @@ def section(text: str) -> str:
 async def test_landing_and_company_pages_state_year_build_date_and_next_filings(out, path):
     box = section((out / path).read_text(encoding="utf-8"))
     assert "2024 사업연도" in box and "2026-11-21" in box
-    assert "보통 이때 새 숫자가 나와요" in box
+    assert "보통 이때 새 숫자가 나옵니다" in box
     assert "2027-03-31" in box and "2026 사업연도 사업보고서" in box
     assert "2027-05-15" in box and "2027-08-14" in box
     assert "2025 사업연도 사업보고서는 제출 기한(2026-03-31)이 지났지만" in box

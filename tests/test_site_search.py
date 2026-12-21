@@ -266,14 +266,15 @@ def test_js_alias_never_outranks_an_exact_name():
 
 def test_js_status_says_when_nothing_matches():
     text = node_eval('s.statusText("테슬라", 0, 0)', [])
-    assert "테슬라" in text and "없어요" in text and "상장사" in text and "초성" in text
+    assert "테슬라" in text and "없습니다" in text and "상장사" in text and "초성" in text
     assert node_eval('s.statusText("  ", 0, 0)', []) == ""
 
 
 def test_js_status_says_when_the_list_is_cut():
     total, shown = node_eval('[s.matchAll(items, "삼성").length, s.search(items, "삼성", 10).length]')
     assert (total, shown) == (21, 10)
-    assert node_eval('s.statusText("삼성", 21, 10)', []) == "21곳 중 10곳만 보여요. 이름을 더 입력해 보세요."
+    status = node_eval('s.statusText("삼성", 21, 10)', [])
+    assert status == "21곳 중 10곳만 보입니다. 이름을 더 입력해 보세요."
     assert node_eval('s.statusText("삼성전자", 1, 1)', []) == ""
 
 
@@ -347,7 +348,7 @@ def test_browser_search_box_keeps_results_says_why_and_enters_only_on_exact(out)
         box.fill("테슬라")
         status = form.locator(".fc-search-status")
         status.wait_for()
-        assert "검색 결과가 없어요" in status.inner_text()
+        assert "검색 결과가 없습니다" in status.inner_text()
         assert items.count() == 0
 
         box.fill("케이비금융")

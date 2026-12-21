@@ -84,7 +84,7 @@ def test_threshold_text_quotes_engine_band(key):
     assert _fmt(band.warn) in text
     assert "🟢" in text and "🔴" in text
     if band.good == band.warn:
-        assert "🟡 주의 구간은 없어요" in text
+        assert "🟡 주의 구간은 없습니다" in text
 
 
 def test_threshold_text_follows_a_changed_band(monkeypatch):

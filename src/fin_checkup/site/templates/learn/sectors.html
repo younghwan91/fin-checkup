@@ -19,7 +19,7 @@
     {% for line in how %}
     <p>{{ line | marks }}</p>
     {% endfor %}
-    <p>업종 비교(분포·중앙값)는 이와 별개로 업종코드 앞 두 자리 묶음으로 해요. 묶음마다의 분포는 <a href="{{ url('s/') }}">업종 목록</a>에서 볼 수 있어요.</p>
+    <p>업종 비교(분포·중앙값)는 이와 별개로 업종코드 앞 두 자리 묶음으로 합니다. 묶음마다의 분포는 <a href="{{ url('s/') }}">업종 목록</a>에서 볼 수 있습니다.</p>
   </section>
 
   {% for b in blocks %}
@@ -51,13 +51,13 @@
     </dl>
     {% endif %}
 
-    <p>나머지 {{ b.same_as_general | length }}개({{ b.same_as_general | join(", ") }})는 일반 기준 그대로 판정해요.{% if sector.is_financial %} 위험 신호 중 '이자보상배율 연속 1 미만'도 {{ sector.label }}에는 적용하지 않아요.{% endif %}</p>
+    <p>나머지 {{ b.same_as_general | length }}개({{ b.same_as_general | join(", ") }})는 일반 기준 그대로 판정합니다.{% if sector.is_financial %} 위험 신호 중 '이자보상배율 연속 1 미만'도 {{ sector.label }}에는 적용하지 않습니다.{% endif %}</p>
 
     {% if b.groups %}
     <h3>업종 페이지에서 보기</h3>
     <ul class="fc-sector-list">
       {% for g in b.groups %}
-      <li><a href="{{ url(g.path) }}">{{ g.info.name }}</a> <small>KSIC {{ g.info.code }} · {{ g.count }}곳{% if g.info.mixed_note %} · 일반 기준 지주회사도 함께 있어요{% endif %}</small></li>
+      <li><a href="{{ url(g.path) }}">{{ g.info.name }}</a> <small>KSIC {{ g.info.code }} · {{ g.count }}곳{% if g.info.mixed_note %} · 일반 기준 지주회사도 함께 있습니다{% endif %}</small></li>
       {% endfor %}
     </ul>
     {% endif %}
@@ -70,7 +70,7 @@
     <p>{{ line | marks }}</p>
     {% endfor %}
     {% if holding_group %}
-    <p>지주회사는 <a href="{{ url(holding_group.path) }}">{{ holding_group.info.name }}(KSIC {{ holding_group.info.code }}) 업종 페이지</a>에 함께 들어 있어요. 회사마다 어느 기준으로 판정했는지는 회사 페이지 맨 위에 "… 기준"으로 적혀 있어요.</p>
+    <p>지주회사는 <a href="{{ url(holding_group.path) }}">{{ holding_group.info.name }}(KSIC {{ holding_group.info.code }}) 업종 페이지</a>에 함께 들어 있습니다. 회사마다 어느 기준으로 판정했는지는 회사 페이지 맨 위에 "… 기준"으로 적혀 있습니다.</p>
     {% endif %}
   </section>
 

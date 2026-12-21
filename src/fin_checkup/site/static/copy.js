@@ -29,14 +29,14 @@
       var sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      say("글자를 선택해 두었어요. 복사해서 쓰세요.");
+      say("글자를 선택해 두었습니다. 복사해서 쓰세요.");
     }
 
     button.addEventListener("click", function () {
       say("");
       var text = clean(pre.textContent || "");
       if (!navigator.clipboard || !window.isSecureContext) return select();
-      navigator.clipboard.writeText(text).then(function () { say("복사했어요."); }, select);
+      navigator.clipboard.writeText(text).then(function () { say("복사했습니다."); }, select);
     });
   }
 

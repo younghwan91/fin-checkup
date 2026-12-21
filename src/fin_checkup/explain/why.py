@@ -173,7 +173,7 @@ def _not_applicable(metric: Metric, sector: Sector | None) -> str:
     if caveat is not None:
         return (
             f"{topic(name)} {sector.label}에는 맞지 않아 ⊘ 해당 없음이에요 — "
-            f"{caveat.why} 대신 볼 것: {caveat.instead}."
+            f"{caveat.fact} 대신 볼 것: {caveat.instead}."
         )
     rule = next((r for r in explainer.special_rules if r.signal is Signal.NOT_APPLICABLE), None)
     reason = rule.fact if rule else metric.note
