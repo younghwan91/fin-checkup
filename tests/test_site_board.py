@@ -433,13 +433,13 @@ def test_tile_value_and_detail_headline_use_one_precision(out, code):
 
 
 def market_counts(out) -> dict[str, dict[str, int]]:
-    """시장 전체 분포 페이지의 지표별 신호 곳 수."""
+    """시장 전체 분포 페이지의 지표별 판정된 신호(🟢🟡🔴) 곳 수 — 패널의 판정 몫 목록에서."""
     text = (out / "market" / "index.html").read_text(encoding="utf-8")
     counts = {}
-    for chunk in text.split('<li class="fc-metric" id="d-')[1:]:
+    for chunk in text.split('<div class="fc-mp-body" id="d-')[1:]:
         key, block = chunk.split('"', 1)
-        shares = re.search(r'<ul class="fc-shares".*?</ul>', block, re.S)
-        found = re.findall(r'<li class="sig-(\w+)">.*?<small>\(([\d,]+)곳\)</small>', shares.group(0), re.S)
+        block = block.split("</details>", 1)[0]
+        found = re.findall(r'<li class="sig-(green|yellow|red)">.*?<b>([\d,]+)곳</b>', block, re.S)
         counts[key] = {sig: int(n.replace(",", "")) for sig, n in found}
     return counts
 
@@ -447,7 +447,7 @@ def market_counts(out) -> dict[str, dict[str, int]]:
 def test_red_details_say_how_common_red_is_with_the_market_page_numbers(out):
     """T6: 🔴 상세만 "판정된 J곳 중 R곳" — 곳 수는 시장 분포 페이지와 같다.
 
-    분모는 🟢🟡🔴 — ⊘·⚫ 는 판정이 아니다(시장 페이지 비율은 ⊘ 까지 센다).
+    분모는 🟢🟡🔴 — ⊘·⚫ 는 판정이 아니다(시장 페이지의 판정 몫과 같은 분모).
     """
     market = market_counts(out)
     seen = 0

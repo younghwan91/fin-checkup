@@ -1,0 +1,16 @@
+{#
+  지표 하나의 시장 히스토그램(값 축)과 분포 밖 개수. `/market/` 패널과 `/m/<key>/` 가 함께 쓴다. 넘길 값: p(market.MarketPanel), bins.
+  ⊘·⚫·값 없이 판정은 축 위에 없다 — 개수만 글로. 회사 이름 없음.
+#}
+{% from "_signal.html" import mark %}
+{% if p.hist_svg %}
+<figure class="fc-hist">
+  {{ p.hist_svg }}
+  <figcaption class="fc-hint">값 축({{ p.hist.scale_name }}) · 막대 {{ bins }}개는 그려진 축에서 같은 폭 · 막대 높이 = 회사 수 · 막대 색 = 자기 업종 기준으로 받은 신호{% if p.band %} · 뒤 띠 = 일반 업종 경계값{% endif %}</figcaption>
+</figure>
+{% else %}
+<p class="fc-note">{% if p.dist.count %}값이 있는 회사가 {{ p.dist.count }}곳이라({{ min_peers }}곳 미만){% else %}값이 있는 회사가 없어{% endif %} 분포를 그리지 않습니다.</p>
+{% endif %}
+{% if p.outside %}
+<p class="fc-note">분포 밖 — {% for o in p.outside %}{% if o.key %}{{ mark(o.key) }}{% endif %}{{ o.text }} {{ "{:,}".format(o.count) }}곳{% if not loop.last %} · {% endif %}{% endfor %}. 축 위에 놓지 않습니다(데이터 없음은 0이 아닙니다).</p>
+{% endif %}

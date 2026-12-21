@@ -31,7 +31,13 @@ from fin_checkup.metrics.peers import MIN_PEERS, PeerPosition, PeerScope, PeerSt
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
 from fin_checkup.metrics.units import UNIT_SUSPECT_NOTE
 from fin_checkup.models import Financials
-from fin_checkup.presentation import JUDGED_FALLBACK, NO_DATA_TEXT, band_text, judged_reason, value_text
+from fin_checkup.presentation import (
+    JUDGED_FALLBACK,
+    NO_DATA_TEXT,
+    band_text,
+    judged_reason,
+    value_text,
+)
 from fin_checkup.service import Checkup
 from fin_checkup.theme import SIGNAL_COLORS
 
@@ -950,22 +956,6 @@ def _edge_labels(
     return placed
 
 
-@dataclass(frozen=True)
-class PeerStrip:
-    """대조군 분포 띠 — 그림과 그 옆에 적을 글자들."""
-
-    svg: Markup
-    #: "동종업계 34개사 분포" — 순위가 아니라 분포라는 걸 이름부터 말한다.
-    title: str
-    #: "가운데 50% 2.1% ~ 8.4% · 중앙값 4.3%"
-    spread_text: str
-    value_text: str
-    #: "가운데 50% 위" · "가운데 50% 안" · "가운데 50% 아래" (순위·백분위 없이 위치만)
-    position_text: str
-    #: 경계값 띠를 그렸는지 (⚪ 측정값 지표는 경계값이 없다).
-    has_band: bool
-
-
 def _near(v: float, lo: float, hi: float) -> bool:
     """v 가 [lo, hi] 에서 폭의 `_NEAR` 배 안쪽에 있는가.
 
@@ -1113,104 +1103,6 @@ def _box_and_whisker(
         f'<line class="fc-ch-median" x1="{x(median):.1f}" x2="{x(median):.1f}" '
         f'y1="{_DIST_Y - 9}" y2="{_DIST_Y + 9}"/>',
     ]
-
-
-def peer_strip(metric: Metric, stat: PeerStat | None, currency: str, chart_id: str) -> PeerStrip | None:
-    """한 지표의 대조군 분포(10·25·50·75·90 백분위수) 위에 이 회사 값을 찍은 띠.
-
-    ⊘·⚫ 이거나 값·분포가 없으면 None — 판정하지 않는 지표를 분포 위에 올리면 판정처럼 읽힌다.
-    순위·백분위 숫자는 쓰지 않는다. 경계값 띠는 `metric.band`(엔진이 실제로 쓴 것) 그대로.
-
-    Args:
-        metric: 이 회사의 지표 측정값.
-        stat: 대조군 분포. 없으면 None.
-        currency: 금액 통화.
-        chart_id: 페이지 안에서 겹치지 않는 그림 id.
-
-    Returns:
-        분포 띠, 그릴 수 없으면 None.
-    """
-    if (
-        stat is None
-        or metric.value is None
-        or metric.signal in (Signal.NOT_APPLICABLE, Signal.UNKNOWN)
-        or None in (stat.p10, stat.q1, stat.q3, stat.p90)
-    ):
-        return None
-    p10, q1, q3, p90, median = stat.p10, stat.q1, stat.q3, stat.p90, stat.median
-    band = metric.band
-    unit = metric.unit
-    value = metric.value
-
-    # 동떨어진 값 하나가 분포를 한 점으로 짜부라뜨리지 않게, 너무 먼 값은 끝에 붙이고 화살표로 표시한다.
-    lo, hi = p10, p90
-    if _near(value, lo, hi):
-        lo, hi = min(lo, value), max(hi, value)
-    # 경계값은 분포·이 회사 값 가까이 있거나 그 둘 사이에 있을 때만 범위에 넣는다 — 사이에 있는 선이
-    # 이 회사가 어느 구간에 떨어졌는지를 보여 준다. 나머지는 끝에 이름표로("경계 200% →").
-    edges = _band_edges(band)
-    kept = [e for e in edges if _near(e, lo, hi) or value < e < p10 or p90 < e < value]
-    lo, hi = min([lo, *kept]), max([hi, *kept])
-    if _near(value, lo, hi):
-        lo, hi = min(lo, value), max(hi, value)
-    lo, hi, x = _strip_scale(lo, hi)
-
-    title = f"{stat.scope.label} {stat.sample_size}개사 분포"
-    spread = (
-        f"가운데 50% {format_value(q1, unit, currency)} ~ {format_value(q3, unit, currency)}"
-        f" · 중앙값 {format_value(median, unit, currency)}"
-    )
-    mine = f"이 회사 {format_value(value, unit, currency)}"
-    cid = _esc(chart_id)
-    outer = f"{format_value(p10, unit, currency)} ~ {format_value(p90, unit, currency)}"
-    desc = f"{title}. 10~90% 구간 {outer}, {spread}. {mine}."
-
-    parts = _strip_open(cid, f"{metric.label} — {title}", desc)
-    if band is not None:
-        _draw_bands(parts, band, lo, hi, x, unit, currency)
-
-    parts.append(f'<g class="fc-ch-dist"><title>{_esc(title)}: {_esc(spread)}</title>')
-    parts += _box_and_whisker(x, p10, q1, median, q3, p90)
-    parts.append("</g>")
-
-    mx = x(value)
-    parts.append(f'<g class="fc-ch-mine"><title>{_esc(mine)}</title>')
-    if value < lo:
-        parts.append(f'<path class="fc-ch-marker" d="M{mx - 1:.1f},{_DIST_Y}l9,-6v12z"/>')
-    elif value > hi:
-        parts.append(f'<path class="fc-ch-marker" d="M{mx + 1:.1f},{_DIST_Y}l-9,-6v12z"/>')
-    else:
-        parts.append(f'<circle class="fc-ch-marker" cx="{mx:.1f}" cy="{_DIST_Y}" r="5"/>')
-    val_label = format_value(value, unit, currency)
-    anchor = "start" if mx < 55 else "end" if mx > STRIP_W - 55 else "middle"
-    parts.append(
-        f'<text class="fc-ch-mine-label" x="{mx:.1f}" y="{_DIST_Y - 12}" text-anchor="{anchor}">'
-        f"{_esc(val_label)}</text>"
-    )
-    parts.append("</g></svg>")
-    # 자리 말은 JSON `peer.position`·MCP·Streamlit 과 같은 함수에서 (q1·q3 가 있으니 None 이 아니다).
-    pos = peer_position(value, q1, q3).text
-    return PeerStrip(Markup("".join(parts)), title, spread, mine, pos, band is not None)
-
-
-def peer_strips(data: Checkup) -> dict[str, PeerStrip]:
-    """지표 key → 분포 띠. ⊘·⚫·대조군 없음은 빠진다.
-
-    Args:
-        data: 회사 진단 결과.
-
-    Returns:
-        지표 key → 분포 띠.
-    """
-    code = data.corp.stock_code or data.corp.corp_code
-    strips: dict[str, PeerStrip] = {}
-    for metric in data.result.metrics:
-        strip = peer_strip(
-            metric, data.peers.get(metric.key), data.result.currency, f"peer-{code}-{metric.key}"
-        )
-        if strip is not None:
-            strips[metric.key] = strip
-    return strips
 
 
 # ── 임베드 배지 ───────────────────────────────────────────────────
@@ -1957,13 +1849,25 @@ class _RulerAxis:
         return _RU_X0 + (t - self.lo) / (self.hi - self.lo) * (_RU_X1 - _RU_X0)
 
 
+#: 자 축의 몸통은 경계값·업종 가운데 50% 다. 이 회사·작년 값은 몸통에서 그 폭의 이 배 안에 있을 때만
+#: 축에 넣고, 더 멀면 끝 화살표로 둔다 — 한 값 때문에 경계 구간이 몇 px 로 눌리지 않게.
+_RU_REACH = 1.5
+#: 몸통 양쪽으로 업종 값 쪽을 더 보여 주는 한도(몸통 폭의 몫). 그 너머 업종 값은 "N곳 밖" 으로 센다(DS E2).
+_RU_PEER_ROOM = 0.25
+#: 그 밖 최소 여백(폭의 몫).
+_RU_PAD = 0.05
+
+
 def _ruler_axis(
     metric: Metric, peers: _RulerPeers | None, previous: float | None, currency: str
 ) -> _RulerAxis:
-    """자·덤벨의 축. 대조군이 있으면 그 범위가 몸통이고, 너무 먼 값은 넣지 않고 끝에 화살표로 둔다.
+    """자·덤벨의 축 — 경계값·업종 가운데 50%·이 회사 값을 담고, 나머지 업종 값은 잘라 끝에서 센다.
 
-    `peer_strip` 과 같은 규칙(`_NEAR`) — 이 회사·작년 값은 범위 가까이 있을 때만, 경계값은 가까이 있거나
-    이 회사와 대조군 사이에 있을 때만 범위에 넣는다. 대조군이 없으면 경계값·이 회사·작년을 모두 넣는다.
+    업종 값 꼬리(영업이익률 -600% 같은)에 맞추면 경계 0%~7% 가 몇 px 로 눌린다(R1 뒤 실데이터). 그래서
+    1) 몸통 = 경계값 + 업종 가운데 50%(사분위), 2) 이 회사·작년 값은 몸통 폭의 `_RU_REACH` 배 안이면 넣고
+    아니면 화살표, 3) 양쪽에 업종 값 범위 쪽으로 폭의 `_RU_PEER_ROOM` 까지 더 보여 주고(최소 `_RU_PAD`),
+    그 밖 업종 값은 "← N곳 밖" 으로 센다. 대조군 사분위가 없으면 경계값·이 회사·작년을 모두 넣는다.
+    같은 인자로 부르면 같은 축이다 — 자와 덤벨이 한 축을 쓴다.
 
     Args:
         metric: 이 회사 지표.
@@ -1974,35 +1878,40 @@ def _ruler_axis(
     Returns:
         축.
     """
-    band = _judged_band(metric)
-    edges = _band_edges(band)
+    edges = _band_edges(_judged_band(metric))
     marks = [v for v in (metric.value, previous) if v is not None]
+    middle = (
+        [peers.q1, peers.q3]
+        if peers is not None and peers.q1 is not None and peers.q3 is not None
+        else []
+    )
     span = peers.span() if peers is not None else None
-    every = [*edges, *marks, *(peers.values if peers else ()), *(span or ())]
+    every = [*edges, *marks, *middle, *(peers.values if peers else ()), *(span or ())]
     scale = _ruler_scale(metric.key, every, currency)
 
-    if span is None:
-        ts = [scale.t(v) for v in (*edges, *marks)] or [0.0]
-        lo, hi = min(ts), max(ts)
-    else:
-        lo, hi = scale.t(span[0]), scale.t(span[1])
-        tmarks = [scale.t(v) for v in marks]
-        for t in tmarks:
-            if _near(t, lo, hi):
-                lo, hi = min(lo, t), max(hi, t)
-        for e in edges:
-            te = scale.t(e)
-            between = any(min(t, lo) < te < max(t, hi) and not lo <= te <= hi for t in tmarks)
-            if _near(te, lo, hi) or between:
-                lo, hi = min(lo, te), max(hi, te)
-        for t in tmarks:
-            if _near(t, lo, hi):
-                lo, hi = min(lo, t), max(hi, t)
+    tmarks = [scale.t(v) for v in marks]
+    core = [scale.t(v) for v in (*edges, *middle)]
+    if not middle:
+        core += tmarks
+        tmarks = []
+    if not core:
+        core = [0.0]
+    lo, hi = min(core), max(core)
+    for t in tmarks:
+        reach = (hi - lo or max(abs(hi), 1.0)) * _RU_REACH
+        if lo - reach <= t <= hi + reach:
+            lo, hi = min(lo, t), max(hi, t)
     if hi - lo <= 1e-12:
         half = abs(hi) * 0.5 or 1.0
         lo, hi = lo - half, hi + half
-    pad = (hi - lo) * 0.06
-    return _RulerAxis(scale, lo - pad, hi + pad)
+    width = hi - lo
+    room, pad = width * _RU_PEER_ROOM, width * _RU_PAD
+    left = right = pad
+    extent = (peers.values[0], peers.values[-1]) if peers is not None and peers.values else span
+    if extent is not None:
+        left = max(pad, min(room, lo - scale.t(extent[0])))
+        right = max(pad, min(room, scale.t(extent[1]) - hi))
+    return _RulerAxis(scale, lo - left, hi + right)
 
 
 def _ru_mark(signal: Signal, x: float, y: float, r: float) -> str:
@@ -2075,7 +1984,7 @@ def _anchor(x: float, text: str) -> tuple[float, str]:
     return x, "middle"
 
 
-def _ru_open(cls: str, cid: str, title: str, desc: str, height: float) -> list[str]:
+def _ru_open(cls: str, cid: str, title: str, desc: str, height: float, width: int = RULER_W) -> list[str]:
     """그림 여는 태그와 제목·설명(값을 글로 다 적는다).
 
     Args:
@@ -2084,13 +1993,14 @@ def _ru_open(cls: str, cid: str, title: str, desc: str, height: float) -> list[s
         title: 제목.
         desc: 설명.
         height: viewBox 높이.
+        width: viewBox 폭.
 
     Returns:
         SVG 조각 셋.
     """
     c = _esc(cid)
     return [
-        f'<svg class="fc-ch fc-ru {cls}" viewBox="0 0 {RULER_W} {height:.0f}" role="img" '
+        f'<svg class="fc-ch fc-ru {cls}" viewBox="0 0 {width} {height:.0f}" role="img" '
         f'aria-labelledby="{c}-t {c}-d" xmlns="http://www.w3.org/2000/svg">',
         f'<title id="{c}-t">{_esc(title)}</title>',
         f'<desc id="{c}-d">{_esc(desc)}</desc>',
@@ -2639,3 +2549,326 @@ def spark5_svg(
     title = f"{metric.label} {years}"
     desc = f"{' · '.join(cell(p) for p in points)}. 경계값(올해 기준): {band_text(metric)}."
     return Markup("".join(_ru_open("fc-ru-spark5", chart_id, title, desc, SPARK_H) + body))
+
+
+# ── 시장 분포 (viz R5 · PLAN V4) ─────────────────────────────────────
+# 값 축 그림(히스토그램)과 개수 축 그림(판정 막대·100칸)은 모양을 다르게 한다(UX C5) — 하나는 "값이 어디에",
+# 하나는 "판정된 회사 몇 곳이". 지키는 것:
+# - 분포에는 값이 있는 회사만(`groups.Distribution.points`). ⊘·⚫·값 없이 판정·원화 아닌 금액은 축 위에 없다.
+# - 구간은 그려진 공간에서 같은 폭(DS E9). 축 종류는 지표마다(`RULER_SCALES`).
+# - 축은 1~99% 로 자르고, 선형 축은 사분위 범위 2.5배 안으로 더 좁힌다(목업 §8 — 영업이익률 1% 지점이
+#   −623% 라 몸통이 눌린다). 경계값은 늘 축 안. 축 밖은 지우지 않고 `under`·`over` 로 센다.
+# - 막대 색은 회사마다 자기 업종 기준으로 받은 실제 신호, 뒤 띠는 일반 업종 경계값.
+# - 회사 이름·종목코드·순위 없음. 개수 축 그림의 분모는 판정된 회사(🟢🟡🔴, PLAN §3).
+
+#: 히스토그램 구간 수(DE §3 A).
+HIST_BINS = 30
+#: 선형 축을 자르는 사분위 범위 배수. 회사가 `RULER_QUANTILE_DOTS_MIN` 미만이면 자르지 않는다
+#: (최솟값~최댓값, DS E2).
+HIST_IQR_FENCE = 2.5
+#: 막대를 쌓는 순서(아래부터). 그 밖 신호(⚫·⊘)는 분포에 들어오지 않는다.
+HIST_SIGNALS = (Signal.RED, Signal.YELLOW, Signal.GREEN, Signal.NEUTRAL)
+JUDGED_SIGNALS = (Signal.RED, Signal.YELLOW, Signal.GREEN)
+_SCALE_NAME = {"linear": "선형", "log": "로그", "symlog": "대칭 로그"}
+#: 그림 폭(viewBox). 카드 안 본문 폭(390px 화면에서 약 314px)에서 글자가 11px 아래로 줄지 않게 자보다 좁다.
+HIST_W = 310
+#: 그림 x 범위 — 폭 270 이라 구간 30개가 정수 폭(9)이다(좌표를 짧게).
+_HI_X0, _HI_X1 = 34.0, HIST_W - 6.0
+_HI_TOP, _HI_PLOT = 20.0, 104.0
+
+
+@dataclass(frozen=True)
+class Histogram:
+    """지표 하나의 시장 히스토그램 — 그려진 공간에서 같은 폭의 구간, 구간마다 신호별 회사 수."""
+
+    key: str
+    unit: str
+    scale: _Scale
+    #: 그려진 공간의 왼쪽·오른쪽 끝.
+    lo: float
+    hi: float
+    #: 신호 → 구간마다 회사 수(`HIST_BINS` 개).
+    counts: dict[Signal, tuple[int, ...]]
+    #: 축 왼쪽 밖·오른쪽 밖 회사 수(신호별).
+    under: dict[Signal, int]
+    over: dict[Signal, int]
+
+    @property
+    def n(self) -> int:
+        """그림에 센 회사 수(축 밖 포함) — 분포의 회사 수와 같다.
+
+        Returns:
+            구간 합 + 축 밖.
+        """
+        return sum(map(sum, self.counts.values())) + sum(self.under.values()) + sum(self.over.values())
+
+    @property
+    def edges(self) -> list[float]:
+        """구간 경계(값), `HIST_BINS` + 1 개.
+
+        Returns:
+            왼쪽 끝부터 오른쪽 끝까지.
+        """
+        w = (self.hi - self.lo) / HIST_BINS
+        return [self.scale.inv(self.lo + i * w) for i in range(HIST_BINS + 1)]
+
+    @property
+    def totals(self) -> list[int]:
+        """구간마다 회사 수(신호 합).
+
+        Returns:
+            `HIST_BINS` 개.
+        """
+        return [sum(c[i] for c in self.counts.values()) for i in range(HIST_BINS)]
+
+    @property
+    def scale_name(self) -> str:
+        """축 이름.
+
+        Returns:
+            "선형" · "로그" · "대칭 로그".
+        """
+        return _SCALE_NAME[self.scale.kind]
+
+    def to_json(self) -> dict[str, object]:
+        """`api/market/<key>.json` 의 `bins`.
+
+        Returns:
+            edges·counts·under·over — 신호 키는 `Signal.value`.
+        """
+        return {
+            "scale": self.scale.kind,
+            "linthresh": self.scale.linthresh if self.scale.kind == "symlog" else None,
+            "edges": [float(f"{e:.6g}") for e in self.edges],
+            "counts": {s.value: list(c) for s, c in self.counts.items()},
+            "under": {s.value: c for s, c in self.under.items()},
+            "over": {s.value: c for s, c in self.over.items()},
+        }
+
+
+def histogram(
+    key: str, unit: str, points: Sequence[tuple[float, Signal]], band: Band | None
+) -> Histogram | None:
+    """시장 히스토그램 — 축을 고르고 같은 폭 구간에 신호별로 센다.
+
+    Args:
+        key: 지표 key(축 종류).
+        unit: 단위.
+        points: (값, 신호) — 분포에 든 회사만(`Distribution.points`).
+        band: 뒤 띠로 그릴 경계값(일반 업종). 축이 늘 담는다.
+
+    Returns:
+        히스토그램, 회사가 `MIN_PEERS` 미만이면 None.
+    """
+    if len(points) < MIN_PEERS:
+        return None
+    edges = _band_edges(band)
+    scale = _ruler_scale(key, [*(v for v, _ in points), *edges], "KRW")
+    ts = sorted(scale.t(v) for v, _ in points)
+    lo, hi = ts[0], ts[-1]
+    if len(ts) >= RULER_QUANTILE_DOTS_MIN:
+        lo, hi = _quantile(ts, 0.01), _quantile(ts, 0.99)
+    if scale.kind == "linear" and len(ts) >= RULER_QUANTILE_DOTS_MIN:
+        q1, q3 = _quantile(ts, 0.25), _quantile(ts, 0.75)
+        fence = (q3 - q1) * HIST_IQR_FENCE
+        lo, hi = max(lo, q1 - fence), min(hi, q3 + fence)
+    if edges:
+        te = [scale.t(e) for e in edges]
+        lo, hi = min(lo, *te), max(hi, *te)
+        # 경계값이 축 끝에 딱 붙으면 그 바깥 구간 띠가 안 보인다 — 조금 비운다.
+        room = (hi - lo or 1.0) * 0.04
+        lo = lo - room if min(te) - lo < room else lo
+        hi = hi + room if hi - max(te) < room else hi
+    if hi - lo <= 1e-12:
+        lo, hi = lo - 1.0, hi + 1.0
+    width = (hi - lo) / HIST_BINS
+    counts = {s: [0] * HIST_BINS for s in HIST_SIGNALS}
+    under = dict.fromkeys(HIST_SIGNALS, 0)
+    over = dict.fromkeys(HIST_SIGNALS, 0)
+    for v, signal in points:
+        t = scale.t(v)
+        if t < lo:
+            under[signal] += 1
+        elif t > hi:
+            over[signal] += 1
+        else:
+            counts[signal][min(int((t - lo) / width), HIST_BINS - 1)] += 1
+    return Histogram(key, unit, scale, lo, hi, {s: tuple(c) for s, c in counts.items()}, under, over)
+
+
+def histogram_svg(hist: Histogram, *, label: str, band: Band | None, chart_id: str) -> Markup:
+    """경계 구간 띠 위 히스토그램(값 축). 막대 하나 = 같은 폭 구간, 높이 = 회사 수.
+
+    Args:
+        hist: 히스토그램.
+        label: 지표 이름.
+        band: 뒤 띠 경계값(일반 업종). None 이면 띠 없음(⚪).
+        chart_id: 페이지 안에서 겹치지 않는 그림 id.
+
+    Returns:
+        SVG.
+    """
+    lo_v, hi_v = hist.scale.inv(hist.lo), hist.scale.inv(hist.hi)
+
+    def x(v: float) -> float:
+        """값 → x(축 밖은 끝).
+
+        Args:
+            v: 값.
+
+        Returns:
+            viewBox 안 x.
+        """
+        t = min(max(hist.scale.t(v), hist.lo), hist.hi)
+        return _HI_X0 + (t - hist.lo) / (hist.hi - hist.lo) * (_HI_X1 - _HI_X0)
+
+    base = _HI_TOP + _HI_PLOT
+    body: list[str] = []
+    if band is not None:
+        for a, b, signal in _band_segments(band, lo_v, hi_v):
+            x0, x1 = x(a), x(b)
+            body.append(
+                f'<rect class="fc-ru-zone sig-{signal.value}" x="{x0:.1f}" y="{_HI_TOP:.0f}" '
+                f'width="{x1 - x0:.1f}" height="{_HI_PLOT:.0f}"/>'
+            )
+            name = f"{signal.label} 구간"
+            if x1 - x0 > _label_width(name) + 8:
+                body.append(
+                    f'<text class="fc-ch-x" x="{(x0 + x1) / 2:.1f}" y="{_HI_TOP - 6:.0f}" '
+                    f'text-anchor="middle">{name}</text>'
+                )
+    top = max(hist.totals) or 1
+    bw = (_HI_X1 - _HI_X0) / HIST_BINS
+    stack = [0] * HIST_BINS
+    for signal in HIST_SIGNALS:
+        # 막대마다 아래 왼쪽 모서리에서 상대 좌표로 — 같은 조각이 되풀이돼 압축이 잘 된다.
+        d: list[str] = []
+        at: tuple[float, float] | None = None
+        for i, c in enumerate(hist.counts[signal]):
+            if not c:
+                continue
+            x0 = _HI_X0 + i * bw + 1
+            y0 = round(base - stack[i] / top * _HI_PLOT, 1)
+            h = round(c / top * _HI_PLOT, 1) or 0.1
+            stack[i] += c
+            move = f"M{x0:g} {y0:g}" if at is None else f"m{x0 - at[0]:g} {round(y0 - at[1], 1):g}"
+            d.append(f"{move}v-{h:g}h{bw - 2:g}v{h:g}z")
+            at = (x0, y0)
+        if d:
+            body.append(f'<path class="fc-hb sig-{signal.value}" d="{"".join(d)}"/>')
+    body.append(
+        f'<line class="fc-hb-base" x1="{_HI_X0:.0f}" x2="{_HI_X1:.0f}" y1="{base:.0f}" y2="{base:.0f}"/>'
+    )
+    body.append(
+        f'<text class="fc-ch-x" x="{_HI_X0 - 4:.0f}" y="{_HI_TOP + 9:.0f}" text-anchor="end">{top:,}</text>'
+    )
+    body.append(f'<text class="fc-ch-x" x="{_HI_X0 - 4:.0f}" y="{base:.0f}" text-anchor="end">0</text>')
+    edges = _band_edges(band)
+    for e in edges:
+        xe = x(e)
+        body.append(
+            f'<line class="fc-ch-edge" x1="{xe:.1f}" x2="{xe:.1f}" y1="{_HI_TOP:.0f}" y2="{base + 3:.0f}"/>'
+        )
+    row = int(base + 15)
+    for cls, text, lx, anchor, ly in _edge_labels(
+        edges, lo_v, hi_v, x, hist.unit, "KRW", width=HIST_W, rows=(row, row + 13)
+    ):
+        body.append(f'<text class="{cls}" x="{lx:.1f}" y="{ly}" text-anchor="{anchor}">{_esc(text)}</text>')
+    under, over = sum(hist.under.values()), sum(hist.over.values())
+    lo_t, hi_t = format_value(lo_v, hist.unit, "KRW"), format_value(hi_v, hist.unit, "KRW")
+    left = f"← {under:,}곳 · {lo_t} 미만" if under else lo_t
+    right = f"{hi_t} 초과 · {over:,}곳 →" if over else hi_t
+    end_y = row + 28
+    body.append(f'<text class="fc-ru-out" x="{_HI_X0:.0f}" y="{end_y}">{_esc(left)}</text>')
+    body.append(
+        f'<text class="fc-ru-out" x="{_HI_X1:.0f}" y="{end_y}" text-anchor="end">{_esc(right)}</text>'
+    )
+    body.append("</svg>")
+    title = f"{label} — 상장사 {hist.n:,}곳의 값 분포"
+    shown = [s for s in HIST_SIGNALS if any(hist.counts[s]) or (band is not None and s in JUDGED_SIGNALS)]
+    names = "·".join(s.label for s in shown)
+    desc = [
+        f"{hist.scale_name} 축, 같은 폭 구간 {HIST_BINS}개, 막대 높이 = 회사 수",
+        f"축 {lo_t} ~ {hi_t}" + (f", 밖 왼쪽 {under:,}곳·오른쪽 {over:,}곳" if under or over else ""),
+        f"막대 색 = 받은 신호({names}), "
+        + ("뒤 띠 = 일반 업종 경계값" if band is not None else "경계값 없음"),
+    ]
+    parts = _ru_open("fc-hist", chart_id, title, ". ".join(desc) + ".", end_y + 6, HIST_W)
+    return Markup("".join(parts + body))
+
+
+def share_bar_svg(counts: dict[Signal, int], *, chart_id: str) -> Markup | None:
+    """판정 막대(개수 축) — 판정된 회사(🟢🟡🔴) = 100%, 위험·주의·정상 순서 고정(정렬 없음).
+
+    Args:
+        counts: 신호 → 회사 수.
+        chart_id: 그림 id.
+
+    Returns:
+        SVG, 판정된 회사가 없으면 None.
+    """
+    order = (Signal.RED, Signal.YELLOW, Signal.GREEN)
+    judged = sum(counts.get(s, 0) for s in order)
+    if not judged:
+        return None
+    body, x, w = [], 0.0, float(RULER_W)
+    active = [s for s in order if counts.get(s, 0)]
+    for i, s in enumerate(active):
+        seg = counts[s] / judged * w
+        gap = 2.0 if i < len(active) - 1 else 0.0
+        body.append(
+            f'<rect class="fc-share-seg sig-{s.value}" x="{x:.1f}" y="1" width="{max(seg - gap, 1):.1f}" '
+            f'height="14" rx="2"/>'
+        )
+        x += seg
+    body.append("</svg>")
+    desc = " · ".join(f"{s.label} {counts[s]:,}곳" for s in active)
+    parts = _ru_open("fc-share", chart_id, f"판정된 {judged:,}곳의 신호", desc + ".", 16)
+    return Markup("".join(parts + body))
+
+
+def waffle_cells(red: int, judged: int) -> int:
+    """100칸 가운데 위험 칸 수 — 반올림(나머지는 판정된 다른 칸). 1칸이 안 되면 0.
+
+    Args:
+        red: 🔴 회사 수.
+        judged: 판정된 회사 수.
+
+    Returns:
+        위험 칸 수(0~100).
+    """
+    return round(red / judged * 100) if judged else 0
+
+
+def waffle_svg(red: int, judged: int, *, chart_id: str) -> Markup | None:
+    """100칸(UI S4) — 한 칸 = 판정된 회사의 1%. 위험 칸은 신호색 ■, 나머지 판정 칸은 회색.
+
+    Args:
+        red: 🔴 회사 수.
+        judged: 판정된 회사 수.
+        chart_id: 그림 id.
+
+    Returns:
+        SVG. 위험 칸이 1칸도 안 되거나 판정된 곳이 100곳 미만이면(한 칸이 1곳도 안 된다) None — 문장으로만.
+    """
+    cells = waffle_cells(red, judged)
+    if not cells or judged < 100:
+        return None
+    # 칸마다 상대 좌표 — 같은 조각이 되풀이돼 압축이 잘 된다.
+    paths: dict[str, list[str]] = {"sig-red": [], "rest": []}
+    last: dict[str, tuple[int, int]] = {}
+    for i in range(100):
+        cls = "sig-red" if i < cells else "rest"
+        cx, cy = (i % 10) * 13, (i // 10) * 13
+        px, py = last.get(cls, (0, 0))
+        paths[cls].append(f"{'m' if cls in last else 'M'}{cx - px} {cy - py}h11v11h-11z")
+        last[cls] = (cx, cy)
+    body = [f'<path class="fc-wf {cls}" d="{"".join(d)}"/>' for cls, d in paths.items() if d]
+    body.append("</svg>")
+    c = _esc(chart_id)
+    parts = [
+        f'<svg class="fc-ch fc-wf-svg" viewBox="0 0 128 128" role="img" aria-labelledby="{c}-t" '
+        'xmlns="http://www.w3.org/2000/svg">',
+        f'<title id="{c}-t">판정된 {judged:,}곳을 100칸으로: 위험 {cells}칸</title>',
+    ]
+    return Markup("".join(parts + body))

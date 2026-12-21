@@ -85,10 +85,11 @@ async def test_every_path_is_a_get_on_a_file_the_build_wrote(out):
         "/search-index.json",
         "/build.json",
         "/api/market/history.json",
+        "/api/market/{metric}.json",
     } <= set(doc["paths"])
     for path, item in doc["paths"].items():
         assert set(item) == {"get"}, path
-        concrete = path.replace("{code}", SAMSUNG.stock_code).lstrip("/")
+        concrete = path.replace("{code}", SAMSUNG.stock_code).replace("{metric}", "debt_ratio").lstrip("/")
         assert (out / concrete).is_file(), path
         op = item["get"]
         assert op["operationId"] and op["responses"]["200"]["content"]
@@ -107,6 +108,8 @@ async def test_company_json_validates_strictly(out, corp):
         ("SearchIndex", "search-index.json"),
         ("BuildInfo", "build.json"),
         ("MarketHistory", "api/market/history.json"),
+        ("MarketMetric", "api/market/operating_margin.json"),
+        ("MarketMetric", "api/market/inventory_turnover.json"),
     ],
 )
 async def test_other_json_files_validate_strictly(out, name, rel):

@@ -22,7 +22,7 @@ from __future__ import annotations
 import statistics
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fin_checkup.format import format_money
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, MetricDef
@@ -30,6 +30,9 @@ from fin_checkup.metrics.peers import MIN_PEERS
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Signal
 from fin_checkup.site.context import CompanyEntry, Site
+
+#: 판정된 신호 — 시장 몫의 분모.
+JUDGED = (Signal.GREEN, Signal.YELLOW, Signal.RED)
 
 
 def peer_group_of(entry: CompanyEntry) -> str:
@@ -129,6 +132,29 @@ class Distribution:
     signals: tuple[SignalShare, ...]
     p10: float | None = None
     p90: float | None = None
+    #: 분포에 든 (값, 신호) — 시장 히스토그램(`charts.histogram`)이 쓴다. 신호는 회사마다 자기 업종 기준.
+    points: tuple[tuple[float, Signal], ...] = field(default=(), repr=False, compare=False)
+
+    @property
+    def judged(self) -> int:
+        """판정된 회사(🟢🟡🔴) 수 — 시장 몫의 분모(PLAN §3). ⊘·⚫·⚪ 는 따로 센다.
+
+        Returns:
+            🟢·🟡·🔴 회사 수의 합.
+        """
+        return sum(s.count for s in self.signals if s.signal in JUDGED)
+
+    def judged_percent(self, signal: Signal) -> float:
+        """판정된 회사 가운데 그 신호의 몫(%), 소수 첫째 자리. 판정된 회사가 없으면 0.
+
+        Args:
+            signal: 🟢·🟡·🔴 중 하나.
+
+        Returns:
+            비율(%).
+        """
+        count = next(s.count for s in self.signals if s.signal is signal)
+        return round(count / self.judged * 100, 1) if self.judged else 0.0
 
     @property
     def key(self) -> str:
@@ -192,7 +218,7 @@ def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
     Returns:
         분포와 뺀 회사 수, 신호별 비율.
     """
-    values: list[float] = []
+    points: list[tuple[float, Signal]] = []
     counts: Counter[Signal] = Counter()
     missing = judged_without_value = not_applicable = other_currency = 0
     for entry in entries:
@@ -204,15 +230,16 @@ def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
         counts[metric.signal] += 1
         if metric.signal is Signal.NOT_APPLICABLE:
             not_applicable += 1
+        elif metric.signal is Signal.UNKNOWN:
+            # 값이 계산돼도 엔진이 ⚫ 로 덮은 것(자본잠식 ROE 등)은 분포에 올리지 않는다 — ⚫ 는 축 위에 없다.
+            missing += 1
         elif metric.value is None:
-            if metric.signal is Signal.UNKNOWN:
-                missing += 1
-            else:
-                judged_without_value += 1
+            judged_without_value += 1
         elif metric.unit == MONEY and entry.checkup.result.currency != "KRW":
             other_currency += 1
         else:
-            values.append(metric.value)
+            points.append((metric.value, metric.signal))
+    values = [v for v, _ in points]
     total = len(entries)
     shares = tuple(
         SignalShare(s, counts[s], round(counts[s] / total * 100, 1) if total else 0.0) for s in SIGNAL_ORDER
@@ -238,6 +265,7 @@ def distribution(spec: MetricDef, entries: list[CompanyEntry]) -> Distribution:
         signals=shares,
         p10=p10,
         p90=p90,
+        points=tuple(points),
     )
 
 
@@ -245,7 +273,9 @@ _MARKET_MEMO: tuple[Site, dict[str, Distribution]] | None = None
 
 
 def market_distributions(site: Site) -> dict[str, Distribution]:
-    """지표 key → 시장 전체(이 빌드의 모든 회사) 분포. `/market/` 페이지와 같은 모집단·같은 계산.
+    """지표 key → 시장 전체 분포. `/market/`·`/m/<key>/`·`api/market/<key>.json`·회사 🔴 문장이 함께 쓴다.
+
+    모집단은 기준연도 숫자로 페이지가 생기는 회사(`site.current_companies`) — `/market/` 과 같은 수가 되게.
 
     회사 페이지마다 부르므로 같은 빌드(같은 Site 객체)에서는 한 번만 계산한다.
 
@@ -258,52 +288,9 @@ def market_distributions(site: Site) -> dict[str, Distribution]:
     global _MARKET_MEMO
     if _MARKET_MEMO is not None and _MARKET_MEMO[0] is site:
         return _MARKET_MEMO[1]
-    result = {d.key: d for d in distributions(site.companies)}
+    result = {d.key: d for d in distributions(site.current_companies)}
     _MARKET_MEMO = (site, result)
     return result
-
-
-@dataclass(frozen=True)
-class RedShare:
-    """한 지표가 🔴 인 상장사 수 — 이 회사의 🔴 가 흔한지 드문지. 순위가 아니라 시장 전체의 사실."""
-
-    #: 🔴 인 회사 수.
-    count: int
-    #: 모집단 회사 수 (`/market/` 의 분모와 같다 — ⊘·⚫ 회사도 센다).
-    total: int
-    #: count / total × 100, 소수 첫째 자리 (`/market/` 에 적힌 수 그대로).
-    percent: float
-
-    @property
-    def text(self) -> str:
-        """카드 한 줄.
-
-        Returns:
-            "이 지표가 위험인 곳: 상장사 2,642곳 중 1,573곳(59.5%)".
-        """
-        return f"이 지표가 위험인 곳: 상장사 {self.total:,}곳 중 {self.count:,}곳({self.percent}%)"
-
-    @property
-    def short(self) -> str:
-        """요약표 한 줄.
-
-        Returns:
-            "상장사의 59.5%가 위험".
-        """
-        return f"상장사의 {self.percent}%가 위험"
-
-
-def red_share(dist: Distribution) -> RedShare:
-    """분포의 🔴 비율.
-
-    Args:
-        dist: 시장 전체 분포.
-
-    Returns:
-        🔴 회사 수·모집단·비율.
-    """
-    red = next(s for s in dist.signals if s.signal is Signal.RED)
-    return RedShare(red.count, dist.total, red.percent)
 
 
 def distributions(entries: list[CompanyEntry]) -> list[Distribution]:
