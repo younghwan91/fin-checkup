@@ -25,7 +25,13 @@ from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.peers import PeerPosition, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.models import Financials
-from fin_checkup.presentation import band_text, metrics_by_category, recent_changes, summary_chips
+from fin_checkup.presentation import (
+    band_text,
+    metrics_by_category,
+    recent_changes,
+    sector_notice,
+    summary_chips,
+)
 from fin_checkup.service import Checkup, CheckupService
 from fin_checkup.storage import Cache, CacheLocked
 from fin_checkup.theme import (
@@ -467,7 +473,10 @@ def main() -> None:
         f"{data.result.sector.label} 기준</div>",
         unsafe_allow_html=True,
     )
-    if data.result.sector is not Sector.GENERAL:
+    if data.result.sector is Sector.GENERAL:
+        if notice := sector_notice(data):
+            st.info(notice)
+    else:
         label = data.result.sector.label
         st.info(
             f"이 기업은 **{label}**{ro(label)[len(label):]} 분류돼, 업종에 맞지 않는 지표는 "

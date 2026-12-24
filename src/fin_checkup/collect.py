@@ -161,6 +161,8 @@ class _Run:
     deadline: float | None
     #: 연달아 난 오류 수. 호출 하나가 성공하면 0 으로 돌아간다 (단계가 바뀌어도 이어 센다).
     errors_in_row: int = 0
+    #: 연간 재무 단계에서 실패한 조합 수. `summary.failed` 는 개황·분기 실패도 세서 '남음' 계산에 못 쓴다.
+    annual_failed: int = 0
 
     def fits(self, calls: int) -> bool:
         """호출을 이만큼 더 해도 예산 안인지 본다.
@@ -311,11 +313,13 @@ async def _collect_annual(run: _Run, pairs: list[tuple[CorpCode, int]], ttl: tim
         if not ask:
             summary.skipped += 1
             continue
+        failed_before = summary.failed
         fin = await run.attempt(
             f"{corp.corp_name} {year}",
             partial(run.service.get_financials, corp.corp_code, year, miss_ttl=ttl),
             calls=len(ask),
         )
+        run.annual_failed += summary.failed - failed_before
         if fin is _NO_RESULT:
             continue
         if fin is None:
@@ -404,6 +408,6 @@ async def collect(
     finally:
         await http.aclose()
         summary.calls = service.calls_made
-        done = summary.fetched + summary.empty + summary.skipped + summary.failed
+        done = summary.fetched + summary.empty + summary.skipped + run.annual_failed
         summary.remaining = max(0, summary.missing - done)
     return summary

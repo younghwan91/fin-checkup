@@ -251,6 +251,13 @@ def recent_changes(data: Checkup) -> RecentChanges | None:
     return RecentChanges(prior_year=prev.bsns_year, latest_year=latest.bsns_year, changes=changes)
 
 
+#: 기업개황(업종 코드)이 없으면 일반 기준으로 잰다. 말하지 않으면 은행의 부채비율 1,100% 가 그냥 🔴 로 보인다.
+UNKNOWN_SECTOR_NOTICE = (
+    "업종 정보를 받지 못해 일반 기준으로 판정했습니다. "
+    "은행·보험사 같은 금융회사라면 맞지 않는 지표가 있습니다."
+)
+
+
 def sector_notice(data: Checkup) -> str:
     """일반 업종이 아니면, 일부 지표를 ⊘ 로 두는 이유를 한 줄로.
 
@@ -258,11 +265,11 @@ def sector_notice(data: Checkup) -> str:
         data: 회사 진단 결과.
 
     Returns:
-        안내 문장, 일반 업종이면 빈 문자열.
+        안내 문장, 일반 업종이면 빈 문자열. 기업개황을 받지 못해 일반 기준으로 쟀으면 그 사실.
     """
     sector = data.result.sector
     if sector is Sector.GENERAL:
-        return ""
+        return "" if data.company is not None else UNKNOWN_SECTOR_NOTICE
     return (
         f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ⊘으로 표시하고 판정하지 않습니다. "
         "각 지표의 '대신 볼 것'을 참고하세요."

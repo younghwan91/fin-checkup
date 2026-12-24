@@ -639,7 +639,6 @@ async def test_quarter_batch_failure_moves_on_to_the_next_batch(
         "(key_accounts(1곳,2026,11014))"
     ]
     assert summary.fetched == 2, "분기 실패가 연간 수집을 막지 않는다"
-    # `remaining` 은 연간 조합에서 분기 실패까지 뺀다 (failed 를 단계 구분 없이 센다).
     assert summary.missing == 2 and summary.remaining == 0
 
 
@@ -658,7 +657,7 @@ async def test_bad_key_in_the_quarter_step_stops_before_the_next_quarter(
     assert summary.stopped == STOP_ERRORS
     assert multi.call_count == 1 and stmts.call_count == 0
     assert summary.quarter_reports == ["2026-11014"], "멈춘 뒤엔 다음 분기를 묻지 않는다"
-    assert summary.missing == 2 and summary.remaining == 1
+    assert summary.missing == 2 and summary.remaining == 2, "분기 실패는 연간 조합을 줄이지 않는다"
 
 
 @respx.mock

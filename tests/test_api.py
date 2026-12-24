@@ -427,3 +427,22 @@ def test_dart_failures_have_their_own_status_and_never_show_the_key(
 def test_quota_reset_is_the_next_kst_midnight():
     assert seconds_until_quota_reset(datetime(2026, 12, 24, 23, 0, tzinfo=KST)) == 3600
     assert seconds_until_quota_reset(datetime(2026, 12, 24, 0, 0, tzinfo=KST)) == 86400
+
+
+def test_missing_setup_is_not_reported_as_missing_data(client, cache, api_key):
+    """키가 없거나 회사 목록을 받은 적이 없는 서버가 '그런 회사·재무가 없다' 고 말하면 안 된다."""
+    other = CorpCode(corp_code="00000009", corp_name="미수집", stock_code="000009")
+    cache.save_corp_codes([SAMSUNG, KB, other])
+    resp = client.get("/checkup/000009", headers=auth(api_key))
+    assert resp.status_code == 404 and "인증키가 없어" in resp.json()["detail"]
+
+    cache.conn.execute("DELETE FROM corp_codes")
+    resp = client.get("/checkup/005930", headers=auth(api_key))
+    assert resp.status_code == 503 and "sync" in resp.json()["detail"]
+
+
+def test_an_unknown_sector_is_said_out_loud(client, cache, api_key):
+    assert client.get("/checkup/005930", headers=auth(api_key)).json()["sector_notice"] == ""
+    cache.conn.execute("DELETE FROM companies")
+    body = client.get("/checkup/005930", headers=auth(api_key)).json()
+    assert "업종 정보를 받지 못해" in body["sector_notice"]

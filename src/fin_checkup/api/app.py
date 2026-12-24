@@ -77,12 +77,17 @@ def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
         정한 회사.
 
     Raises:
-        HTTPException: 404(없음) 또는 409(모호함, `detail.candidates` 에 후보).
+        HTTPException: 404(없음), 409(모호함, `detail.candidates` 에 후보), 503(회사 목록을 받은 적이 없음).
     """
     found = state.service.resolve(query)
     if found.corp is not None:
         return found.corp
     if not found.candidates:
+        if state.cache.count_corp_codes() == 0:
+            raise HTTPException(
+                status_code=503,
+                detail="회사 목록이 아직 없습니다. 운영자가 `fin-checkup sync` 로 먼저 받아야 합니다.",
+            )
         raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
     raise HTTPException(
         status_code=409,
@@ -358,6 +363,8 @@ def create_app(
         Returns:
             캐시만 보는 이유(응답·404 문구에 그대로 싣는다), 또는 None.
         """
+        if not service.settings.has_api_key:
+            return "서버에 DART 인증키가 없어 캐시만 봤습니다."
         latest = default_fiscal_year() + 1
         if end_year > latest:
             return f"{end_year}년 사업보고서는 아직 나올 수 없어 DART 에 묻지 않고 캐시만 봤습니다."
