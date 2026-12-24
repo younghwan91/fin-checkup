@@ -210,3 +210,5 @@ def test_an_empty_refresh_does_not_wipe_the_company_lists(cache: Cache):
     assert cache.save_corp_codes([]) == 1
     assert cache.save_sec_tickers([]) == 1
     assert cache.find_cik("AAPL") is not None
+    cache.save_sec_tickers([("2", "BRK-B", "Berkshire")])
+    assert cache.find_cik("brk.b") == ("2", "Berkshire")

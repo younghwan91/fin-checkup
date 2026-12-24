@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from types import TracebackType
 from typing import Any, Protocol
@@ -295,6 +297,22 @@ def _retry_after(resp: httpx.Response) -> float | None:
         return None
 
 
+_LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
+_TAG = re.compile(r"</?[a-z]+>")
+
+
+def plain_text(message: str) -> str:
+    """텔레그램 HTML 메시지를 터미널에서 읽을 글로 — 링크는 '글자: 주소', 나머지 태그는 뺀다.
+
+    Args:
+        message: 텔레그램 HTML 메시지.
+
+    Returns:
+        태그 없는 글.
+    """
+    return html.unescape(_TAG.sub("", _LINK.sub(r"\2: \1", message)))
+
+
 class ConsoleNotifier:
     """토큰 없이 워커를 돌려볼 때 쓰는 채널. 터미널에 찍기만 한다."""
 
@@ -313,5 +331,5 @@ class ConsoleNotifier:
             언제나 True.
         """
         self.sent.append((chat_id, text))
-        print(f"\n─── to {chat_id} ───\n{text}\n")
+        print(f"\n─── to {chat_id} ───\n{plain_text(text)}\n")
         return True

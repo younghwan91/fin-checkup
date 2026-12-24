@@ -516,6 +516,23 @@ class Cache:
         ).fetchall()
         return [CorpCode(**dict(zip(_CORP_FIELDS, r, strict=True))) for r in rows]
 
+    def corps_with_statements(self, corp_codes: list[str]) -> set[str]:
+        """이 가운데 재무제표가 한 해라도 캐시에 있는 회사.
+
+        Args:
+            corp_codes: 볼 회사의 corp_code 목록.
+
+        Returns:
+            재무가 있는 corp_code 집합.
+        """
+        if not corp_codes:
+            return set()
+        marks = ", ".join(["?"] * len(corp_codes))
+        rows = self.conn.execute(
+            f"SELECT DISTINCT corp_code FROM statement_lines WHERE corp_code IN ({marks})", corp_codes
+        ).fetchall()
+        return {str(r[0]) for r in rows}
+
     def statement_years(self) -> list[int]:
         """재무제표가 캐시에 있는 사업연도들, 오름차순.
 
@@ -1353,13 +1370,13 @@ class Cache:
         """티커로 (cik, title)을 찾는다.
 
         Args:
-            ticker: 티커(대소문자·앞뒤 공백 무시).
+            ticker: 티커(대소문자·앞뒤 공백 무시). SEC 목록은 주식 종류를 '-' 로 적는다(BRK.B → BRK-B).
 
         Returns:
             (cik, title). 없으면 None.
         """
         row = self.conn.execute(
-            "SELECT cik, title FROM sec_tickers WHERE ticker = ?", [ticker.strip().upper()]
+            "SELECT cik, title FROM sec_tickers WHERE ticker = ?", [ticker.strip().upper().replace(".", "-")]
         ).fetchone()
         return None if row is None else (row[0], row[1])
 

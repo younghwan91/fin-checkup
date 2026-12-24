@@ -912,12 +912,14 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
     # DART 에서 받은 회사가 사이트에 없으면 사이트 링크를 내지 않는다 (없는 주소를 출처로 주지 않게).
     on_site = found.get("on_site", True) is not False
     page = info.get("page") or f"c/{code}/"
+    # 사이트는 최신 사업연도만 싣는다. 로컬 캐시의 지난 연도를 물었으면 그 페이지의 숫자는 이 답과 다르다.
+    past = source.mode == "local" and year is not None and year != (await source.build_info()).data.get("fiscal_year")
     site_sources = (
         [
             {"name": "fin-checkup 회사 페이지", "url": f"{source.base_url}{page}"},
             {"name": "fin-checkup 회사 JSON", "url": f"{source.base_url}api/c/{code}.json"},
         ]
-        if on_site and not live
+        if on_site and not live and not past
         else [{"name": "fin-checkup 회사 페이지 (최신 사업연도)", "url": f"{source.base_url}{page}"}]
         if on_site
         else []
@@ -1293,7 +1295,8 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
         fetched = await source.build_info()
         info = fetched.data if isinstance(fetched.data, dict) else {}
         site = {
-            "reachable": not fetched.stale,
+            # 로컬 모드의 build_info 는 내 DB 를 읽은 것이다 — 접속해 보지 않은 사이트를 '연결됨' 이라 하지 않는다.
+            "reachable": None if source.mode == "local" else not fetched.stale,
             "stale_copy": fetched.stale,
             "fiscal_year": info.get("fiscal_year"),
             "built_on": info.get("built_on"),
@@ -1321,7 +1324,7 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
         cache = {"path": str(db_path), "exists": bool(db_path and Path(db_path).is_file())}
 
     next_steps: list[str] = []
-    if not site["reachable"]:
+    if site["reachable"] is False and source.mode != "local":
         next_steps.append("공개 사이트에 연결하지 못했습니다 — 네트워크·프록시를 확인합니다.")
     if not settings.has_api_key:
         next_steps.append(
