@@ -49,7 +49,7 @@ def test_peer_position_edges_are_inclusive_like_the_site_strip():
 def test_json_peer_adds_the_distribution_and_position_and_keeps_old_fields():
     """정적 JSON 은 더하기만 한다 — 옛 필드(percentile 포함)는 그대로, p10·q1·q3·p90·position 이 붙는다."""
     m = metric("operating_margin", revenue=1000, operating_income=100)  # 10%
-    stat = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0])
+    stat = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0] * 2)
     doc = _peer(stat)
     old = {"scope", "scope_label", "sample_size", "median", "median_text", "percentile", "summary"}
     assert set(doc) == old | {"p10", "q1", "q3", "p90", "position"}
@@ -76,7 +76,7 @@ def test_json_peer_matches_the_published_openapi_schema_strictly():
     validator = Draft202012Validator(schema)
     for income in (-300, 30, 100, 500):
         m = metric("operating_margin", revenue=1000, operating_income=income)
-        stat = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0])
+        stat = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0] * 2)
         errors = list(validator.iter_errors(_peer(stat)))
         assert not errors, [e.message for e in errors]
     # 옛 JSON 에서 되살린 통계(분포 없음)도 같은 스키마에 맞는다 — 없는 값은 null.
