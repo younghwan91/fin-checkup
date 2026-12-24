@@ -304,9 +304,12 @@ class SelfDelta:
         if self.unit == MONEY:
             return f"{self._text(abs(self.current - self.previous))} {'늘어남' if up else '줄어듦'}"
         # 보이는 두 숫자의 차이로 — 0.5847 → 0.5884 를 "0.58 → 0.59 (0.00 높아짐)" 으로 쓰지 않는다.
-        gap = abs(round(self.current, 2) - round(self.previous, 2))
+        from fin_checkup.format import value_decimals
+
+        digits = max(value_decimals(self.current, self.band), value_decimals(self.previous, self.band))
+        gap = abs(round(self.current, digits) - round(self.previous, digits))
         unit = {"%": "%p", "배": ""}.get(self.unit, self.unit)
-        return f"{gap:,.2f}{unit} {'높아짐' if up else '낮아짐'}"
+        return f"{gap:,.{digits}f}{unit} {'높아짐' if up else '낮아짐'}"
 
     @property
     def direction_text(self) -> str:

@@ -262,3 +262,11 @@ def test_the_change_text_uses_the_same_digits_as_the_value():
     m = metric("interest_coverage", operating_income=99.917, interest_expense=100.0)
     delta = self_delta(m, 1.5)
     assert "0.999배" in delta.summary and "1.00배" not in delta.summary
+
+
+def test_a_change_across_the_threshold_is_not_written_as_zero():
+    """1.0004배 → 0.99917배가 "1.00배 → 0.999배 (0.00 낮아짐)" 으로 나갔다."""
+    from fin_checkup.metrics.peers import self_delta
+
+    m = metric("interest_coverage", operating_income=99.917, interest_expense=100.0)
+    assert self_delta(m, 1.0004).change_text == "0.001 낮아짐"

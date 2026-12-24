@@ -205,3 +205,7 @@ def test_browser_keeps_the_chosen_companies_when_the_network_fails(out):
         assert page.locator("thead .fc-compare-company a").all_text_contents() == ["삼성전자"]
         assert page.url.endswith("compare/?c=105560,005930")
         assert page.evaluate("localStorage.getItem('fin-checkup:compare')") == "105560,005930"
+        # 받지 못한 회사도 뺄 수 있다.
+        page.locator('button.fc-compare-remove[data-code="105560"]').click()
+        page.wait_for_function("document.querySelectorAll('thead .fc-compare-company').length === 1")
+        assert page.url.endswith("compare/?c=005930")

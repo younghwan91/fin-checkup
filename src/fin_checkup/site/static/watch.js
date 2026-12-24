@@ -475,7 +475,7 @@
         gone[item.code] = row[2];
         // 가져오기로 들어와 기준이 없는 항목은 처음 본 지금 상태를 기준으로 삼는다.
         if (company && !item.signals) {
-          item = snapshotOf(company, baselineDay(item, company, disclosures));
+          item = acknowledge(item, company, disclosures);
           current = add(current, item);
         } else if (company && item.name !== company.company.name) {
           item = Object.assign({}, item, { name: company.company.name });

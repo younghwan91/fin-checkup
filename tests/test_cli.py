@@ -261,6 +261,61 @@ def test_poll_exit_code_and_record(monkeypatch, tmp_path, days, failed, code, ma
         assert (cache.get_meta(LAST_POLL_KEY) != long_ago) is marked
 
 
+# ── 처음 쓰는 사람이 부딪힌 것 (2026-12-24) ─────────────────────────
+
+
+@pytest.mark.parametrize("argv", [
+    ["checkup", "005930", "--years", "0"], ["us", "AAPL", "--years", "-1"], ["poll", "--days", "-3"],
+])
+def test_out_of_range_numbers_are_refused(argv, capsys):
+    with pytest.raises(SystemExit) as stop:
+        cli.main(argv)
+    assert stop.value.code == 2 and "이상의 정수" in capsys.readouterr().err
+
+
+def test_an_empty_name_or_a_bad_ttl_is_one_line_not_a_traceback(monkeypatch, capsys):
+    monkeypatch.setattr(cli.settings, "dart_api_key", "")
+    monkeypatch.setenv("FIN_CHECKUP_MCP_CACHE_DIR", "off")
+    assert cli.main(["checkup", ""]) == 1
+    assert "종목코드를 넣어 주세요" in capsys.readouterr().out
+    monkeypatch.setenv("FIN_CHECKUP_MCP_TTL", "abc")
+    assert cli.main(["checkup", "005930"]) == 1
+    assert "FIN_CHECKUP_MCP_TTL" in capsys.readouterr().out
+
+
+def test_a_path_that_is_not_a_cache_is_one_line_not_a_traceback(monkeypatch, tmp_path, capsys):
+    bad = tmp_path / "notes.duckdb"
+    bad.write_text("not a database " * 500, encoding="utf-8")
+    monkeypatch.setattr(cli.settings, "fin_checkup_db_path", bad)
+    assert cli.main(["watch", "list"]) == 1
+    assert "캐시 파일을 열 수 없습니다" in capsys.readouterr().out
+
+
+def test_checkup_says_when_it_shows_an_older_year(monkeypatch, tmp_path, capsys):
+    from fin_checkup.models import AccountLine, CorpCode, FsDiv, RawStatements, ReportCode
+
+    db = tmp_path / "year.duckdb"
+    monkeypatch.setattr(cli.settings, "fin_checkup_db_path", db)
+    monkeypatch.setattr(cli.settings, "dart_api_key", "k" * 40)
+    with cli.Cache(db) as cache:
+        cache.save_corp_codes([CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930")])
+        cache.save_statements(RawStatements(
+            corp_code="00126380", bsns_year=2024, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS,
+            lines=[AccountLine(sj_div="BS", account_id="ifrs-full_Assets", account_nm="자산총계",
+                               thstrm_amount=10.0, ord=1)],
+        ))
+    real = cli.CheckupService.run
+
+    async def offline(self, corp, **kw):
+        return await real(self, corp, **{**kw, "allow_fetch": False})
+
+    monkeypatch.setattr(cli.CheckupService, "run", offline)
+    assert cli.main(["checkup", "005930", "--year", "2025"]) == 0
+    assert "2025 사업연도 재무제표를 찾지 못해 2024 사업연도" in capsys.readouterr().out
+    assert cli.main(["checkup", "005930", "--year", "2024"]) == 0
+    assert "찾지 못해" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(("argv", "token"), [(["poll", "--dry-run"], "1:T"), (["poll"], "")])
 def test_poll_preview_leaves_no_record(monkeypatch, tmp_path, argv, token):
     """미리보기·콘솔 출력이 발송으로 기록되면 그 공시는 영영 나가지 않는다."""

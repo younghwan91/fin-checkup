@@ -707,6 +707,14 @@ async def test_local_source_builds_the_same_schema_from_the_cache(tmp_path):
         assert out["recent_risk_disclosures"] is None and "로컬 모드" in out["disclosures_note"]
         old = await core.diagnose_company(src, "삼성전자", year=2023)
         assert old["fiscal_year"] == 2023
+        # 사이트에는 최신 연도만 있다 — 지난 연도 답의 출처로 그 JSON 을 대지 않는다.
+        assert [s["name"] for s in old["sources"] if "fin-checkup" in s["name"]] == [
+            "fin-checkup 회사 페이지 (최신 사업연도)"
+        ]
+        assert any(s["name"] == "fin-checkup 회사 JSON" for s in out["sources"])
+        status = await core.setup_status(src)
+        assert status["site"]["reachable"] is None, "접속해 보지 않은 사이트를 연결됐다고 하지 않는다"
+        assert not any("공개 사이트에 연결" in step for step in status["next_steps"])
 
 
 async def test_local_source_without_a_db_says_where_to_point():

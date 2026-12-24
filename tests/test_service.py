@@ -5,6 +5,7 @@ import pytest
 import respx
 
 from fin_checkup.config import Settings
+from fin_checkup.dart.client import DartError
 from fin_checkup.models import AccountLine, CorpCode, FsDiv, RawStatements, ReportCode
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache
@@ -658,6 +659,59 @@ def test_a_stock_code_with_a_letter_is_found(cache):
     assert service.resolve("0126z0").corp.corp_name == "삼성에피스홀딩스"
     assert service.resolve("ABC123").corp.corp_name == "ABC123전자", "코드가 없으면 이름으로 찾는다"
     assert service.resolve("999999").corp is None
+
+
+HYUNDAI = CorpCode(corp_code="00164742", corp_name="현대자동차", stock_code="005380")
+HYUNDAI_SEC = CorpCode(corp_code="00137997", corp_name="현대차증권", stock_code="001500")
+
+
+def test_a_known_short_name_beats_another_company_that_contains_it(service, cache):
+    """'현대차' 가 이름에 그 글자가 든 현대차증권으로 정해져, 다른 회사의 진단·관심종목 등록이 됐다."""
+    cache.save_corp_codes([HYUNDAI, HYUNDAI_SEC])
+    assert service.resolve("현대차").corp == HYUNDAI
+    assert service.search("현대차") == [HYUNDAI, HYUNDAI_SEC], "이름에 든 회사도 목록에는 남는다"
+    assert service.resolve("현대차증권").corp == HYUNDAI_SEC
+    assert service.resolve("현대").corp is None
+
+
+def test_a_letter_name_is_found_by_its_korean_reading(service, cache):
+    cache.save_corp_codes([
+        CorpCode(corp_code="00000001", corp_name="SKC", stock_code="011790"),
+        CorpCode(corp_code="00000002", corp_name="에스케이씨에스", stock_code="224020"),
+    ])
+    assert service.resolve("에스케이씨").corp.corp_name == "SKC"
+
+
+def test_an_exact_name_shared_with_a_delisted_company_picks_the_one_with_statements(service, cache):
+    old = CorpCode(corp_code="00126229", corp_name="삼성물산", stock_code="000830")
+    now = CorpCode(corp_code="00126380", corp_name="삼성물산", stock_code="028260")
+    cache.save_corp_codes([old, now])
+    assert service.resolve("삼성물산").corp is None, "가릴 근거가 없으면 정하지 않는다"
+    cache.save_statements(statements(2024, 1000.0))
+    assert service.resolve("삼성물산").corp == now
+    assert service.resolve("000830").corp == old, "종목코드로 물으면 그 회사"
+
+
+@respx.mock
+async def test_an_old_company_list_is_used_when_dart_is_down(service, cache, caplog):
+    cache.save_corp_codes([SAMSUNG])
+    cache.conn.execute("UPDATE corp_codes SET fetched_at = fetched_at - INTERVAL 30 DAY")
+    down = httpx.Response(200, json={"status": "800", "message": "점검"})
+    respx.get(f"{BASE}/corpCode.xml").mock(return_value=down)
+    assert await service.ensure_corp_codes(keep_old=True) == 0
+    assert "30일 전 목록" in caplog.text and service.resolve("삼성전자").corp == SAMSUNG
+    with pytest.raises(DartError):
+        await service.ensure_corp_codes()
+    cache.conn.execute("DELETE FROM corp_codes")
+    with pytest.raises(DartError):
+        await service.ensure_corp_codes(keep_old=True)
+
+
+def test_aliases_follow_a_refreshed_company_list(service, cache):
+    cache.save_corp_codes([HYUNDAI_SEC])
+    assert service.resolve("현대차").corp == HYUNDAI_SEC
+    cache.save_corp_codes([HYUNDAI, HYUNDAI_SEC])
+    assert service.resolve("현대차").corp == HYUNDAI
 
 
 async def test_a_cached_checkup_reads_its_history_in_one_query(cache, monkeypatch):

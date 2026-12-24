@@ -268,7 +268,7 @@ async def test_a_failed_company_list_refresh_is_tried_again(hybrid, web, monkeyp
 
     calls = []
 
-    async def flaky(self, force=False):
+    async def flaky(self, force=False, keep_old=False):
         calls.append(1)
         if len(calls) == 1:
             raise httpx.ConnectTimeout("slow")
@@ -417,3 +417,22 @@ def test_guide_never_contains_a_key_and_has_no_banned_phrases():
         assert find_outside_allowed(text) == [], text
         assert FAKE_KEY not in text
     assert find_outside_allowed(LIVE_NOTE) == []
+
+
+async def test_an_unknown_name_is_not_an_error_when_dart_is_down_but_a_list_exists(hybrid, web, monkeypatch):
+    """가진 회사 목록으로 '없다' 고 답할 수 있는데 이름마다 4번씩 다시 부르고 오류로 끝났다."""
+    from fin_checkup.models import CorpCode
+
+    cache = hybrid._open()
+    try:
+        cache.save_corp_codes([CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930")])
+        cache.conn.execute("UPDATE corp_codes SET fetched_at = fetched_at - INTERVAL 30 DAY")
+    finally:
+        cache.close()
+
+    async def down(self):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr("fin_checkup.service.DartClient.fetch_corp_codes", down)
+    assert await hybrid.refresh_companies() is True
+    assert await hybrid.refresh_companies() is False

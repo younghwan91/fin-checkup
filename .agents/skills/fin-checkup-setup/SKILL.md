@@ -65,7 +65,7 @@ metadata:
 
 ## 4. 확인 — 시험 진단
 
-1. MCP `setup_status()` — `site.reachable` 이 `true` 면 연결됨. `next_steps` 를 사용자에게 옮긴다.
+1. MCP `setup_status()` — `site.reachable` 이 `true` 면 연결됨(로컬 모드는 사이트를 쓰지 않아 `null`). `next_steps` 를 사용자에게 옮긴다.
 2. MCP `diagnose_company("005930")` 를 불러 `fin-checkup-diagnose` 스킬 규칙대로 몇 줄만 보여 준다: 지표마다 값·신호·계산식·경계값을
    함께, ⚫ 데이터 없음·⊘ 해당 없음은 그대로(⊘ 는 대신 볼 것과), 끝에 회사 페이지
    `https://younghwan91.github.io/fin-checkup/c/005930/` 와 면책 문구.

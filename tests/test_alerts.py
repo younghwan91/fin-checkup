@@ -515,3 +515,18 @@ async def test_a_non_json_reply_is_a_failure_not_an_exception(body):
         assert await notifier.send("1", "안녕") is False
         assert await notifier.get_updates() is None
         assert await notifier.me() is None
+
+
+async def test_the_console_shows_text_not_telegram_markup(capsys):
+    text = '🔴 <b>A&amp;B (005930)</b>\n🔗 <a href="https://dart.fss.or.kr/x?rcpNo=1">DART 원문 보기</a>'
+    await ConsoleNotifier().send("me", text)
+    out = capsys.readouterr().out
+    assert "A&B (005930)" in out and "DART 원문 보기: https://dart.fss.or.kr/x?rcpNo=1" in out
+    assert "<" not in out
+
+
+def test_a_preview_is_not_counted_as_sent():
+    from fin_checkup.alerts.worker import PollReport
+
+    assert "미리보기 2건" in PollReport(sent=2).summary(preview=True)
+    assert "발송 2건" in PollReport(sent=2).summary()

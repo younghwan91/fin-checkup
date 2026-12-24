@@ -310,6 +310,21 @@ def sector_notice(data: Checkup) -> str:
     )
 
 
+def year_notice(requested: int | None, shown: int) -> str:
+    """보려던 사업연도와 보여 주는 사업연도가 다를 때의 안내.
+
+    Args:
+        requested: 보려던 사업연도. None 이면 가장 최근 것을 달라는 뜻이라 안내가 없다.
+        shown: 실제로 보여 주는 사업연도.
+
+    Returns:
+        안내 문장, 같으면 빈 문자열.
+    """
+    if requested is None or requested == shown:
+        return ""
+    return f"{requested} 사업연도 재무제표를 찾지 못해 {shown} 사업연도 값을 보여 줍니다."
+
+
 # ── 머리 문장 (viz 레인 R3 · DA 틀 T0~T8) ─────────────────────────────
 #
 # 그림 위 굵은 한 줄과 그 아래 부제를 데이터에서 만든다 — 손으로 쓴 숫자 문장("2024 중앙값 63.5%")은 낡는다.

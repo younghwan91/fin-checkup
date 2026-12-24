@@ -467,3 +467,19 @@ def test_concurrent_checkups_do_not_share_the_same_remaining_quota(keyed_client,
     assert [fetch for fetch, _ in allowed] == [False, True]
     assert allowed[1][1] == 11, "도는 동안 최대 호출 수를 잡아 둔다"
     assert state.reserved_calls == 0, "실패해도 돌려놓는다"
+
+
+def test_a_year_without_a_report_is_said_not_swapped_silently(client, api_key):
+    asked = client.get("/checkup/005930", params={"year": 2025}, headers=auth(api_key)).json()
+    assert asked["bsns_year"] == 2024
+    assert asked["year_notice"] == "2025 사업연도 재무제표를 찾지 못해 2024 사업연도 값을 보여 줍니다."
+    same = client.get("/checkup/005930", params={"year": 2024}, headers=auth(api_key)).json()
+    assert same["year_notice"] == ""
+
+
+@pytest.mark.parametrize("code", ["005930", SAMSUNG.corp_code])
+def test_a_company_can_be_removed_with_the_code_it_was_added_with(client, api_key, code):
+    client.post("/watchlist/005930", headers=auth(api_key))
+    assert client.delete(f"/watchlist/{code}", headers=auth(api_key)).json() == {"removed": code}
+    assert client.get("/watchlist", headers=auth(api_key)).json() == []
+    assert client.delete(f"/watchlist/{code}", headers=auth(api_key)).status_code == 404

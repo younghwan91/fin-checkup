@@ -15,6 +15,7 @@ from datetime import datetime, time, timedelta
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Path as ApiPath
 from fastapi.responses import JSONResponse
 
 from fin_checkup import __version__
@@ -37,6 +38,7 @@ from fin_checkup.config import settings as default_settings
 from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.models import CorpCode
+from fin_checkup.presentation import year_notice
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache
 
@@ -412,6 +414,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=detail)
         out = CheckupOut.of(data)
         out.cache_only_reason = reason
+        out.year_notice = year_notice(end_year, out.bsns_year)
         return out
 
     @app.get("/watchlist", response_model=list[WatchItem], tags=["관심종목"])
@@ -430,15 +433,18 @@ def create_app(
         state.cache.add_watch(user_id, _resolve_or_raise(state, query))
         return list_watch(user_id, state)
 
-    @app.delete("/watchlist/{corp_code}", tags=["관심종목"])
+    @app.delete("/watchlist/{code}", tags=["관심종목"])
     def remove_watch(
-        corp_code: str,
+        code: str = ApiPath(description="corp_code(8자리) 또는 등록할 때 쓴 6자리 종목코드"),
         user_id: str = Depends(get_user_id),
         state: AppState = Depends(get_state),
     ):
-        removed = state.cache.remove_watch(user_id, corp_code)
-        if not removed:
+        # 등록은 종목코드로 되는데 해제가 corp_code 만 받으면 등록한 회사를 '등록돼 있지 않다' 고 하게 된다.
+        corp_code = next(
+            (c.corp_code for c in state.cache.list_watch(user_id) if c.stock_code == code.upper()), code
+        )
+        if not state.cache.remove_watch(user_id, corp_code):
             raise HTTPException(status_code=404, detail="등록돼 있지 않습니다.")
-        return JSONResponse({"removed": corp_code})
+        return JSONResponse({"removed": code})
 
     return app

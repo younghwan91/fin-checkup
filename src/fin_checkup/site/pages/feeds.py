@@ -250,7 +250,10 @@ def fiscal_year_end(quarter: LatestQuarter | None, year: int) -> date | None:
         return None
     end = quarter.prior_year_end
     # 2월 결산의 윤년(2/28 ↔ 2/29)을 넘기려고 다음 날에서 옮긴 뒤 하루를 뺀다.
+    # 윤년에 2/28 로 적은 공시는 다음 날이 2/29 라 다른 해로 옮길 수 없다 — 3/1 로 본다.
     after = end + timedelta(1)
+    if (after.month, after.day) == (2, 29):
+        after += timedelta(1)
     return after.replace(year=after.year + year - (quarter.bsns_year - 1)) - timedelta(1)
 
 

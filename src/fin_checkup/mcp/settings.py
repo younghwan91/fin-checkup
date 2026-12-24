@@ -63,11 +63,16 @@ class McpSettings(BaseModel):
             ValueError: `FIN_CHECKUP_MCP_TTL` 이 숫자로 읽히지 않을 때.
         """
         env = os.environ if env is None else env
+        raw_ttl = env.get("FIN_CHECKUP_MCP_TTL") or DEFAULT_TTL_SECONDS
+        try:
+            ttl = float(raw_ttl)
+        except ValueError:
+            raise ValueError(f"FIN_CHECKUP_MCP_TTL 은 초 단위 숫자여야 합니다: {raw_ttl!r}") from None
         return cls(
             source=(env.get("FIN_CHECKUP_MCP_SOURCE") or "").strip().lower(),
             base_url=env.get("FIN_CHECKUP_MCP_BASE_URL") or DEFAULT_BASE_URL,
             cache_dir=env.get("FIN_CHECKUP_MCP_CACHE_DIR") or "",
-            ttl=float(env.get("FIN_CHECKUP_MCP_TTL") or DEFAULT_TTL_SECONDS),
+            ttl=ttl,
             db_path=env.get("FIN_CHECKUP_DB_PATH") or "",
             xdg_cache_home=env.get("XDG_CACHE_HOME") or "",
         )
