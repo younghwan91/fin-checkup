@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
+from fin_checkup import cli
+from fin_checkup.alerts.scheduler import LAST_POLL_KEY
+from fin_checkup.alerts.worker import PollReport
 from fin_checkup.cli import main
-from fin_checkup.config import settings
+from fin_checkup.config import Settings, settings
 from fin_checkup.models import CorpCode
+from fin_checkup.sec.client import SecError
 from fin_checkup.storage import Cache
 
 
@@ -126,8 +131,13 @@ def test_us_checkup_still_runs_when_sic_lookup_fails(db, capsys):
     import httpx
 
     out = _run_us(db, capsys, httpx.Response(503))
-    assert "업종 정보 없음" in out
+    assert "업종을 확인하지 못함" in out, "장애를 'SEC 에 업종이 없다' 로 말하지 않는다"
     assert "🔴" in _line(out, "부채비율")  # 업종을 모르면 일반 기준 — 그 사실을 화면에 적는다
+
+
+def test_us_checkup_says_when_sec_has_no_sector(db, capsys):
+    out = _run_us(db, capsys, httpx.Response(200, json={"sic": ""}))
+    assert "업종 정보 없음" in out
 
 
 def _september_facts() -> dict:
@@ -210,3 +220,42 @@ def test_watch_add_with_the_exact_name_registers(db, capsys):
     _seed_samsung(db)
     assert main(["watch", "add", "삼성전자"]) == 0
     assert "등록: 삼성전자" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (httpx.ConnectTimeout("https://x/?crtfc_key=SECRETKEY"), "네트워크 오류"),
+        (SecError("티커 목록이 비어 있다"), "SEC 오류"),
+    ],
+)
+def test_outside_failures_end_in_one_line_not_a_traceback(monkeypatch, capsys, error, text):
+    async def failing(_args):
+        raise error
+
+    monkeypatch.setattr(cli, "cmd_sync", failing)
+    assert cli.main(["sync"]) == 1
+    out = capsys.readouterr().out
+    assert text in out and "SECRETKEY" not in out
+
+
+@pytest.mark.parametrize(
+    ("days", "failed", "code", "marked"), [(0, 0, 0, True), (0, 1, 1, True), (1, 0, 0, False)]
+)
+def test_poll_exit_code_and_record(monkeypatch, tmp_path, days, failed, code, marked):
+    """보내지 못한 알림이 있으면 1. `--days` 로 밀린 날보다 짧게 보면 마지막 확인 시각을 옮기지 않는다."""
+    db = tmp_path / "poll.duckdb"
+    long_ago = "2020-01-01T00:00:00"
+    with Cache(db) as cache:
+        cache.set_meta(LAST_POLL_KEY, long_ago)
+    monkeypatch.setattr(cli, "settings", Settings(
+        _env_file=None, dart_api_key="k", telegram_bot_token="1:T", fin_checkup_db_path=db,
+    ))
+
+    async def poll(self, days=1, today=None):
+        return PollReport(failed=failed)
+
+    monkeypatch.setattr(cli.AlertWorker, "poll", poll)
+    assert cli.main(["poll", *(["--days", str(days)] if days else [])]) == code
+    with Cache(db) as cache:
+        assert (cache.get_meta(LAST_POLL_KEY) != long_ago) is marked

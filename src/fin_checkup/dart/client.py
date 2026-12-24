@@ -12,7 +12,6 @@ import asyncio
 import io
 import json
 import logging
-import re
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable
@@ -36,6 +35,7 @@ from fin_checkup.models import (
     ReportCode,
 )
 from fin_checkup.quarter import KeyAccountRow
+from fin_checkup.redact import install_http_redaction
 
 logger = logging.getLogger(__name__)
 
@@ -82,43 +82,7 @@ NO_DATA_STATUSES = frozenset({"013"})
 #: 일별 호출 허용량 초과.
 QUOTA_STATUS = "020"
 
-_KEY_IN_URL = re.compile(r"(crtfc_key=)[^&\s'\"]+")
-
-
-class _MaskApiKey(logging.Filter):
-    """로그 한 줄에 crtfc_key 가 섞여 있으면 가린다.
-
-    httpx 는 INFO 레벨로 요청 URL 전체를 남긴다. 디버깅하려고 로깅 레벨을 올리는
-    순간 모든 호출마다 인증키가 로그에 찍힌다(약관 제19조). httpx·httpcore 로거에
-    달아 두면 어떤 핸들러로 가든 가려진 채 나간다.
-    """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        """레코드 메시지의 `crtfc_key=` 값을 `***` 로 바꾼다.
-
-        Args:
-            record: 로그 레코드. 키가 있으면 `msg`·`args` 를 가린 메시지로 바꿔 둔다.
-
-        Returns:
-            항상 True — 레코드를 버리지 않고 가린 채 내보낸다.
-        """
-        message = record.getMessage()
-        masked = _KEY_IN_URL.sub(r"\1***", message)
-        if masked != message:
-            record.msg = masked
-            record.args = ()
-        return True
-
-
-def _install_key_mask() -> None:
-    """httpx·httpcore 로거에 `_MaskApiKey` 필터를 한 번만 단다."""
-    for name in ("httpx", "httpcore"):
-        target = logging.getLogger(name)
-        if not any(isinstance(f, _MaskApiKey) for f in target.filters):
-            target.addFilter(_MaskApiKey())
-
-
-_install_key_mask()
+install_http_redaction()
 
 
 def _error_status(content: bytes) -> tuple[str, str]:
@@ -371,7 +335,7 @@ class DartClient:
 
         Raises:
             RateLimitExceeded: ZIP 대신 status 020 오류 응답이 왔을 때.
-            DartError: ZIP 대신 그 밖의 오류 응답이 왔을 때.
+            DartError: ZIP 대신 그 밖의 오류 응답이 왔거나 목록이 비었을 때.
             httpx.HTTPError: HTTP·전송 오류.
         """
         resp = await self._get("corpCode.xml", {})
@@ -399,6 +363,9 @@ class DartClient:
                     corp_eng_name=(item.findtext("corp_eng_name") or "").strip(),
                 )
             )
+        if not results:
+            # 빈 목록을 성공으로 돌려주면 부른 쪽이 "이미 최신" 이라고 말한다.
+            raise DartError("?", "고유번호 목록이 비어 있다", "corpCode.xml")
         logger.info("[dart] corp_code %d건 수신", len(results))
         return results
 

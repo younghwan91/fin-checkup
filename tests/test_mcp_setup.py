@@ -262,6 +262,26 @@ async def test_network_errors_never_carry_the_request_url(hybrid, web, monkeypat
     assert FAKE_KEY not in str(exc.value) and "ConnectError" in str(exc.value)
 
 
+async def test_a_failed_company_list_refresh_is_tried_again(hybrid, web, monkeypatch):
+    """첫 시도가 끊겼다고 재시작할 때까지 "맞는 상장사가 없습니다" 로 답하면 안 된다."""
+    from fin_checkup.service import CheckupService
+
+    calls = []
+
+    async def flaky(self, force=False):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ConnectTimeout("slow")
+        return 1
+
+    monkeypatch.setattr(CheckupService, "ensure_corp_codes", flaky)
+    with pytest.raises(SourceError):
+        await hybrid.refresh_companies()
+    assert await hybrid.refresh_companies() is True
+    assert await hybrid.refresh_companies() is False, "받은 뒤에는 다시 받지 않는다"
+    assert len(calls) == 2
+
+
 async def test_dart_mode_without_a_key_says_to_run_setup(web, tmp_path):
     src = DartLiveSource(
         SiteSource(SITE, cache_dir=None),

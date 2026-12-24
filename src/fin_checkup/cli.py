@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+import httpx
+
 from fin_checkup.alerts.bot import TelegramBot
 from fin_checkup.alerts.classify import Severity
 from fin_checkup.alerts.scheduler import AlertScheduler
@@ -39,8 +41,8 @@ from fin_checkup.metrics.engine import Category, Metric, checkup
 from fin_checkup.metrics.redflags import detect_red_flags
 from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
-from fin_checkup.presentation import band_text
-from fin_checkup.sec.client import SecClient
+from fin_checkup.presentation import band_text, sector_notice
+from fin_checkup.sec.client import SecClient, SecError
 from fin_checkup.service import CheckupService, Resolution
 from fin_checkup.storage import Cache, today_key
 from fin_checkup.storage.db import CacheLocked
@@ -245,6 +247,8 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
             data.red_flags,
             data.result.currency,
         )
+        if data.company is None:
+            print(f"\n{sector_notice(data)}")
     return 0
 
 
@@ -446,7 +450,7 @@ async def cmd_us(args: argparse.Namespace) -> int:
             cik, title = found
 
             history = await client.fetch_history(cik, end_year=args.year, years=args.years)
-            sic = await client.fetch_sic(cik) if history else None
+            sic, sic_known = await client.fetch_sic(cik) if history else (None, True)
 
     if not history:
         which = f"{args.year}년 " if args.year is not None else ""
@@ -458,7 +462,8 @@ async def cmd_us(args: argparse.Namespace) -> int:
     # 업종을 모르면 일반 기준으로 재되, 그 사실을 화면에 적는다.
     # 은행을 일반 기준으로 재면 부채비율이 🔴 가 된다(JPM 1,120%).
     sector = sector_for_sic(sic, latest)
-    sector_text = f"업종: {sector.label} (SIC {sic})" if sic else "업종 정보 없음 — 일반 기준으로 판정"
+    missing = "업종 정보 없음" if sic_known else "업종을 확인하지 못함(SEC 응답 오류)"
+    sector_text = f"업종: {sector.label} (SIC {sic})" if sic else f"{missing} — 일반 기준으로 판정"
     result = checkup(latest, prior, sector=sector)
 
     _print_checkup(
@@ -547,12 +552,13 @@ async def cmd_poll(args: argparse.Namespace) -> int:
         args: `poll` 하위 명령의 인자.
 
     Returns:
-        종료 코드. 인증키가 없으면 1.
+        종료 코드. 인증키가 없거나 보내지 못한 알림이 있으면 1.
     """
     if not settings.has_api_key:
         print("DART_API_KEY가 없습니다.")
         return 1
 
+    failed = 0
     notifier: Notifier
     if args.dry_run or not settings.has_telegram:
         if not args.dry_run:
@@ -582,15 +588,18 @@ async def cmd_poll(args: argparse.Namespace) -> int:
                 print("\n중지했습니다.")
         else:
             scheduler = AlertScheduler(cache, worker)
-            days = args.days if args.days else scheduler.lookback_days()
+            due = scheduler.lookback_days()
+            days = args.days if args.days else due
             report = await worker.poll(days=days)
-            if worker.record:
+            failed = report.failed
+            # `--days` 로 밀린 기간보다 짧게 봤으면 기록하지 않는다 — 안 본 날의 공시가 영영 사라진다.
+            if worker.record and days >= due:
                 scheduler.mark_polled()
             print(f"{days}일치 확인 — {report.summary()}")
 
     if isinstance(notifier, TelegramNotifier):
         await notifier.aclose()
-    return 0
+    return 1 if failed else 0
 
 
 async def cmd_bot(args: argparse.Namespace) -> int:
@@ -1377,6 +1386,13 @@ def main(argv: list[str] | None = None) -> int:
     except DartError as exc:
         # 트레이스백 대신 상태 코드와 메시지만. 키가 틀렸거나 한도를 넘은 건 코드 버그가 아니다.
         print(f"\nDART 오류: {exc}")
+        return 1
+    except SecError as exc:
+        print(f"\nSEC 오류: {exc}")
+        return 1
+    except httpx.HTTPError as exc:
+        # 예외 문구에는 인증키가 든 URL 이 섞일 수 있어 종류만 적는다.
+        print(f"\n네트워크 오류로 멈췄습니다({type(exc).__name__}). 잠시 뒤 다시 시도해주세요.")
         return 1
     except KeyboardInterrupt:
         print("\n중지했습니다.")

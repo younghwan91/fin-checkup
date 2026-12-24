@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import httpx
 import pytest
 import respx
@@ -7,7 +9,10 @@ from fastapi.testclient import TestClient
 
 from fin_checkup import __version__
 from fin_checkup.api import create_app
+from fin_checkup.api.app import seconds_until_quota_reset
+from fin_checkup.clock import KST
 from fin_checkup.config import Settings
+from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.models import AccountLine, Company, CorpCode, FsDiv, RawStatements, ReportCode
 from fin_checkup.storage import Cache
@@ -389,3 +394,76 @@ def test_checkup_does_not_ask_dart_for_impossible_years(keyed_client):
 def test_api_docs_version_comes_from_the_package():
     """OpenAPI 문서의 버전이 0.1.0 에 멈춰 있었다 — `fin_checkup.__version__` 한 곳에서."""
     assert create_app(run_worker=False).version == __version__
+
+
+# ── DART 쪽 실패 ──────────────────────────────────────────────────
+
+_REQUEST = httpx.Request("GET", "https://opendart.fss.or.kr/api/x.json?crtfc_key=SECRETKEY")
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RateLimitExceeded(), 503),
+        (DartError("800", "시스템 점검"), 502),
+        (httpx.HTTPStatusError("x?crtfc_key=SECRETKEY", request=_REQUEST,
+                               response=httpx.Response(500, request=_REQUEST)), 502),
+        (httpx.ConnectTimeout("crtfc_key=SECRETKEY", request=_REQUEST), 504),
+    ],
+)
+def test_dart_failures_have_their_own_status_and_never_show_the_key(
+    client, api_key, monkeypatch, error, expected
+):
+    async def failing(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(client.app.state.ctx.service, "run", failing)
+    resp = client.get("/checkup/005930", headers=auth(api_key))
+    assert resp.status_code == expected
+    assert "SECRETKEY" not in resp.text
+    assert ("Retry-After" in resp.headers) is (expected == 503)
+
+
+def test_quota_reset_is_the_next_kst_midnight():
+    assert seconds_until_quota_reset(datetime(2026, 12, 24, 23, 0, tzinfo=KST)) == 3600
+    assert seconds_until_quota_reset(datetime(2026, 12, 24, 0, 0, tzinfo=KST)) == 86400
+
+
+def test_missing_setup_is_not_reported_as_missing_data(client, cache, api_key):
+    """키가 없거나 회사 목록을 받은 적이 없는 서버가 '그런 회사·재무가 없다' 고 말하면 안 된다."""
+    other = CorpCode(corp_code="00000009", corp_name="미수집", stock_code="000009")
+    cache.save_corp_codes([SAMSUNG, KB, other])
+    resp = client.get("/checkup/000009", headers=auth(api_key))
+    assert resp.status_code == 404 and "인증키가 없어" in resp.json()["detail"]
+
+    cache.conn.execute("DELETE FROM corp_codes")
+    resp = client.get("/checkup/005930", headers=auth(api_key))
+    assert resp.status_code == 503 and "sync" in resp.json()["detail"]
+
+
+def test_an_unknown_sector_is_said_out_loud(client, cache, api_key):
+    assert client.get("/checkup/005930", headers=auth(api_key)).json()["sector_notice"] == ""
+    cache.conn.execute("DELETE FROM companies")
+    body = client.get("/checkup/005930", headers=auth(api_key)).json()
+    assert "업종 정보를 받지 못해" in body["sector_notice"]
+
+
+def test_concurrent_checkups_do_not_share_the_same_remaining_quota(keyed_client, cache, monkeypatch):
+    """가드는 기다리기 전에 본다. 잡아 두지 않으면 동시 요청이 모두 같은 잔량을 보고 한도를 넘긴다."""
+    client, key, _ = keyed_client
+    state = client.app.state.ctx
+    allowed = []
+
+    async def run(corp, end_year, years, allow_fetch):
+        allowed.append((allow_fetch, state.reserved_calls))
+        raise DartError("800", "점검")
+
+    monkeypatch.setattr(state.service, "run", run)
+    used, quota = state.service.dart_budget()
+    state.reserved_calls = quota - used - 5
+    client.get("/checkup/005930?years=5", headers=auth(key))
+    state.reserved_calls = 0
+    client.get("/checkup/005930?years=5", headers=auth(key))
+    assert [fetch for fetch, _ in allowed] == [False, True]
+    assert allowed[1][1] == 11, "도는 동안 최대 호출 수를 잡아 둔다"
+    assert state.reserved_calls == 0, "실패해도 돌려놓는다"

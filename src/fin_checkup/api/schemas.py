@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.metrics.engine import MONEY, CheckupResult, Metric
 from fin_checkup.metrics.redflags import RedFlag
+from fin_checkup.presentation import sector_notice
 from fin_checkup.service import Checkup
 
 
@@ -103,6 +104,8 @@ class CheckupOut(BaseModel):
     market: str | None = None
     sector: str
     sector_label: str
+    #: 업종 때문에 판정하지 않은 지표가 있거나, 업종을 몰라 일반 기준으로 쟀을 때의 안내. 없으면 빈 문자열.
+    sector_notice: str = ""
     bsns_year: int
     currency: str
     metrics: list[MetricOut]
@@ -131,6 +134,7 @@ class CheckupOut(BaseModel):
             market=data.company.market.value if data.company and data.company.market else None,
             sector=result.sector.value,
             sector_label=result.sector.label,
+            sector_notice=sector_notice(data),
             bsns_year=result.bsns_year,
             currency=result.currency,
             metrics=[MetricOut.of(m) for m in result.metrics],

@@ -406,7 +406,7 @@ async def test_fetch_tickers(client: SecClient):
 @respx.mock
 async def test_user_agent_header_is_sent(client: SecClient):
     route = respx.get("https://www.sec.gov/files/company_tickers.json").mock(
-        return_value=httpx.Response(200, json={})
+        return_value=httpx.Response(200, json={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"}})
     )
     await client.fetch_tickers()
     assert "test@example.com" in route.calls.last.request.headers["user-agent"]
@@ -544,10 +544,28 @@ async def test_fetch_sic(client: SecClient):
     url = "https://data.sec.gov/submissions/CIK0000019617.json"
     with respx.mock:
         respx.get(url).mock(return_value=httpx.Response(200, json={"sic": "6021", "name": "JPM"}))
-        assert await client.fetch_sic("19617") == "6021"
+        assert await client.fetch_sic("19617") == ("6021", True)
     with respx.mock:
         respx.get(url).mock(return_value=httpx.Response(200, json={"sic": ""}))
-        assert await client.fetch_sic("19617") is None
+        assert await client.fetch_sic("19617") == (None, True), "SEC 에 업종이 없는 회사"
     with respx.mock:
         respx.get(url).mock(return_value=httpx.Response(404))
-        assert await client.fetch_sic("19617") is None
+        assert await client.fetch_sic("19617") == (None, False)
+
+
+async def test_an_unreadable_sic_reply_is_unknown_not_an_exception(client: SecClient):
+    url = "https://data.sec.gov/submissions/CIK0000019617.json"
+    with respx.mock:
+        respx.get(url).mock(return_value=httpx.Response(200, text="<html>maintenance</html>"))
+        assert await client.fetch_sic("19617") == (None, False)
+
+
+@pytest.mark.parametrize("body", ["{}", "<html>maintenance</html>"])
+async def test_an_empty_or_unreadable_ticker_list_is_an_error(client: SecClient, body):
+    """빈 목록을 받아들이면 모든 티커가 '찾지 못했습니다' 가 된다."""
+    with respx.mock:
+        respx.get("https://www.sec.gov/files/company_tickers.json").mock(
+            return_value=httpx.Response(200, text=body)
+        )
+        with pytest.raises(SecError):
+            await client.fetch_tickers()
