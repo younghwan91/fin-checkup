@@ -55,8 +55,6 @@ class Checkup:
     result: CheckupResult
     red_flags: list[RedFlag]
     history: list[Financials]
-    #: 캐시에만 의존해 만들어졌는지 (DART 호출 없이).
-    from_cache_only: bool = True
     #: 지표 key → 대조군 분포(동종업계 우선, 없으면 전체 상장사).
     peers: dict[str, PeerStat] = field(default_factory=dict)
     #: 지표 key → 작년의 자기 자신과 견준 결과.
@@ -419,7 +417,6 @@ class CheckupService:
         Returns:
             건강검진 결과. 재무가 한 해도 없으면 None.
         """
-        had_cache = self.cache.get_statements(corp.corp_code, end_year) is not None
         history = await self.load_history(
             corp.corp_code, end_year, years, allow_fetch=allow_fetch
         )
@@ -450,7 +447,6 @@ class CheckupService:
                 market=company.market if company and company.market is not None else Market.OTHER,
             ),
             history=history,
-            from_cache_only=had_cache,
             peers=self.peer_comparison(company, result, latest.bsns_year),
             deltas=self.self_comparison(result, prior, sector),
         )
