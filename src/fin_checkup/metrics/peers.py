@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from fin_checkup.metrics.engine import MONEY, Metric
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import Band, Signal
 
 #: 이보다 표본이 적으면 중앙값을 내지 않는다. 3개사 평균은 평균이라 부르기 어렵다.
 MIN_PEERS = 5
@@ -90,6 +90,10 @@ def _json_number(value: float | None) -> float | None:
     return round(value, 6)
 
 
+#: 업종 안 자리를 말할 최소 표본(DS E1). 그보다 작으면 다섯에 하나꼴로 자리 판정이 표본 우연으로 뒤집힌다.
+POSITION_MIN_PEERS = 10
+
+
 @dataclass(frozen=True)
 class PeerStat:
     """한 지표의 대조군 분포."""
@@ -141,8 +145,10 @@ class PeerStat:
         """이 회사 값이 가운데 50% 위·안·아래 중 어디인가.
 
         Returns:
-            자리, 값이나 사분위가 없으면 None.
+            자리. 값이나 사분위가 없거나 표본이 `POSITION_MIN_PEERS` 보다 작으면 None.
         """
+        if self.sample_size < POSITION_MIN_PEERS:
+            return None
         return peer_position(self.value, self.q1, self.q3)
 
     @property
@@ -219,6 +225,8 @@ class SelfDelta:
     currency: str = "KRW"
     #: `previous` 를 잰 신호. 작년 보고서의 신호를 옆에 두면 재작성된 회사에서 "-0.16% … 주의" 가 된다.
     previous_signal: Signal | None = None
+    #: 판정한 경계값. 지표 값과 같은 자릿수로 적는다 — 0.99917 이 한쪽에선 0.999배, 다른 쪽에선 1.00배였다.
+    band: Band | None = None
 
     @property
     def unchanged(self) -> bool:
@@ -229,7 +237,7 @@ class SelfDelta:
         """
         if self.unit == MONEY:
             return self.current == self.previous
-        return f"{self.previous:.2f}" == f"{self.current:.2f}"
+        return self._text(self.previous) == self._text(self.current)
 
     @property
     def improved(self) -> bool | None:
@@ -251,11 +259,9 @@ class SelfDelta:
         Returns:
             값 문자열.
         """
-        from fin_checkup.format import format_money
+        from fin_checkup.format import format_value
 
-        if self.unit == MONEY:
-            return format_money(value, self.currency)
-        return f"{value:,.2f}{self.unit}"
+        return format_value(value, self.unit, self.currency, self.band)
 
     @property
     def before_text(self) -> str:
@@ -358,6 +364,7 @@ def self_delta(
         unit=metric.unit,
         currency=currency,
         previous_signal=previous_signal,
+        band=metric.band,
     )
 
 

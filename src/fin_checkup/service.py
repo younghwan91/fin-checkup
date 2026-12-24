@@ -7,6 +7,7 @@ UI(Streamlit)와 향후 FastAPI가 공통으로 쓰는 진입점. 여기까지�
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -202,10 +203,11 @@ class CheckupService:
         keyword = keyword.strip()
         if not keyword:
             return []
-        # 6자리 숫자면 종목코드로 본다.
-        if keyword.isdigit() and len(keyword) == 6:
-            found = self.cache.find_by_stock_code(keyword)
-            return [found] if found else []
+        # 6자리면 종목코드로 먼저 본다. 새로 나오는 코드에는 영문이 섞인다(0126Z0). 숫자만이면 이름일 수 없다.
+        if re.fullmatch(r"(?=.*[0-9])[0-9A-Za-z]{6}", keyword):
+            found = self.cache.find_by_stock_code(keyword.upper())
+            if found or keyword.isdigit():
+                return [found] if found else []
         return self.cache.search_by_name(keyword, limit)
 
     def resolve(self, keyword: str) -> Resolution:

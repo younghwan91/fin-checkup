@@ -19,13 +19,21 @@ from fin_checkup.metrics.engine import (
     BREAK_EVEN_NOTE,
     METRIC_DEFS,
     MONEY,
+    ZERO_TURNOVER_BASE_NOTE,
     Category,
     CheckupResult,
     Metric,
     checkup,
     comparison_base,
 )
-from fin_checkup.metrics.peers import PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
+from fin_checkup.metrics.peers import (
+    POSITION_MIN_PEERS,
+    PeerPosition,
+    PeerScope,
+    PeerStat,
+    SelfDelta,
+    peer_position,
+)
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SEVERITY, Band, Signal
 
@@ -105,6 +113,22 @@ def value_text(metric: Metric, currency: str = "KRW") -> str:
     return format_metric(metric, currency)
 
 
+def excluded_by_sector(metric: Metric) -> bool:
+    """업종 때문에 판정하지 않는 ⊘ 인가. 분모가 0 이라 ⊘ 인 회전율은 업종 탓이 아니다.
+
+    Args:
+        metric: 지표.
+
+    Returns:
+        업종에 맞지 않아 경계값을 대지 않은 지표면 True.
+    """
+    return (
+        metric.signal is Signal.NOT_APPLICABLE
+        and metric.band is None
+        and not metric.note.endswith(ZERO_TURNOVER_BASE_NOTE)
+    )
+
+
 def band_text(metric: Metric) -> str:
     """판정 경계값을 한 줄로. 왜 이 색인지 감추지 않는다.
 
@@ -114,7 +138,7 @@ def band_text(metric: Metric) -> str:
     Returns:
         경계값 문장(⊘·경계값 없는 지표는 그 사실).
     """
-    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+    if excluded_by_sector(metric):
         return "이 업종에는 판정 기준을 적용하지 않음 — 아래 '대신 볼 것' 참고."
     if metric.band is None:
         return "절대 기준 없음 — 추이와 업종 비교로 판단할 항목."
@@ -152,7 +176,7 @@ def band_short(metric: Metric) -> str:
     Returns:
         "정상 7% 이상 · 주의 0% 이상" 같은 글자(⊘·경계값 없는 지표는 그 사실).
     """
-    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+    if excluded_by_sector(metric):
         return "이 업종엔 적용 안 함"
     band = metric.band
     if band is None:
@@ -570,10 +594,6 @@ def position_phrase(position: PeerPosition) -> str:
         PeerPosition.WITHIN: "가운데 50% 안",
         PeerPosition.BELOW: "가운데 50%보다 아래",
     }[position]
-
-
-#: 업종 안 자리를 말할 최소 표본(DS E1). 그보다 작으면 다섯에 하나꼴로 자리 판정이 표본 우연으로 뒤집힌다.
-POSITION_MIN_PEERS = 10
 
 
 def _peer_sentence(peer: PeerStat, metric: Metric, currency: str, group: str) -> str | None:

@@ -86,7 +86,7 @@ def test_json_peer_matches_the_published_openapi_schema_strictly():
 
 def test_why_sentence_uses_the_position_not_a_rank():
     m = metric("operating_margin", revenue=1000, operating_income=150)  # 15%
-    stat = peer_stats(m, [1.0, 2.0, 3.0, 4.0, 5.0])
+    stat = peer_stats(m, [1.0, 2.0, 3.0, 4.0, 5.0] * 2)
     text = why_color(m, stat)
     assert "가운데 50% 위" in text
     assert not RANK.search(text), text
@@ -95,15 +95,15 @@ def test_why_sentence_uses_the_position_not_a_rank():
 def test_streamlit_summary_line_counts_positions_not_quartile_ranks():
     from fin_checkup.app import summary_verdict
 
-    peers = [1.0, 2.0, 3.0, 4.0, 5.0]
+    peers = [1.0, 2.0, 3.0, 4.0, 5.0] * 2
     stats = {
         key: peer_stats(metric(key, revenue=1000, operating_income=income, net_income=income), peers)
         for key, income in (("operating_margin", 500), ("net_margin", 30))
     }
-    stats["roe"] = PeerStat("roe", median=3.0, sample_size=5, q1=2.0, q3=4.0, value=1.0)
+    stats["roe"] = PeerStat("roe", median=3.0, sample_size=10, q1=2.0, q3=4.0, value=1.0)
     line = summary_verdict(SimpleNamespace(peers=stats))
     assert line == (
-        "동종업계 5개사와 비교 · 견줄 수 있는 3개 지표 중 가운데 50% 위 1개 · 안 1개 · 아래 1개"
+        "동종업계 10개사와 비교 · 견줄 수 있는 3개 지표 중 가운데 50% 위 1개 · 안 1개 · 아래 1개"
     )
     assert not RANK.search(line)
 
