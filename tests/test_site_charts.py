@@ -11,21 +11,16 @@ import pytest
 from hub_seed import KB, SAMSUNG, seed_site_cache
 
 from fin_checkup.disclaimer import DISCLAIMER
-from fin_checkup.metrics.engine import MONEY, Category, Metric
+from fin_checkup.metrics.engine import Category, Metric
 from fin_checkup.metrics.peers import PeerScope, PeerStat, peer_stats
 from fin_checkup.metrics.signals import Band, Signal
 from fin_checkup.site.build import build_site, collect_companies
 from fin_checkup.site.charts import (
     Gap,
-    TrendPoint,
-    TrendSeries,
-    _tick_text,
     badge_label,
     badge_svg,
     dist_strip_svg,
-    nice_ticks,
     trend_series,
-    trend_svg,
 )
 from fin_checkup.storage import Cache
 
@@ -48,16 +43,6 @@ async def checkups(cache):
 def parse(svg: str) -> ET.Element:
     """잘 짜인 XML 이어야 한다 — 이스케이프가 새면 여기서 깨진다."""
     return ET.fromstring(str(svg))
-
-
-def series(values: list[float | None], label: str = "매출액", unit: str = MONEY) -> TrendSeries:
-    points = tuple(
-        TrendPoint(2020 + i, v, f"{v}")
-        if v is not None
-        else TrendPoint(2020 + i, None, "⚫ 데이터 없음", Gap.NO_YEAR)
-        for i, v in enumerate(values)
-    )
-    return TrendSeries("revenue", label, unit, "KRW", points)
 
 
 # ── 추이 데이터 ───────────────────────────────────────────────────
@@ -91,102 +76,6 @@ async def test_ratio_that_is_not_applicable_for_the_sector_is_not_drawn(checkups
 
 
 # ── SVG ───────────────────────────────────────────────────────────
-
-
-def test_trend_svg_is_accessible_and_uses_css_classes_only():
-    root = parse(trend_svg(series([None, None, 1.1e14, 1.2e14, 9e13]), "t1"))
-    assert root.get("role") == "img"
-    assert root.get("aria-labelledby") == "t1-t t1-d"
-    assert root.find(f"{SVG}title").get("id") == "t1-t"
-    desc = root.find(f"{SVG}desc").text
-    assert "2020년 ⚫ 데이터 없음" in desc and "2024년" in desc
-    text = str(trend_svg(series([1.0, 2.0]), "t2"))
-    assert "style=" not in text and "<script" not in text, "CSP 가 막는 인라인 스타일·스크립트 없음"
-    assert 'fill="#' not in text, "색은 CSS 변수(클래스)로 — 다크 모드가 따라오게"
-
-
-def test_each_year_has_a_hover_title():
-    root = parse(trend_svg(series([1.0, None, 3.0]), "t"))
-    years = root.findall(f"{SVG}g")
-    assert len(years) == 3
-    assert all(g.find(f"{SVG}title") is not None for g in years)
-    assert "2021년 매출액: ⚫ 데이터 없음" in years[1].find(f"{SVG}title").text
-
-
-def test_gap_years_draw_a_labelled_empty_slot_and_no_bar():
-    root = parse(trend_svg(series([None, 5.0, None, 7.0, None]), "t"))
-    bars = root.findall(f".//{SVG}path[@class='fc-ch-bar']")
-    gaps = root.findall(f".//{SVG}rect[@class='fc-ch-gap']")
-    assert len(bars) == 2 and len(gaps) == 3
-    marks = [t.text for t in root.iter(f"{SVG}text") if t.get("class") == "fc-ch-gap-mark"]
-    assert marks == ["⚫"] * 3
-    words = [t.text for t in root.iter(f"{SVG}text") if t.get("class") == "fc-ch-gap-text"]
-    assert words == ["데이터", "없음"] * 3
-
-
-def test_not_applicable_gap_is_labelled_differently():
-    s = TrendSeries(
-        "debt_ratio",
-        "부채비율",
-        "%",
-        "KRW",
-        (TrendPoint(2023, None, "⊘ 해당 없음", Gap.NOT_APPLICABLE), TrendPoint(2024, 80.0, "80.00%")),
-    )
-    root = parse(trend_svg(s, "t"))
-    words = [t.text for t in root.iter(f"{SVG}text") if t.get("class", "").startswith("fc-ch-gap")]
-    assert words == ["⊘", "해당", "없음"]
-
-
-def test_all_missing_still_renders_every_slot_as_a_gap():
-    root = parse(trend_svg(series([None] * 5), "t"))
-    assert not root.findall(f".//{SVG}path")
-    assert len(root.findall(f".//{SVG}rect[@class='fc-ch-gap']")) == 5
-
-
-def _bar_extent(path: str) -> tuple[float, float]:
-    # "M{x},{y_zero}V{...}" — 시작 y 가 기준선, 꼭짓점 y 들 중 기준선에서 먼 쪽이 끝.
-    import re
-
-    ys = [float(n) for n in re.findall(r"[,V](-?\d+\.\d)", path)]
-    return ys[0], (min(ys) if min(ys) < ys[0] else max(ys))
-
-
-def test_negative_values_grow_down_from_the_zero_line():
-    root = parse(trend_svg(series([3.0e11, -2.0e11]), "t"))
-    zero = root.find(f".//{SVG}line[@class='fc-ch-zero']")
-    y_zero = float(zero.get("y1"))
-    up, down = root.findall(f".//{SVG}path[@class='fc-ch-bar']")
-    assert _bar_extent(up.get("d"))[0] == pytest.approx(y_zero, abs=0.1)
-    assert _bar_extent(up.get("d"))[1] < y_zero
-    assert _bar_extent(down.get("d"))[1] > y_zero
-
-
-def test_only_the_latest_year_gets_a_direct_value_label():
-    root = parse(trend_svg(series([1.0e12, 2.0e12, 3.5e12]), "t"))
-    labels = [t.text for t in root.iter(f"{SVG}text") if t.get("class") == "fc-ch-value"]
-    assert labels == ["3.5조"]
-
-
-def test_text_is_escaped():
-    nasty = '<script>alert("x")</script> & "따옴표"'
-    s = series([1.0, None], label=nasty)
-    text = str(trend_svg(s, 'id"><script>'))
-    assert "<script>" not in text
-    root = parse(text)
-    assert nasty in root.find(f"{SVG}title").text
-
-
-@pytest.mark.parametrize(
-    ("lo", "hi"),
-    [(0, 1.0), (0, 3.1e14), (-2e11, 3e11), (-5.0, -1.0), (0, 0), (12.3, 456.7)],
-)
-def test_nice_ticks_cover_the_range_and_include_zero(lo, hi):
-    ticks = nice_ticks(lo, hi)
-    assert 0 in ticks
-    assert ticks[0] <= min(lo, 0) and ticks[-1] >= max(hi, 0)
-    assert 2 <= len(ticks) <= 6
-    steps = {round(b - a, 6) for a, b in zip(ticks, ticks[1:], strict=False)}
-    assert len(steps) == 1
 
 
 # ── 페이지 ─────────────────────────────────────────────────────────
@@ -338,13 +227,6 @@ async def test_build_writes_a_badge_per_company_and_an_embed_snippet(cache, tmp_
     )
 
 
-def test_foreign_currency_tick_suffix():
-    assert _tick_text(2e9, MONEY, 1e9, "십억 JPY") == "2B"
-    assert _tick_text(2e6, MONEY, 1e6, "백만 CNY") == "2M"
-    assert _tick_text(2e3, MONEY, 1e3, "천 달러") == "2K"
-
-
-
 def _digest(svg) -> str:
     return hashlib.sha256(str(svg).encode()).hexdigest()[:16]
 
@@ -393,49 +275,3 @@ def test_market_strip_labels_use_the_body_precision():
 
 # ── 추이 그림의 경계값 점선 (분석 보고 5) ───────────────────────────
 # 비율 칸에 경계값 선이 없어 신호가 왜 바뀌었는지 그림에서 보이지 않았다.
-
-
-def ratio_series(values, band):
-    s = series(values, label="영업이익률", unit="%")
-    return dataclasses.replace(s, key="operating_margin", band=band)
-
-
-def dashed(svg):
-    return [ln for ln in parse(svg).iter(f"{SVG}line") if ln.get("class") == "fc-ch-band-line"]
-
-
-def test_ratio_trend_draws_the_engine_band_as_dashed_lines():
-    svg = trend_svg(ratio_series([3.0, 5.0, 9.0, 12.0, 4.0], MARGIN_BAND), "t")
-    lines = dashed(svg)
-    assert len(lines) == 2, "정상 7% · 주의 0% 두 줄"
-    titles = [t.text for ln in lines for t in ln.iter(f"{SVG}title")]
-    assert titles == ["경계값 0%", "경계값 7%"]
-
-
-def test_far_band_is_not_forced_into_the_trend_scale():
-    """값이 0.1~0.3 인데 경계값 300 을 넣으면 막대가 한 줄로 짜부라진다 — 멀면 그리지 않고 캡션이 말한다."""
-    svg = trend_svg(ratio_series([0.1, 0.2, 0.3, 0.25, 0.2], Band(good=300, warn=200)), "t")
-    assert dashed(svg) == []
-
-
-def test_amount_trend_and_neutral_metrics_have_no_band_lines():
-    assert dashed(trend_svg(series([1e12, 2e12, 3e12]), "t")) == []
-    assert dashed(trend_svg(ratio_series([1.0, 2.0], None), "t")) == []
-
-
-async def test_company_trend_panels_carry_band_lines_and_say_so(checkups):
-    from fin_checkup.site.charts import trend_panels
-
-    panels = {p.series.key: p for p in trend_panels(checkups[SAMSUNG.stock_code])}
-    assert panels["operating_margin"].band_note == "점선: 경계값 0%·7%"
-    assert dashed(panels["operating_margin"].svg)
-    assert panels["revenue"].band_note == "" and not dashed(panels["revenue"].svg)
-
-
-def test_ratio_trend_latest_label_matches_the_card_precision():
-    """추이 그림의 최신 값 4.4% 와 카드의 4.44% — 같은 값은 같은 모양으로."""
-    texts = [
-        t.text for t in parse(trend_svg(ratio_series([3.0, 4.4449], MARGIN_BAND), "t")).iter(f"{SVG}text")
-        if t.get("class") == "fc-ch-value"
-    ]
-    assert texts == ["4.44%"]

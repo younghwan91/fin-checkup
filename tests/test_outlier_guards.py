@@ -152,7 +152,7 @@ def _checkup_data(history: list[Financials]):
 
 
 def test_trend_takes_the_jump_year_off_the_axis_but_keeps_the_reported_text():
-    from fin_checkup.site.charts import Gap, trend_series, trend_svg
+    from fin_checkup.site.charts import Gap, amount_strip, trend_series
 
     marked = mark_unit_suspects(reports(y2022=1e6))
     data = _checkup_data([marked[y] for y in sorted(marked)])
@@ -162,8 +162,8 @@ def test_trend_takes_the_jump_year_off_the_axis_but_keeps_the_reported_text():
     assert "73,260" in points[2022].text and "단위 확인" in points[2022].text
     assert points[2021].restated is None, "×10⁶ 보고서의 전기 열은 재작성이 아니다"
     assert revenue.has_unit_check
-    svg = str(trend_svg(revenue, "t"))
-    assert "단위" in svg and "확인" in svg
+    svg = next(row for row in amount_strip(data) if row.key == "revenue").svg
+    assert svg.count("fc-amt-gap") >= 1 and "단위 확인" in svg, "×10⁶ 해는 막대 대신 빈 칸과 이유"
     margin = next(s for s in trend_series(data) if s.key == "operating_margin")
     assert {p.year: p.gap for p in margin.points}[2022] is None, "비율 추이는 그대로 그린다"
 
