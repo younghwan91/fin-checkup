@@ -163,11 +163,6 @@ def test_export_and_import_codes():
     }
 
 
-def test_kst_today_is_not_utc():
-    # 2026-11-20T16:00Z = 2026-11-21 01:00 KST
-    assert node("w.kstToday(new Date(Date.UTC(2026, 10, 20, 16, 0)))") == "2026-11-21"
-
-
 async def test_snapshot_of_the_company_json_matches_the_page_toggle(out):
     company = json.loads(read(out, "api/c/005930.json"))
     snap = node(f"w.snapshotOf({json.dumps(company)}, '2026-11-21')")

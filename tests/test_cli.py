@@ -294,3 +294,19 @@ def test_backfill_covers_the_base_year_and_the_years_before(db, capsys):
     with Cache(db) as cache:
         counts = {y: cache.metric_values_count(y) for y in (2022, 2023, 2024)}
     assert counts[2022] == 0 and counts[2023] > 0 and counts[2024] > 0
+
+
+def test_watch_add_without_a_company_list_says_so(db, capsys):
+    """키 없이 처음 쓰는 사람에게 "그런 상장기업이 없다" 고 하면 안 된다."""
+    assert main(["watch", "add", "005930"]) == 1
+    out = capsys.readouterr().out
+    assert "회사 목록이 아직 없습니다" in out and "찾지 못했습니다" not in out
+
+
+def test_the_env_example_sets_nothing_until_edited():
+    """빈 `DART_API_KEY=` 가 켜져 있으면 복사하는 순간 사용자 설정 파일에 저장한 키가 꺼진다."""
+    from pathlib import Path
+
+    from dotenv import dotenv_values
+
+    assert dotenv_values(Path(__file__).parents[1] / ".env.example") == {}

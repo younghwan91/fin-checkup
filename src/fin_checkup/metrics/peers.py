@@ -217,6 +217,8 @@ class SelfDelta:
     higher_is_better: bool | None
     unit: str = ""
     currency: str = "KRW"
+    #: `previous` 를 잰 신호. 작년 보고서의 신호를 옆에 두면 재작성된 회사에서 "-0.16% … 주의" 가 된다.
+    previous_signal: Signal | None = None
 
     @property
     def unchanged(self) -> bool:
@@ -330,7 +332,10 @@ class SelfDelta:
 
 
 def self_delta(
-    metric: Metric, previous_value: float | None, currency: str = "KRW"
+    metric: Metric,
+    previous_value: float | None,
+    currency: str = "KRW",
+    previous_signal: Signal | None = None,
 ) -> SelfDelta | None:
     """지표 하나의 전년 대비. 어느 한쪽이라도 없으면 None.
 
@@ -338,6 +343,7 @@ def self_delta(
         metric: 올해 지표.
         previous_value: 작년 값.
         currency: 금액 지표에 쓸 통화.
+        previous_signal: 작년 값을 잰 신호.
 
     Returns:
         전년 대비 결과, 값이 모자라면 None.
@@ -351,6 +357,7 @@ def self_delta(
         higher_is_better=metric.band.higher_is_better if metric.band else None,
         unit=metric.unit,
         currency=currency,
+        previous_signal=previous_signal,
     )
 
 

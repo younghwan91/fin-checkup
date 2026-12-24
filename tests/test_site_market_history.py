@@ -117,7 +117,7 @@ def test_unknown_companies_count_only_as_unknown_never_as_zero():
         *[_entry(_metric(spec, float(v), Signal.GREEN)) for v in (100, 200, 300, 400, 500)],
     ]
     dist = distribution(spec, entries)
-    site = SimpleNamespace(built_on=date(2026, 12, 21), year=2025, snapshot=None, companies=entries)
+    site = SimpleNamespace(built_on=date(2026, 12, 21), year=2025, snapshot=None, current_companies=entries)
     row = history_row(site, [dist], "abc123")
     assert row["signals"]["debt_ratio"] == {
         "green": 5,
@@ -135,7 +135,7 @@ def test_too_few_values_give_a_null_median_not_zero():
     spec = next(d for d in engine.METRIC_DEFS if d.key == "debt_ratio")
     entries = [_entry(_metric(spec, None, Signal.UNKNOWN)) for _ in range(9)]
     entries.append(_entry(_metric(spec, 50.0, Signal.GREEN)))
-    site = SimpleNamespace(built_on=date(2026, 12, 21), year=2025, snapshot=None, companies=entries)
+    site = SimpleNamespace(built_on=date(2026, 12, 21), year=2025, snapshot=None, current_companies=entries)
     row = history_row(site, [distribution(spec, entries)], None)
     assert row["median"]["debt_ratio"] is None
     assert row["signals"]["debt_ratio"]["unknown"] == 9
