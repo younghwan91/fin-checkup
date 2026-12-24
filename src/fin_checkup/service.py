@@ -56,8 +56,6 @@ class Checkup:
     result: CheckupResult
     red_flags: list[RedFlag]
     history: list[Financials]
-    #: 캐시에만 의존해 만들어졌는지 (DART 호출 없이).
-    from_cache_only: bool = True
     #: 지표 key → 대조군 분포(동종업계 우선, 없으면 전체 상장사).
     peers: dict[str, PeerStat] = field(default_factory=dict)
     #: 지표 key → 작년의 자기 자신과 견준 결과.
@@ -323,13 +321,17 @@ class CheckupService:
         """
         # DART 전체 재무제표는 2015 사업연도부터 제공된다.
         start = max(2015, end_year - years + 1)
+        # 해마다 따로 읽으면 회사 하나에 쿼리가 열다섯 번 나간다 — 진단 시간의 절반이었다(2026-12-24 측정).
+        cached = self.cache.get_statements_range(corp_code, start - 2, end_year + 2)
+        reports = {year: normalize_statements(raw) for year, raw in cached.items()}
         collected: dict[int, Financials] = {}
         for year in range(start, end_year + 1):
-            fin = await self.get_financials(corp_code, year, allow_fetch=allow_fetch)
+            fin = reports.get(year)
+            if fin is None and allow_fetch:
+                fin = await self.get_financials(corp_code, year)
             if fin is not None:
                 collected[year] = fin
-        context = self._cached_reports(corp_code, [*range(start - 2, start), end_year + 1, end_year + 2])
-        marked = mark_unit_suspects({**context, **collected})
+        marked = mark_unit_suspects({**reports, **collected})
         return [marked[year] for year in sorted(collected)]
 
     def _cached_reports(self, corp_code: str, years: list[int]) -> dict[int, Financials]:
@@ -417,7 +419,6 @@ class CheckupService:
         Returns:
             건강검진 결과. 재무가 한 해도 없으면 None.
         """
-        had_cache = self.cache.get_statements(corp.corp_code, end_year) is not None
         history = await self.load_history(
             corp.corp_code, end_year, years, allow_fetch=allow_fetch
         )
@@ -448,7 +449,6 @@ class CheckupService:
                 market=company.market if company and company.market is not None else Market.OTHER,
             ),
             history=history,
-            from_cache_only=had_cache,
             peers=self.peer_comparison(company, result, latest.bsns_year),
             deltas=self.self_comparison(result, prior, sector),
         )
@@ -620,7 +620,6 @@ class CheckupService:
         corp_codes: list[str],
         bsns_year: int,
         sector: Sector,
-        exclude: str = "",
     ) -> dict[str, list[float]]:
         """대조군의 지표 값 모음.
 
@@ -634,12 +633,11 @@ class CheckupService:
             corp_codes: 대조군 회사의 corp_code 목록.
             bsns_year: 사업연도.
             sector: 미리 계산한 값이 없을 때, 업종을 모르는 회사에 쓸 업종.
-            exclude: 대조군에서 뺄 corp_code.
 
         Returns:
             지표 key → 대조군 값 목록.
         """
-        precomputed = self.cache.peer_metric_values(corp_codes, bsns_year, exclude=exclude)
+        precomputed = self.cache.peer_metric_values(corp_codes, bsns_year)
         if precomputed:
             return precomputed
 
@@ -647,8 +645,6 @@ class CheckupService:
         before = self.cache.get_statements_bulk(corp_codes, bsns_year - 1)
         after = self.cache.get_statements_bulk(corp_codes, bsns_year + 1)
         for code, raw in self.cache.get_statements_bulk(corp_codes, bsns_year).items():
-            if code == exclude:
-                continue
             known = _neighbours(code, bsns_year, raw, before, after)
             fin = self._marked_year(code, bsns_year, known)[bsns_year]
             # 대조군 회사는 자기 업종 기준으로 잰다(backfill 과 같다). 보는 회사의 기준을 들이대면

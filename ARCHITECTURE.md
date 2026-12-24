@@ -30,7 +30,7 @@ CLI·Streamlit·FastAPI·MCP 서버·정적 사이트(GitHub Pages)로 내보내
 | `cli checkup` (키 없음) | `mcp.core.diagnose_company` + `mcp.client.SiteSource` → 공개 사이트 JSON. 값을 다시 계산하지 않고 사이트 판정을 그대로 옮긴다 | `cli.py:122-123`, `cli.py:159-230` |
 | `cli us` | **service 를 거치지 않는다.** `SecClient` → `sec.normalize` → `metrics.engine.checkup`·`detect_red_flags` 를 CLI 가 직접 부른다. 재무는 캐시에 저장하지 않고 티커 목록만 저장 | `cli.py:275-321` |
 | `cli disclosures fetch` | `DartClient` 직접 + `disclosures.fetch_recent_risks`. 호출은 `on_call` 로 `dart_call_log` 에 센다 | `cli.py:550-585` |
-| `cli poll`·`cli bot` | `AlertWorker` → `DartClient` 직접 (`on_call` 없음). `bot` 의 관심종목 등록만 `CheckupService.search` | `cli.py:379-486`, `alerts/bot.py:18` |
+| `cli poll`·`cli bot` | `AlertWorker` → `DartClient` 직접. 호출은 `on_call` 로 `dart_call_log` 에 센다. `bot` 의 관심종목 등록만 `CheckupService.search` | `cli.py:379-486`, `alerts/bot.py:18` |
 | `cli account`·`cli watch` | `Cache` + `auth` 직접 (`watch` 의 회사 찾기만 service) | `cli.py:324-376` |
 | `cli site build`·`site cards` | `Cache(read_only=True)` + 키 비운 `CheckupService`, `allow_fetch=False` | `cli.py:646`, `site/build.py:83-85` |
 | `cli snapshot` | `snapshot.py` — 허용목록 테이블만 parquet 으로 | `cli.py:528-547`, `snapshot.py:29-64` |
@@ -237,7 +237,6 @@ flowchart TB
 - `explain` 과 `presentation` 이 `service.Checkup` 데이터클래스를 import 한다 (`explain/summary.py:14`, `presentation.py:16`).
   `service` 는 이 둘을 import 하지 않아 순환은 없다.
 - `config` ↔ `onboarding` 은 양쪽 다 함수 안 지연 import 다 (`config.py:23-26`, `onboarding.py:131`, `:433`).
-- `service.run_sync` (`service.py:477`) 는 어디서도 쓰지 않는다. Streamlit 은 `asyncio.run` 을 직접 부른다 (`app.py:392`).
 
 ### 진입점 → 호출하는 함수
 
@@ -264,7 +263,7 @@ flowchart TB
 | `site check` | `site.guard.check_site`·`check_coverage`·`seo.check_seo`·`buildinfo.check_freshness` | 0 |
 | `site links` | `site.links.check_links` | 0 |
 
-`main` 은 `CacheLocked`·`DartError` 를 잡아 한 줄로 알리고 종료 코드 1 을 돌려준다 (`cli.py:1021-1033`).
+`main` 은 `CacheLocked`·`DartError`·`SecError`·`httpx.HTTPError` 를 잡아 한 줄로 알리고 종료 코드 1 을 돌려준다 (`cli.py:1021-1033`).
 
 **HTTP API** (`api/app.py`)
 
@@ -437,7 +436,7 @@ flowchart TB
 
 **config.py 밖에서 직접 읽는 환경변수**: `FIN_CHECKUP_MCP_*`·`XDG_CACHE_HOME` (`mcp/client.py`), `FIN_CHECKUP_CONFIG_DIR`·`APPDATA`·`XDG_CONFIG_HOME`
 (`onboarding.py`), `DART_API_KEY` (`onboarding.py:197`, `mcp/server.py:312`), `FIN_CHECKUP_MCP_BASE_URL`·`GITHUB_ACTIONS` (`cli.py`), `GITHUB_SHA`
-(`site/buildinfo.py`). 이 중 `FIN_CHECKUP_DB_PATH` 는 `mcp/client.py:377,390` 이 `os.environ` 에서만 읽어 `.env` 에 적은 값은 MCP 출처 선택에 반영되지 않는다.
+(`site/buildinfo.py`). `FIN_CHECKUP_DB_PATH` 는 `local` 모드에서 환경변수가 없으면 `.env`·사용자 설정 파일의 값도 읽는다. `site+dart`·`dart` 의 개인 캐시는 환경변수만 본다 (`mcp/client.py` `source_from_env`).
 
 ---
 
@@ -560,10 +559,8 @@ src/fin_checkup/
 - **collect.yml 하루 12,000건.** `inputs.budget` 기본 `12000`, `--max-minutes 270`, 잡 제한 330분 (`collect.yml:53`, `:77`, `:92`).
   남은 8,000건은 같은 키를 쓰는 로컬과 `pages.yml` 공시 수집(최대 5 × 30 = 150건)의 몫이다. `dart_call_log` 는 스냅샷에 없어서
   Actions 의 수집은 그날 로컬 사용량을 모른다 — 예산 숫자가 그 여유분이다 (`collect.yml:6-8`).
-- **호출 계수 빈틈.** `AlertWorker` 는 `DartClient` 를 `on_call` 없이 만든다 (`alerts/worker.py:133`). `poll`·`bot`·`serve` 워커의 `list.json`
-  호출은 `dart_call_log` 에 남지 않아 `cli budget`·`/health`·`collect` 의 예산 계산에 잡히지 않는다. `cli setup` 의 키 확인 1건도 같다
-  (`onboarding.py:143`). SEC 호출은 계수 대상이 아니다.
+- **호출 계수.** 알림 워커의 호출도 `dart_call_log` 에 남는다(`AlertWorker._record_call`). 세지 않는 것은 `cli setup` 의 키 확인
+  1건뿐이다. SEC 호출은 계수 대상이 아니다.
 - **비밀값.** DART 키는 로그 마스킹·예외 문장 치환·`collect._safe`·스냅샷 비밀값 검사(`cli.py:536-538`)로 막는다. 텔레그램 토큰은
-  URL 경로(`/bot<토큰>/…`)에 들어가는데, 마스킹 필터는 `crtfc_key=` 만 가린다 (`dart/client.py:66`). httpx 로그 레벨을 INFO 로 올리면
-  요청 URL 과 함께 토큰이 찍힐 수 있다.
+  URL 경로(`/bot<토큰>/…`)에 들어가고, httpx 로그에서는 같은 필터(`redact.py`)가 둘 다 가린다.
 - **텔레그램 발송은 실제 토큰으로 검증된 적이 없다** (CLAUDE.md). 코드 경로는 테스트(`respx`)로만 확인됐다.

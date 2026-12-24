@@ -88,11 +88,11 @@ This service is a software tool and does not provide investment recommendations 
 
 Even without keys, `checkup` and the MCP server work using public site data. Set the values below only when running tasks that require keys.
 Configuration is loaded in priority order: environment variables → `.env` in the working directory → user config file (`~/.config/fin-checkup/.env`).
-`cli setup` writes the DART API key to the user config file and never prints the key to stdout or logs. See [`.env.example`](../.env.example).
+`cli setup` writes the DART API key to `.env` in the working directory if that file exists, otherwise to the user config file, and never prints the key to stdout or logs. See [`.env.example`](../.env.example).
 
 | Name | When needed | Description |
 |---|---|---|
-| `DART_API_KEY` | Direct DART fetches (`sync` · `collect` · `poll` · other fiscal years) | Issued free at [OpenDART](https://opendart.fss.or.kr) |
+| `DART_API_KEY` | Direct DART fetches (`sync` · `collect` · `poll` · `bot` · `watch add` · other fiscal years) | Issued free at [OpenDART](https://opendart.fss.or.kr) |
 | `SEC_USER_AGENT` | `us` (US companies) | Contact header required by SEC, e.g. `fin-checkup you@example.com` |
 | `TELEGRAM_BOT_TOKEN` | `bot` · `poll` delivery | If omitted, `poll` prints to console only |
 | `FIN_CHECKUP_DB_PATH` | Optional | DuckDB cache path; defaults to `data/fin_checkup.duckdb` |
