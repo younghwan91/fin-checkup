@@ -92,3 +92,12 @@ def test_no_move_is_reported_against_a_finance_cost_proxy_year():
     current = checkup(fin(2024, operating_income=400, interest_expense=160,
                           interest_expense_source=InterestSource.FINANCE_COSTS))
     assert "interest_coverage" not in keys(detect_changes(current, prior))
+
+
+def test_a_metric_without_a_band_has_no_bad_direction():
+    """회전율은 경계값이 없다 — 줄었다고 "나쁜 방향" 이라 하면 정하지 않은 방향을 지어내는 것이다."""
+    prior = checkup(fin(2023, revenue=1000, trade_receivables=100))
+    current = checkup(fin(2024, revenue=1000, trade_receivables=400))
+    turnover = next(m for m in current.metrics if m.key == "receivable_turnover")
+    assert turnover.band is None and turnover.value is not None
+    assert "receivable_turnover" not in keys(detect_changes(current, prior))

@@ -6,7 +6,7 @@
        "items": [ { "code": "005930",          // 종목코드 6자리
                     "name": "삼성전자",
                     "year": 2024,               // 담을 때 보던 사업연도 (가져오기로 들어오면 null)
-                    "saved": "2026-11-21",      // 그 기준을 잡은 날 (KST, 가져오기면 null)
+                    "saved": "2026-11-21",      // 그때 본 공시 자료의 마지막 날 (방문한 날이 아니다, 가져오기면 null)
                     "signals": { "debt_ratio": "yellow", ... },  // 지표 key → 신호 key, 없으면 null
                     "seen": ["20261121000123"]  // 기준일 당일에 이미 확인한 공시 접수번호 (없으면 [])
                   } ] }
@@ -131,14 +131,14 @@
   }
 
   // 회사 JSON(api/c/<코드>.json)에서 기준으로 저장할 것.
-  function snapshotOf(company, today) {
+  function snapshotOf(company, day) {
     var signals = {};
     company.metrics.forEach(function (m) { signals[m.key] = m.signal.key; });
     return {
       code: company.company.stock_code,
       name: company.company.name,
       year: company.fiscal_year,
-      saved: today,
+      saved: day,
       signals: signals,
       seen: [],
     };
@@ -194,13 +194,23 @@
     return out;
   }
 
-  // "확인함": 지금 상태를 새 기준으로. 오늘 접수돼 이미 본 공시는 seen 에 남겨 다시 뜨지 않게 한다.
-  function acknowledge(item, company, disclosures, today) {
-    var snap = snapshotOf(company, today);
-    var todayKey = compact(today);
-    snap.seen = disclosuresSince(item, disclosures)
-      .filter(function (d) { return String(d.rcept_dt) === todayKey; })
-      .map(function (d) { return d.rcept_no; });
+  // 새 기준일: 지금 보이는 공시 자료의 마지막 날. 방문한 날을 쓰면 빌드 전에 다녀간 사람이 그날과 전날
+  // 공시를 영영 못 본다. 공시 목록이 없는 빌드면 지난 기준일을 그대로 둔다.
+  function baselineDay(item, company, disclosures) {
+    if (disclosures && disclosures.end_de) return dashed(disclosures.end_de);
+    return item.saved || company.built_on;
+  }
+
+  // "확인함": 지금 상태를 새 기준으로. 기준일 당일에 접수돼 이미 본 공시는 seen 에 남겨 다시 뜨지 않게 한다.
+  function acknowledge(item, company, disclosures) {
+    var day = baselineDay(item, company, disclosures);
+    var snap = snapshotOf(company, day);
+    snap.seen = day === item.saved ? (item.seen || []).slice() : [];
+    ((disclosures && disclosures.items) || []).forEach(function (d) {
+      if (d && d.stock_code === item.code && String(d.rcept_dt) === compact(day) && snap.seen.indexOf(d.rcept_no) < 0) {
+        snap.seen.push(d.rcept_no);
+      }
+    });
     return snap;
   }
 
@@ -212,16 +222,10 @@
     );
   }
 
-  // KST 날짜 (YYYY-MM-DD). toISOString 은 UTC 라 한국 00~09시에 어제가 된다.
-  function kstToday(now) {
-    var d = new Date((now || new Date()).getTime() + 9 * 3600 * 1000);
-    return d.toISOString().slice(0, 10);
-  }
-
   var core = {
     KEY: KEY, parse: parse, serialize: serialize, has: has, add: add, remove: remove,
     exportText: exportText, parseCodes: parseCodes, importCodes: importCodes, byName: byName,
-    snapshotOf: snapshotOf, kstToday: kstToday, chipCounts: chipCounts, SIGNALS: SIGNALS,
+    snapshotOf: snapshotOf, chipCounts: chipCounts, SIGNALS: SIGNALS,
     changesSince: changesSince, acknowledge: acknowledge,
   };
 
@@ -274,7 +278,7 @@
     button.addEventListener("click", function () {
       var state = load();
       var on = has(state, entry.code);
-      var next = on ? remove(state, entry.code) : add(state, Object.assign({}, entry, { saved: kstToday() }));
+      var next = on ? remove(state, entry.code) : add(state, entry);
       if (!save(next)) {
         if (status) status.textContent = "이 브라우저에는 저장할 수 없습니다.";
         return;
@@ -361,7 +365,7 @@
     var box = el("div", "fc-watch-changes");
     if (!item.saved) return box;
     var changes = changesSince(item, company, disclosures);
-    box.appendChild(el("p", "fc-watch-since", "지난번 확인(" + item.saved + ") 이후"));
+    box.appendChild(el("p", "fc-watch-since", "지난번 확인(" + item.saved + " 자료) 이후"));
     if (!changes.length) {
       box.appendChild(el("p", "fc-hint", "바뀐 것은 없습니다."));
     } else {
@@ -372,7 +376,7 @@
       ack.type = "button";
       ack.setAttribute("aria-label", company.company.name + " 바뀐 것 확인함 — 지금 상태를 새 기준으로 저장");
       ack.addEventListener("click", function () {
-        var next = acknowledge(item, company, disclosures, kstToday());
+        var next = acknowledge(item, company, disclosures);
         save(add(load(), next));
         var fresh = renderItem(next, company, app, disclosures);
         li.replaceWith(fresh);
@@ -405,7 +409,7 @@
     return list;
   }
 
-  function renderItem(item, company, app, disclosures) {
+  function renderItem(item, company, app, disclosures, gone) {
     var li = el("li", "fc-watch-item");
     li.setAttribute("data-code", item.code);
     var head = el("div", "fc-watch-head");
@@ -429,7 +433,9 @@
     head.appendChild(drop);
     li.appendChild(head);
     if (!company) {
-      li.appendChild(el("p", "fc-hint", "이번 빌드에는 이 회사 페이지가 없습니다 (상장 폐지·재무 미수집 등)."));
+      li.appendChild(el("p", "fc-hint", gone
+        ? "이번 빌드에는 이 회사 페이지가 없습니다 (상장 폐지·재무 미수집 등)."
+        : "회사 자료를 불러오지 못했습니다. 잠시 뒤 새로 고쳐 주세요."));
       return li;
     }
     li.appendChild(el("p", "fc-basis", company.fiscal_year + "년 " + company.report.label + " 기준"));
@@ -453,22 +459,23 @@
     var companiesLoad = Promise.all(state.items.map(function (item) {
       return fetchCompany(item.code).then(
         function (company) { return [item, company]; },
-        function () { return [item, null]; }
+        function (e) { return [item, null, e && e.message === "404"]; }
       );
     }));
     var disclosures = null;
     return Promise.all([companiesLoad, state.items.length ? fetchDisclosures() : null]).then(function (got) {
       var rows = got[0];
       disclosures = got[1];
-      var today = kstToday();
       var current = load();
       var companies = {};
+      var gone = {};
       var shown = rows.map(function (row) {
         var item = row[0], company = row[1];
         companies[item.code] = company;
+        gone[item.code] = row[2];
         // 가져오기로 들어와 기준이 없는 항목은 처음 본 지금 상태를 기준으로 삼는다.
         if (company && !item.signals) {
-          item = snapshotOf(company, today);
+          item = snapshotOf(company, baselineDay(item, company, disclosures));
           current = add(current, item);
         } else if (company && item.name !== company.company.name) {
           item = Object.assign({}, item, { name: company.company.name });
@@ -479,7 +486,7 @@
       save(current);
       // 이름이 확정된 뒤에 이름순으로.
       byName(shown).forEach(function (item) {
-        list.appendChild(renderItem(item, companies[item.code], app, disclosures));
+        list.appendChild(renderItem(item, companies[item.code], app, disclosures, gone[item.code]));
       });
       refreshExport(app);
     });
