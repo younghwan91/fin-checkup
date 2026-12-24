@@ -231,7 +231,8 @@ def schemas() -> dict[str, Any]:
                 "delta": _nullable(_ref("Delta")),
                 "previous_signal": {
                     **_nullable(_ref("Signal")),
-                    "description": "작년 같은 지표의 신호(회사 페이지 5년 선의 작년 칸). "
+                    "description": "작년 같은 지표의 신호(delta.previous 를 잰 신호, "
+                    "delta 가 없으면 5년 선의 작년 칸). "
                     "작년 재무가 없으면 null. 2026-12 추가",
                 },
             }
@@ -289,6 +290,11 @@ def schemas() -> dict[str, Any]:
                         ),
                     }
                 ),
+                "pending_notice": {
+                    **_nullable(STR),
+                    "description": "기준 사업연도 보고서가 아직 없어 직전 연도 숫자를 실은 회사의 안내. "
+                    "아니면 null. 2026-12 추가",
+                },
                 "currency": STR,
                 "years": {"type": "array", "items": INT},
                 "metrics": {"type": "array", "items": _ref("Metric"), "minItems": len(METRIC_DEFS)},

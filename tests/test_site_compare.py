@@ -192,3 +192,16 @@ def test_browser_compares_adds_and_removes_in_the_order_chosen(out):
         page.locator(".fc-compare-status", has_text="999999").wait_for()
         assert heads.all_text_contents() == ["삼성전자"]
         assert errors == []
+
+
+def test_browser_keeps_the_chosen_companies_when_the_network_fails(out):
+    from site_browser import chromium, serve
+
+    with serve(out) as base, chromium() as browser:
+        page = browser.new_page()
+        page.route("**/api/c/105560.json", lambda route: route.abort())
+        page.goto(base + "compare/?c=105560,005930")
+        page.locator(".fc-compare-status", has_text="105560 자료를 불러오지 못했습니다").wait_for()
+        assert page.locator("thead .fc-compare-company a").all_text_contents() == ["삼성전자"]
+        assert page.url.endswith("compare/?c=105560,005930")
+        assert page.evaluate("localStorage.getItem('fin-checkup:compare')") == "105560,005930"

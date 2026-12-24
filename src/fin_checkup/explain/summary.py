@@ -8,11 +8,10 @@
 from __future__ import annotations
 
 from fin_checkup.explain.why import short_reason
-from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import FsDiv
-from fin_checkup.presentation import summary_chips
+from fin_checkup.presentation import summary_chips, value_text
 from fin_checkup.service import Checkup
 
 #: 끝 문장. 테스트가 이 문장을 본다.
@@ -83,7 +82,7 @@ def facts_summary(data: Checkup) -> str:
         out = []
         for m in result.metrics:
             if m.signal is signal:
-                out.append(f"{m.label} {format_metric(m, result.currency)}" if with_value else m.label)
+                out.append(f"{m.label} {value_text(m, result.currency)}" if with_value else m.label)
         return out
 
     for signal, lead in (

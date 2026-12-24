@@ -113,7 +113,7 @@ def test_same_year_and_same_signals_is_no_change():
 
 def test_acknowledge_moves_the_baseline_and_remembers_todays_disclosures():
     snap = node(
-        f"w.acknowledge({json.dumps(ITEM)}, {json.dumps(COMPANY)}, {json.dumps(DISCLOSURES)}, '2026-11-21')"
+        f"w.acknowledge({json.dumps(ITEM)}, {json.dumps(COMPANY)}, {json.dumps(DISCLOSURES)})"
     )
     assert snap["year"] == 2025 and snap["saved"] == "2026-11-21"
     assert snap["signals"] == {"debt_ratio": "red", "current_ratio": "green", "new_metric": "yellow"}
@@ -121,6 +121,20 @@ def test_acknowledge_moves_the_baseline_and_remembers_todays_disclosures():
     assert changes(item=snap) == [], "확인한 뒤엔 같은 날 공시도 다시 뜨지 않는다"
     later = {**DISCLOSURES, "items": [*DISCLOSURES["items"], disclosure("20261121000099", "20261121")]}
     assert [c["rcept_no"] for c in changes(item=snap, disclosures=later)] == ["20261121000099"]
+
+
+def test_the_baseline_is_the_last_day_of_the_data_not_the_visit():
+    """빌드(07시) 전에 "확인함" 을 눌러도, 화면에 없던 전날 공시는 다음 빌드에서 나와야 한다."""
+    shown = {**DISCLOSURES, "end_de": "20261120", "items": []}
+    snap = node(f"w.acknowledge({json.dumps(ITEM)}, {json.dumps(COMPANY)}, {json.dumps(shown)})")
+    assert snap["saved"] == "2026-11-20"
+    late = {**DISCLOSURES, "items": [disclosure("20261120000077", "20261120")]}
+    assert [c["rcept_no"] for c in changes(item=snap, disclosures=late)] == ["20261120000077"]
+
+
+def test_acknowledge_without_a_disclosure_list_keeps_the_old_baseline():
+    snap = node(f"w.acknowledge({json.dumps({**ITEM, 'seen': ['1']})}, {json.dumps(COMPANY)}, null)")
+    assert snap["saved"] == ITEM["saved"] and snap["seen"] == ["1"], "보지 못한 공시를 봤다고 적지 않는다"
 
 
 def test_wording_is_neutral():

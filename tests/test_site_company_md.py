@@ -200,3 +200,16 @@ def test_agent_guidance_holds_the_red_lines():
     for must in ("formula", "threshold", "⚫", "⊘", "disclaimer", "buy, sell or hold"):
         assert must in AGENT_GUIDANCE
     assert banned.find(AGENT_GUIDANCE) == []
+
+
+def test_a_loss_is_not_blamed_on_the_industry():
+    from fin_checkup.metrics.engine import checkup
+    from fin_checkup.models import Financials, FsDiv, ReportCode
+    from fin_checkup.site.pages.company_md import band_short
+
+    loss = Financials(
+        corp_code="1", bsns_year=2025, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS,
+        net_income=-10, operating_cash_flow=5,
+    )
+    cell = band_short(checkup(loss).by_key("ocf_to_net_income"))
+    assert "적자" in cell and "업종" not in cell

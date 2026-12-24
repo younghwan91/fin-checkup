@@ -122,7 +122,7 @@ def history_row(site: Site, dists: Sequence[Distribution], git_sha: str | None) 
         "fiscal_year": site.year,
         "snapshot": site.snapshot.built_on if site.snapshot else None,
         "git_sha": git_sha,
-        "companies": len(site.companies),
+        "companies": len(site.current_companies),
         "signals": {d.key: {s.signal.value: s.count for s in d.signals} for d in dists},
         "median": {d.key: _median(d.median) for d in dists},
     }

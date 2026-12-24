@@ -18,12 +18,14 @@ from collections.abc import Iterator
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain.agents import AGENT_GUIDANCE
 from fin_checkup.explain.summary import facts_summary, statement_label
+from fin_checkup.explain.why import short_reason
 from fin_checkup.format import MISSING, format_metric
 from fin_checkup.metrics.engine import MONEY, Metric
 from fin_checkup.metrics.peers import PeerScope
 from fin_checkup.metrics.sector import peer_group_for
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.onboarding import REPO_URL
+from fin_checkup.presentation import value_text
 from fin_checkup.quarter import LatestQuarter, QuarterLine, debt_ratio_not_applicable, newer_than_annual
 from fin_checkup.site.context import CompanyEntry, Site, root_for
 from fin_checkup.site.disclosures import COMPANY_LIMIT
@@ -94,7 +96,7 @@ def band_short(metric: Metric) -> str:
         경계값 한 줄. ⊘ 지표나 절대 기준이 없는 지표는 그 사실을 적은 문장.
     """
     if metric.signal is Signal.NOT_APPLICABLE:
-        return "⊘ 이 업종엔 판정 안 함"
+        return f"⊘ 판정 안 함 — {short_reason(metric)}"
     band = metric.band
     if band is None:
         return "절대 기준 없음(⚪)"
@@ -178,7 +180,7 @@ def company_markdown(entry: CompanyEntry, site: Site, out_path: str) -> str:
         cells = [
             m.label,
             f"{m.signal.emoji} {m.signal.label}",
-            format_metric(m, currency),
+            MISSING if m.signal is Signal.UNKNOWN else value_text(m, currency),
             prev,
             median,
             m.formula,
