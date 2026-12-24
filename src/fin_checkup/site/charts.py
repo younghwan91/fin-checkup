@@ -2121,7 +2121,7 @@ def _fmt(value: float, metric: Metric, currency: str) -> str:
     Returns:
         값 글자.
     """
-    return format_value(value, metric.unit, currency)
+    return format_value(value, metric.unit, currency, metric.band)
 
 
 def signal_ruler_svg(

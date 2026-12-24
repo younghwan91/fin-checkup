@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import pytest
 
-from fin_checkup.format import MISSING, chart_scale, format_metric, format_money
+from fin_checkup.format import MISSING, chart_scale, format_metric, format_money, format_value
 from fin_checkup.metrics.engine import MONEY, Category, Metric
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import Band, Signal
 
 
 def metric(value: float | None, unit: str) -> Metric:
@@ -109,3 +109,19 @@ def test_money_metric_uses_the_money_formatter(currency, expected):
 )
 def test_chart_scale_boundaries_use_the_absolute_largest_value(values, currency, expected):
     assert chart_scale(values, currency) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "band", "expected"),
+    [
+        (0.99917, Band(3, 1), "0.999배"),  # 디엘 2025 — "1.00배는 1배 미만" 이라고 적혔다
+        (2.9982, Band(3, 1), "2.998배"),
+        (-0.0004, Band(7, 0), "-0.0004배"),
+        (100.004, Band(100, 200, higher_is_better=False), "100.004배"),
+        (3.0, Band(3, 1), "3.00배"),
+        (1.234, Band(3, 1), "1.23배"),
+        (0.99917, None, "1.00배"),
+    ],
+)
+def test_a_value_next_to_its_threshold_never_reads_as_the_other_side(value, band, expected):
+    assert format_value(value, "배", band=band) == expected

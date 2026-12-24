@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import MONEY, Metric, comparison_base
 from fin_checkup.models import Financials, InterestSource
 
@@ -144,7 +145,7 @@ def result_text(metric: Metric, currency: str = "KRW") -> str:
     assert metric.value is not None
     if metric.unit == MONEY:
         return money_text(metric.value, currency)
-    return f"{metric.value:,.2f}{metric.unit}"
+    return format_metric(metric, currency)
 
 
 def _prior(history: Sequence[Financials], latest: Financials) -> Financials | None:

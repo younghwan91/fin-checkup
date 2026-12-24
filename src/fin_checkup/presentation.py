@@ -6,13 +6,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from fin_checkup.explain._korean import has_final_consonant, ro, topic
 from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import short_reason
-from fin_checkup.format import format_metric, format_money
+from fin_checkup.format import format_metric, format_money, format_value
 from fin_checkup.metrics.basis import THRESHOLD_BASIS_KO
 from fin_checkup.metrics.changes import Change, detect_changes
 from fin_checkup.metrics.engine import (
@@ -23,6 +23,7 @@ from fin_checkup.metrics.engine import (
     CheckupResult,
     Metric,
     checkup,
+    comparison_base,
 )
 from fin_checkup.metrics.peers import PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
 from fin_checkup.metrics.sector import Sector
@@ -231,6 +232,10 @@ class RecentChanges:
 def recent_changes(data: Checkup) -> RecentChanges | None:
     """직전 사업연도와 견준 급변. 두 해가 없으면 None.
 
+    작년 값은 올해 보고서의 전기 열이다(`comparison_base`) — 같은 화면의 작년 대비와 같은 작년이어야 한다.
+    작년 보고서의 당기 값을 쓰던 때는 재작성·연결 전환이 있던 회사에서 한쪽은 "내려갔다", 다른 쪽은
+    "좋아진 쪽" 이라고 했다(디엠에스 2025 영업이익률). 전기 열에는 그 전 해가 없어 성장성만 작년
+    보고서에서 가져오고, 연결/개별이 갈렸으면 뺀다.
     업종을 넘긴다 — 빼면 은행의 부채비율이 일반 기업 기준으로 판정돼 ⊘ 가 🔴 로 둔갑한다.
     전전년은 있으면 쓴다(작년 성장성 지표용). 없으면 성장성만 비교에서 빠진다.
 
@@ -247,7 +252,12 @@ def recent_changes(data: Checkup) -> RecentChanges | None:
         return None
     prev2 = by_year.get(prev.bsns_year - 1)
     sector = data.result.sector
-    changes = detect_changes(data.result, checkup(prev, prev2, sector=sector))
+    prior = checkup(comparison_base(latest, prev) or prev, sector=sector)
+    if prev.fs_div is latest.fs_div:
+        growth = checkup(prev, prev2, sector=sector).by_category(Category.GROWTH)
+        others = [m for m in prior.metrics if m.category is not Category.GROWTH]
+        prior = replace(prior, metrics=others + growth)
+    changes = detect_changes(data.result, prior)
     return RecentChanges(prior_year=prev.bsns_year, latest_year=latest.bsns_year, changes=changes)
 
 
@@ -383,7 +393,7 @@ def short_label(metric: Metric) -> str:
 
 
 def _amount(value: float, metric: Metric, currency: str) -> str:
-    """값 글자 — 값 칸과 같은 정밀도(소수 둘째 자리, 금액은 조·억).
+    """값 글자 — 값 칸과 같은 정밀도(`format_value`).
 
     Args:
         value: 값.
@@ -395,7 +405,7 @@ def _amount(value: float, metric: Metric, currency: str) -> str:
     """
     if metric.unit == MONEY:
         return format_money(value, currency)
-    return f"{value:,.2f}{metric.unit}"
+    return format_value(value, metric.unit, currency, metric.band)
 
 
 def _edge(value: float, metric: Metric, currency: str) -> str:

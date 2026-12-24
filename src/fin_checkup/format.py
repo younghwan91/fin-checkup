@@ -7,8 +7,11 @@ CLI와 Streamlit이 같은 함수를 써서 두 화면의 숫자가 어긋나지
 from __future__ import annotations
 
 from fin_checkup.metrics.engine import MONEY, Metric
+from fin_checkup.metrics.signals import Band
 
 MISSING = "—"
+#: 경계 바로 옆의 값을 가를 때까지 늘리는 소수 자릿수의 상한.
+MAX_DECIMALS = 6
 
 
 def format_money(value: float | None, currency: str = "KRW", compact: bool = True) -> str:
@@ -85,7 +88,26 @@ def _format_usd(value: float, currency: str, compact: bool) -> str:
     return f"{sign}{symbol}{size:,.0f}"
 
 
-def format_value(value: float, unit: str, currency: str = "KRW") -> str:
+def value_decimals(value: float, band: Band | None) -> int:
+    """값을 적을 소수 자릿수. 보통 둘째 자리, 반올림하면 신호가 달라 보이는 값은 갈릴 때까지 늘린다.
+
+    0.99917배를 "1.00배" 로 적으면 "1.00배는 1배 미만이라 🔴" 가 된다(디엘 2025). 신호는 맞고 글자가 틀렸다.
+
+    Args:
+        value: 지표 값.
+        band: 판정한 경계값. 없으면 둘째 자리.
+
+    Returns:
+        2 이상 `MAX_DECIMALS` 이하의 자릿수.
+    """
+    if band is None:
+        return 2
+    signal = band.evaluate(value)
+    fits = (n for n in range(2, MAX_DECIMALS) if band.evaluate(round(value, n)) is signal)
+    return next(fits, MAX_DECIMALS)
+
+
+def format_value(value: float, unit: str, currency: str = "KRW", band: Band | None = None) -> str:
     """값 하나를 지표 카드 본문과 같은 모양으로 — 금액은 축약, 그 밖은 소수 둘째 자리 + 단위.
 
     그림 이름표·분포 요약도 이 함수를 쓴다. 한 카드 안에서 같은 값이 13.07% 와 13.1% 로 갈리지 않게.
@@ -94,13 +116,14 @@ def format_value(value: float, unit: str, currency: str = "KRW") -> str:
         value: 값.
         unit: `MONEY` 또는 지표 단위(%, 배 …).
         currency: 금액의 통화.
+        band: 이 값을 판정한 경계값. 주면 반올림한 글자가 신호와 어긋나지 않게 자릿수를 늘린다.
 
     Returns:
         값과 단위를 붙인 문자열.
     """
     if unit == MONEY:
         return format_money(value, currency)
-    return f"{value:,.2f}{unit}"
+    return f"{value:,.{value_decimals(value, band)}f}{unit}"
 
 
 def format_metric(metric: Metric, currency: str = "KRW") -> str:
@@ -115,7 +138,7 @@ def format_metric(metric: Metric, currency: str = "KRW") -> str:
     """
     if metric.value is None:
         return MISSING
-    return format_value(metric.value, metric.unit, currency)
+    return format_value(metric.value, metric.unit, currency, metric.band)
 
 
 def chart_scale(values: list[float | None], currency: str = "KRW") -> tuple[float, str]:

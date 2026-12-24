@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from fin_checkup.dart.normalize import normalize_statements
 from fin_checkup.models import (
     AccountLine,
@@ -623,3 +625,58 @@ def test_owners_equity_missing_on_separate_statements():
     # 별도재무제표에는 그 줄이 없다. 자본총계로 채우지 않는다 — 판정하는 쪽이 고른다.
     fin = normalize_statements(raw(line("BS", "ifrs-full_Equity", "자본총계", 600.0)))
     assert fin.owners_equity is None
+
+
+# ── 자본금: 납입자본 소계를 거른다 ─────────────────────────────────────
+
+ISSUED = "ifrs-full_IssuedCapital"
+COMMON = "dart_IssuedCapitalOfCommonStock"
+PREFERRED = "dart_IssuedCapitalOfPreferredStock"
+NO_TAG = "-표준계정코드 미사용-"
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        # 에스비비테크 2025 모양: 자본금 태그가 초과금까지 더한 소계에 붙었다.
+        ([(ISSUED, "납입자본", 385.0), (COMMON, "자본금", 31.7), (NO_TAG, "주식발행초과금", 353.3)], 31.7),
+        # APS 모양: 이름까지 '자본금' 인 소계.
+        (
+            [(ISSUED, "자본금", 1352.0), (COMMON, "보통주자본금", 102.0), (PREFERRED, "우선주자본금", 7.0)],
+            109.0,
+        ),
+        # 씨앤씨인터내셔널 모양: 자본금 줄에 표준 태그가 없다.
+        ([(ISSUED, "납입자본", 943.0), (NO_TAG, "자본금", 10.0), (NO_TAG, "주식발행초과금", 863.0)], 10.0),
+        # 대상 모양: 초과금을 따로 적었으니 납입자본이 곧 자본금이다.
+        ([(ISSUED, "납입자본", 360.0), (NO_TAG, "주식발행초과금", 735.0)], 360.0),
+        # 졸스 2023 모양: 섞였는지 알 수 없다.
+        ([(ISSUED, "납입자본", 1037.0)], None),
+        # 고려아연 모양: 보통주 태그가 '자본조정' 에 붙었다.
+        ([(ISSUED, "자본금", 993.0), (COMMON, "자본조정", -150.0)], 993.0),
+        ([(ISSUED, "자본금", 100.0)], 100.0),
+    ],
+)
+def test_capital_stock_is_not_the_paid_in_capital_subtotal(lines, expected):
+    fin = normalize_statements(raw(*(line("BS", *ln) for ln in lines)))
+    assert fin.capital_stock == (None if expected is None else pytest.approx(expected))
+
+
+def test_a_zero_ppe_total_gives_way_to_itemized_purchases():
+    """윈하이텍 2025: 합계 줄 0, 종류별 84억. 0 을 쓰면 FCF 가 설비투자만큼 부풀려진다."""
+    total = "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
+    fin = normalize_statements(raw(
+        line("CF", total, "유형자산의 취득", 0.0),
+        line("CF", "dart_PurchaseOfMachinery", "기계장치의 취득", -80.0),
+        line("CF", "dart_PurchaseOfLand", "토지의 취득", -4.0),
+    ))
+    assert (fin.capex, fin.capex_source) == (84.0, CapexSource.PPE_ITEMIZED)
+    zero = normalize_statements(raw(line("CF", total, "유형자산의 취득", 0.0)))
+    assert (zero.capex, zero.capex_source) == (0.0, CapexSource.PPE)
+
+
+def test_the_larger_of_two_named_interest_payments_is_used():
+    fin = normalize_statements(raw(
+        line("CF", NO_TAG, "이자의 지급", -0.6),
+        line("CF", NO_TAG, "이자지급", -102.0),
+    ))
+    assert fin.interest_expense == 102.0
