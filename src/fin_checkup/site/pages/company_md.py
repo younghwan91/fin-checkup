@@ -18,7 +18,6 @@ from collections.abc import Iterator
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.explain.agents import AGENT_GUIDANCE
 from fin_checkup.explain.summary import facts_summary, statement_label
-from fin_checkup.explain.why import short_reason
 from fin_checkup.format import MISSING, format_metric
 from fin_checkup.metrics.engine import MONEY, Metric
 from fin_checkup.metrics.peers import PeerScope
@@ -96,7 +95,7 @@ def band_short(metric: Metric) -> str:
         경계값 한 줄. ⊘ 지표나 절대 기준이 없는 지표는 그 사실을 적은 문장.
     """
     if metric.signal is Signal.NOT_APPLICABLE:
-        return f"⊘ 판정 안 함 — {short_reason(metric)}"
+        return "⊘ 판정 안 함"  # 이유(업종·적자 …)는 표 아래 메모에 있다
     band = metric.band
     if band is None:
         return "절대 기준 없음(⚪)"

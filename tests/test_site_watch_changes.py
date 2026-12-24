@@ -200,7 +200,7 @@ def test_browser_shows_changes_then_acknowledge_clears_them(out):
         assert box.locator(f'a[href$="c/005930/#m-{first["key"]}"]').count() == 1
         assert "위험 공시 2026-11-20" in lines[2]
         assert box.locator('a[href^="https://dart.fss.or.kr/"]').count() == 1
-        assert "지난번 확인(2026-11-19) 이후" in box.text_content()
+        assert "지난번 확인(2026-11-19 자료) 이후" in box.text_content()
 
         page.click('.fc-watch-item[data-code="005930"] .fc-watch-ack')
         page.locator('.fc-watch-item[data-code="005930"]', has_text="바뀐 것은 없습니다.").wait_for()

@@ -212,4 +212,4 @@ def test_a_loss_is_not_blamed_on_the_industry():
         net_income=-10, operating_cash_flow=5,
     )
     cell = band_short(checkup(loss).by_key("ocf_to_net_income"))
-    assert "적자" in cell and "업종" not in cell
+    assert "판정 안 함" in cell and "업종" not in cell
