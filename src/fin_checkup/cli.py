@@ -503,7 +503,14 @@ async def cmd_watch(args: argparse.Namespace) -> int:
         await service.ensure_corp_codes()
         found = service.resolve(args.query)
         if found.corp is None:
-            if not _print_candidates(args.query, found):
+            if cache.count_corp_codes() == 0:
+                from fin_checkup.onboarding import setup_command
+
+                print(
+                    "회사 목록이 아직 없습니다. "
+                    f"`{setup_command()}` 으로 DART 인증키를 넣은 뒤 다시 실행하세요."
+                )
+            elif not _print_candidates(args.query, found):
                 print(f"'{args.query}'에 해당하는 상장기업을 찾지 못했습니다.")
             return 1
         corp = found.corp

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from fin_checkup.clock import kst_today
 from fin_checkup.fiscal import default_fiscal_year
 
 
@@ -23,7 +24,7 @@ def test_before_filing_deadline_uses_two_years_back():
 
 
 def test_defaults_to_today_when_not_given():
-    today = date.today()
+    today = kst_today()  # 코드와 같은 시계 — UTC 러너는 3/31 15시부터 한 해가 어긋난다
     expected = today.year - 1 if today.month >= 4 else today.year - 2
     assert default_fiscal_year() == expected
 

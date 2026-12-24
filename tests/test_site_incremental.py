@@ -77,6 +77,17 @@ async def test_changed_data_changes_the_fingerprint_and_recomputes(db, tmp_path)
     assert snapshot(tmp_path / "two") == snapshot(plain)
 
 
+@pytest.mark.parametrize("table", ["corp_codes", "companies", "statement_lines", "metric_values"])
+def test_every_table_the_checkup_reads_is_in_the_fingerprint(db, table):
+    """하나라도 빠지면 업종·대조군이 바뀌어도 어제 계산을 다시 쓴다 — 산출물 검사로는 안 보인다."""
+    with Cache(db) as cache:
+        if table == "metric_values":
+            cache.save_metric_values(SAMSUNG.corp_code, 2024, {"roe": 1.0})
+        before = data_fingerprint(cache)
+        cache.conn.execute(f"DELETE FROM {table}")
+        assert data_fingerprint(cache) != before
+
+
 async def test_fetch_time_alone_does_not_change_the_fingerprint(db):
     with Cache(db) as cache:
         before = data_fingerprint(cache)
