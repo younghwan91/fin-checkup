@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from fin_checkup.models import (
     AccountLine,
@@ -321,6 +322,8 @@ _SECTION = re.compile(r"^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+|[IVX]+)[.．
 _FOOTNOTE = re.compile(r"(?:\(주[0-9,]*\))+$|\.$")
 
 
+# 같은 계정명이 회사·연도마다 되풀이된다(300개사 한 해에 400만 번). 크기를 묶어 메모리가 늘지 않게 한다.
+@lru_cache(maxsize=1 << 16)
 def _key(text: str) -> str:
     """공백을 제거해 표기 흔들림('매출채권 및 기타유동채권')을 흡수한다.
 
@@ -333,6 +336,7 @@ def _key(text: str) -> str:
     return "".join(text.split())
 
 
+@lru_cache(maxsize=1 << 16)
 def _name_key(text: str) -> str:
     """계정명 비교용 열쇠: 공백 · 로마 숫자 머리 · 주석 번호를 뗀다.
 

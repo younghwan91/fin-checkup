@@ -712,3 +712,36 @@ def test_aliases_follow_a_refreshed_company_list(service, cache):
     assert service.resolve("현대차").corp == HYUNDAI_SEC
     cache.save_corp_codes([HYUNDAI, HYUNDAI_SEC])
     assert service.resolve("현대차").corp == HYUNDAI
+
+
+async def test_a_cached_checkup_reads_its_history_in_one_query(cache, monkeypatch):
+    """해마다 따로 읽으면 회사 하나에 쿼리가 열다섯 번 나갔다."""
+    reads = []
+    original = type(cache).get_statements
+
+    def counted(self, *args, **kwargs):
+        reads.append(args)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(cache), "get_statements", counted)
+    from hub_seed import SAMSUNG, seed_site_cache
+
+    seed_site_cache(cache)
+    history = await CheckupService(cache).load_history(SAMSUNG.corp_code, 2024, allow_fetch=False)
+    assert [f.bsns_year for f in history] == [2022, 2023, 2024]
+    assert reads == []
+
+
+def test_range_read_equals_the_year_by_year_read(cache):
+    from hub_seed import SAMSUNG, seed_site_cache, statements
+
+    seed_site_cache(cache)
+    separate = statements(SAMSUNG.corp_code, 2023, 1.0, 1.0).model_copy(update={"fs_div": FsDiv.OFS})
+    only_separate = statements(SAMSUNG.corp_code, 2020, 2.0, 1.0).model_copy(update={"fs_div": FsDiv.OFS})
+    cache.save_statements(separate)
+    cache.save_statements(only_separate)
+    got = cache.get_statements_range(SAMSUNG.corp_code, 2019, 2026)
+    assert got == {
+        y: raw for y in range(2019, 2027) if (raw := cache.get_statements(SAMSUNG.corp_code, y)) is not None
+    }
+    assert got[2023].fs_div is FsDiv.CFS and got[2020].fs_div is FsDiv.OFS
