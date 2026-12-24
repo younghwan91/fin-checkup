@@ -613,7 +613,6 @@ class CheckupService:
         corp_codes: list[str],
         bsns_year: int,
         sector: Sector,
-        exclude: str = "",
     ) -> dict[str, list[float]]:
         """대조군의 지표 값 모음.
 
@@ -627,12 +626,11 @@ class CheckupService:
             corp_codes: 대조군 회사의 corp_code 목록.
             bsns_year: 사업연도.
             sector: 미리 계산한 값이 없을 때, 업종을 모르는 회사에 쓸 업종.
-            exclude: 대조군에서 뺄 corp_code.
 
         Returns:
             지표 key → 대조군 값 목록.
         """
-        precomputed = self.cache.peer_metric_values(corp_codes, bsns_year, exclude=exclude)
+        precomputed = self.cache.peer_metric_values(corp_codes, bsns_year)
         if precomputed:
             return precomputed
 
@@ -640,8 +638,6 @@ class CheckupService:
         before = self.cache.get_statements_bulk(corp_codes, bsns_year - 1)
         after = self.cache.get_statements_bulk(corp_codes, bsns_year + 1)
         for code, raw in self.cache.get_statements_bulk(corp_codes, bsns_year).items():
-            if code == exclude:
-                continue
             known = _neighbours(code, bsns_year, raw, before, after)
             fin = self._marked_year(code, bsns_year, known)[bsns_year]
             # 대조군 회사는 자기 업종 기준으로 잰다(backfill 과 같다). 보는 회사의 기준을 들이대면

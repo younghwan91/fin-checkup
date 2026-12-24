@@ -705,14 +705,13 @@ class Cache:
             return self._bulk_insert("metric_values", rows, columns=4)
 
     def peer_metric_values(
-        self, corp_codes: list[str], bsns_year: int, exclude: str = ""
+        self, corp_codes: list[str], bsns_year: int
     ) -> dict[str, list[float]]:
         """대조군의 지표별 값 목록. 한 번의 집계 쿼리로 끝난다.
 
         Args:
             corp_codes: 대조군 corp_code 목록.
             bsns_year: 사업연도.
-            exclude: 대조군에서 뺄 corp_code(진단 대상 자신).
 
         Returns:
             지표 키 → 값 목록. 대조군이 비었으면 빈 dict.
@@ -722,8 +721,8 @@ class Cache:
         placeholders = ", ".join(["?"] * len(corp_codes))
         rows = self.conn.execute(
             f"SELECT metric_key, value FROM metric_values "
-            f"WHERE bsns_year = ? AND corp_code IN ({placeholders}) AND corp_code <> ?",
-            [bsns_year, *corp_codes, exclude],
+            f"WHERE bsns_year = ? AND corp_code IN ({placeholders})",
+            [bsns_year, *corp_codes],
         ).fetchall()
         grouped: dict[str, list[float]] = {}
         for key, value in rows:
