@@ -88,11 +88,11 @@ DART 약관 제19조에 따라 인증키를 다른 사람에게 넘기면 안 �
 
 키가 없어도 `checkup` 과 MCP 서버는 공개 사이트 데이터로 동작합니다. 키가 필요한 일을 할 때만 아래 값을 넣습니다.
 설정은 환경변수 → 작업 폴더의 `.env` → 사용자 설정 파일(`~/.config/fin-checkup/.env`) 순서로 읽습니다.
-`cli setup` 은 DART 인증키를 사용자 설정 파일에 저장하고, 키를 화면과 로그에 출력하지 않습니다. 예시는 [`.env.example`](../.env.example) 에 있습니다.
+`cli setup` 은 작업 폴더에 `.env` 가 있으면 그 파일에, 없으면 사용자 설정 파일에 DART 인증키를 저장하고, 키를 화면과 로그에 출력하지 않습니다. 예시는 [`.env.example`](../.env.example) 에 있습니다.
 
 | 이름 | 필요한 경우 | 설명 |
 |---|---|---|
-| `DART_API_KEY` | DART 에서 직접 받을 때 (`sync`·`collect`·`poll`·다른 사업연도 진단) | [OpenDART](https://opendart.fss.or.kr) 에서 무료로 발급합니다 |
+| `DART_API_KEY` | DART 에서 직접 받을 때 (`sync`·`collect`·`poll`·`bot`·`watch add`·다른 사업연도 진단) | [OpenDART](https://opendart.fss.or.kr) 에서 무료로 발급합니다 |
 | `SEC_USER_AGENT` | `us` (미국 기업) | SEC 가 요구하는 연락처입니다. 예: `fin-checkup you@example.com` |
 | `TELEGRAM_BOT_TOKEN` | `bot`·`poll` 발송 | 없으면 `poll` 은 콘솔에만 출력합니다 |
 | `FIN_CHECKUP_DB_PATH` | 선택 | 캐시 DB 경로입니다. 기본값은 `data/fin_checkup.duckdb` 입니다 |
