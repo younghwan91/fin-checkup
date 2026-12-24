@@ -97,15 +97,42 @@ def test_latest_filing_wins_on_restatement():
     assert fin is not None and fin.total_assets == 111.0
 
 
-def test_tag_priority_order():
+@pytest.mark.parametrize(("total", "contract"), [(1000.0, 100.0), (100.0, 1000.0)])
+def test_revenue_is_the_larger_of_total_and_contract_revenue(total, contract):
+    """임대·보험 수익은 계약매출에 빠지고(MetLife), 일부 회사는 Revenues 를 일부 매출에 붙인다(BNSF)."""
     data = facts(
-        Revenues=units(entry("2023-09-30", 111.0, start="2022-10-01")),
+        Revenues=units(entry("2023-09-30", total, start="2022-10-01")),
         RevenueFromContractWithCustomerExcludingAssessedTax=units(
-            entry("2023-09-30", 999.0, start="2022-10-01")
+            entry("2023-09-30", contract, start="2022-10-01")
         ),
     )
     fin = normalize_company_facts(data, 2023)
-    assert fin is not None and fin.revenue == 999.0
+    assert fin is not None and fin.revenue == 1000.0
+
+
+def test_all_figures_come_from_one_fiscal_year_end():
+    """6월 결산 → 12월 전환보고(10-KT). 12월 말 자산에 6월까지의 순이익을 나누면 안 된다."""
+    data = facts(
+        Assets=units(
+            entry("2023-06-30", 1000.0, filed="2023-08-20"),
+            entry("2023-12-31", 3000.0, form="10-KT", filed="2024-02-20"),
+        ),
+        NetIncomeLoss=units(
+            entry("2023-06-30", 60.0, start="2022-07-01", filed="2023-08-20"),
+            entry("2023-12-31", 20.0, start="2023-07-01", form="10-KT", filed="2024-02-20"),
+        ),
+    )
+    fin = normalize_company_facts(data, 2023)
+    assert fin is not None and (fin.total_assets, fin.net_income) == (1000.0, 60.0)
+
+
+def test_multi_year_cumulative_flows_are_not_annual():
+    data = facts(NetIncomeLoss=units(
+        entry("2023-09-30", -10.0, start="2022-10-01"),
+        entry("2023-09-30", -90.0, start="2015-01-01"),
+    ))
+    fin = normalize_company_facts(data, 2023)
+    assert fin is not None and fin.net_income == -10.0
 
 
 def test_net_interest_income_is_not_treated_as_interest_expense():

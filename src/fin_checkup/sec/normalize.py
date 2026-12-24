@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -27,6 +28,10 @@ from fin_checkup.models import (
 
 #: 이 일수 이상이어야 연간 값으로 본다. 분기(약 90일)를 걸러내기 위한 것.
 MIN_ANNUAL_DAYS = 300
+#: 이 일수를 넘으면 연간이 아니라 여러 해 누계다. 53주 결산이 371일이다.
+MAX_ANNUAL_DAYS = 380
+#: 같은 결산으로 볼 종료일 차이(일). 결산일을 토요일과 월말로 섞어 적는 회사가 있다.
+SAME_PERIOD_DAYS = 7
 
 
 @dataclass(frozen=True)
@@ -68,7 +73,7 @@ TAG_SPECS: tuple[TagSpec, ...] = (
         ("AccountsReceivableNetCurrent", "ReceivablesNetCurrent"),
         False,
     ),
-    # 손익계산서 (기간)
+    # 손익계산서 (기간). 매출은 이 순서로 찾은 뒤 normalize_company_facts 가 TOTAL_REVENUE_TAG 와 견준다.
     TagSpec(
         "revenue",
         (
@@ -110,6 +115,11 @@ TAG_SPECS: tuple[TagSpec, ...] = (
         absolute=True,
     ),
 )
+
+#: 총매출. 계약매출(RevenueFromContract…)에는 임대·보험·금융 수익이 빠진다. 둘 다 낸 회사는 큰 쪽을 쓴다 —
+#: frames CY2023 에서 둘 다 낸 798곳 중 190곳은 총매출이 10% 넘게 컸고(Berkshire 3,645억 대 2,549억 달러,
+#: MetLife 669억 대 22억), 45곳은 거꾸로 이 태그를 일부 매출에 붙였다(BNSF 1억 대 239억, General Mills).
+TOTAL_REVENUE_TAG = "Revenues"
 
 #: 자본금(capital_stock)은 채우지 않는다. 한국의 자본잠식률은 상법·거래소 규정에
 #: 묶인 개념이라 US-GAAP의 CommonStockValue와 대응하지 않는다. 억지로 맞추면
@@ -190,7 +200,7 @@ def _pick(units: list[dict[str, Any]], fiscal_year: int, is_flow: bool) -> float
     Args:
         units: 한 태그의 `units.USD` 항목들.
         fiscal_year: 고를 회계연도.
-        is_flow: 기간 값이면 True — 기간이 `MIN_ANNUAL_DAYS` 이상인 것만 연간으로 인정한다.
+        is_flow: 기간 값이면 True — 기간이 `MIN_ANNUAL_DAYS`~`MAX_ANNUAL_DAYS` 일인 것만 연간으로 인정한다.
 
     Returns:
         조건에 맞는 항목 중 가장 나중에 제출된 값. 없으면 None.
@@ -204,7 +214,7 @@ def _pick(units: list[dict[str, Any]], fiscal_year: int, is_flow: bool) -> float
             continue
         if is_flow:
             start = _parse_date(entry.get("start"))
-            if start is None or (end - start).days < MIN_ANNUAL_DAYS:
+            if start is None or not MIN_ANNUAL_DAYS <= (end - start).days <= MAX_ANNUAL_DAYS:
                 continue
         if not isinstance(entry.get("val"), int | float):
             continue
@@ -332,6 +342,52 @@ def latest_fiscal_year(facts: dict[str, Any]) -> int | None:
     return max(years, default=None)
 
 
+def _one_period(us_gaap: dict[str, Any], fiscal_year: int) -> dict[str, Any]:
+    """그 회계연도의 결산일 하나에 맞는 항목만 남긴 us-gaap 객체.
+
+    결산월을 바꾼 해에는 같은 해에 끝나는 결산이 둘이다(6월 결산 → 12월 전환보고 10-KT). 태그마다 따로
+    고르면 12월 말 자산에 6월까지의 순이익을 나눈다. 연간 손익·현금흐름이 가장 많이 끝나는 날을 그 해의
+    결산일로 정하고, 모든 태그를 그 날에 맞춘다. 연간 기간 값이 없으면 거르지 않는다.
+
+    Args:
+        us_gaap: companyfacts 의 `facts.us-gaap` 객체.
+        fiscal_year: 회계연도.
+
+    Returns:
+        USD 항목을 결산일로 거른 사본.
+    """
+    ends: Counter[date] = Counter()
+    for spec in TAG_SPECS:
+        if not spec.is_flow:
+            continue
+        for tag in spec.tags:
+            found = set()
+            for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+                start, end = _parse_date(entry.get("start")), _parse_date(entry.get("end"))
+                if start is None or end is None or not _is_annual_form(entry):
+                    continue
+                annual = MIN_ANNUAL_DAYS <= (end - start).days <= MAX_ANNUAL_DAYS
+                if annual and _fiscal_year_of(end) == fiscal_year:
+                    found.add(end)
+            ends.update(found)
+    if not ends:
+        return us_gaap
+    closing = max(ends, key=lambda end: (ends[end], end))
+    return {
+        tag: {
+            "units": {
+                "USD": [
+                    entry
+                    for entry in body.get("units", {}).get("USD", [])
+                    if (end := _parse_date(entry.get("end"))) is not None
+                    and abs((end - closing).days) <= SAME_PERIOD_DAYS
+                ]
+            }
+        }
+        for tag, body in us_gaap.items()
+    }
+
+
 def normalize_company_facts(
     facts: dict[str, Any],
     fiscal_year: int,
@@ -352,6 +408,7 @@ def normalize_company_facts(
     us_gaap = facts.get("facts", {}).get("us-gaap", {})
     if not us_gaap:
         return None
+    us_gaap = _one_period(us_gaap, fiscal_year)
 
     values: dict[str, float | None] = {}
     matched: dict[str, str] = {}
@@ -362,6 +419,9 @@ def normalize_company_facts(
                 matched[spec.field] = tag
                 break
         values[spec.field] = abs(picked) if (picked is not None and spec.absolute) else picked
+    total_revenue = _pick_tag(us_gaap, TOTAL_REVENUE_TAG, fiscal_year, True)
+    if values["revenue"] is not None and total_revenue is not None:
+        values["revenue"] = max(values["revenue"], total_revenue)
     values["interest_expense"], source = _interest_expense(us_gaap, fiscal_year, values["interest_expense"])
     if values["total_liabilities"] is None:
         values["total_liabilities"] = _derived_liabilities(us_gaap, fiscal_year)
