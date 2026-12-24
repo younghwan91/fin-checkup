@@ -379,7 +379,7 @@ async def test_fetch_tickers(client: SecClient):
 @respx.mock
 async def test_user_agent_header_is_sent(client: SecClient):
     route = respx.get("https://www.sec.gov/files/company_tickers.json").mock(
-        return_value=httpx.Response(200, json={})
+        return_value=httpx.Response(200, json={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"}})
     )
     await client.fetch_tickers()
     assert "test@example.com" in route.calls.last.request.headers["user-agent"]

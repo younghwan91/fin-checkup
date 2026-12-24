@@ -131,8 +131,13 @@ def test_us_checkup_still_runs_when_sic_lookup_fails(db, capsys):
     import httpx
 
     out = _run_us(db, capsys, httpx.Response(503))
-    assert "업종 정보 없음" in out
+    assert "업종을 확인하지 못함" in out, "장애를 'SEC 에 업종이 없다' 로 말하지 않는다"
     assert "🔴" in _line(out, "부채비율")  # 업종을 모르면 일반 기준 — 그 사실을 화면에 적는다
+
+
+def test_us_checkup_says_when_sec_has_no_sector(db, capsys):
+    out = _run_us(db, capsys, httpx.Response(200, json={"sic": ""}))
+    assert "업종 정보 없음" in out
 
 
 def _september_facts() -> dict:
