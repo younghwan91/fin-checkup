@@ -112,15 +112,6 @@ class Detail:
     summary_hint: str = ""
 
     @property
-    def lead_template(self) -> str:
-        """머리 문장 틀(T0~T7).
-
-        Returns:
-            `headline.template`.
-        """
-        return self.headline.template
-
-    @property
     def detail_lines(self) -> tuple[tuple[str, str], ...]:
         """부제 문장과 그 틀 — 업종 문장(T5)은 휴대폰에서 숨긴다(그림이 같은 것을 보여 준다).
 

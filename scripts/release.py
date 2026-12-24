@@ -47,9 +47,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "mcpb" / "manifest.json"
 SERVER_JSON = ROOT / "server.json"
-PLUGIN_JSON = ROOT / "plugins" / "fin-checkup" / ".claude-plugin" / "plugin.json"
-#: Gemini CLI 확장 — 갤러리·`gemini extensions` 가 보여 주는 버전이라 릴리스 태그와 같아야 한다.
-GEMINI_EXTENSION = ROOT / "gemini-extension.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 BUNDLE_NAME = "fin-checkup.mcpb"
 REPO_URL = "https://github.com/younghwan91/fin-checkup"
@@ -85,6 +82,7 @@ VERSION_FILES = {
     "mcpb/manifest.json": "mcpb/manifest.json",
     "server.json": "server.json",
     "plugins/fin-checkup/.claude-plugin/plugin.json": "plugins/fin-checkup/.claude-plugin/plugin.json",
+    # 갤러리·`gemini extensions` 가 보여 주는 버전이라 릴리스 태그와 같아야 한다.
     "gemini-extension.json": "gemini-extension.json",
 }
 _INIT_VERSION = re.compile(r'^__version__ = "([^"]+)"', re.M)
