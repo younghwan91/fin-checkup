@@ -210,3 +210,28 @@ def test_browser_shows_changes_then_acknowledge_clears_them(out):
         page.reload()
         page.locator('.fc-watch-item[data-code="005930"]', has_text="바뀐 것은 없습니다.").wait_for()
         assert errors == []
+
+
+def test_adding_by_code_does_not_list_what_is_already_on_the_page():
+    """가져온 종목코드(기준값 없음)의 첫 기준 — 자료 마지막 날 공시는 이미 보이는 것이다."""
+    code = ITEM["code"]
+    imported = {"code": code, "name": code, "year": None, "saved": None, "signals": None, "seen": []}
+    snap = node(f"w.acknowledge({json.dumps(imported)}, {json.dumps(COMPANY)}, {json.dumps(DISCLOSURES)})")
+    assert snap["seen"] == ["20261121000003"] and changes(item=snap) == []
+
+
+def test_the_page_button_remembers_the_last_days_disclosures():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from fin_checkup.site.pages.watch import watch_entry
+
+    day = date(2026, 11, 21)
+    items = [
+        SimpleNamespace(rcept_no="new", rcept_dt=day),
+        SimpleNamespace(rcept_no="old", rcept_dt=date(2026, 11, 20)),
+    ]
+    site = SimpleNamespace(built_on=day, disclosures=SimpleNamespace(end=day, for_company=lambda code: items))
+    data = SimpleNamespace(history=[SimpleNamespace(bsns_year=2025)], result=SimpleNamespace(metrics=[]))
+    entry = SimpleNamespace(checkup=data, stock_code="005930", name="삼성전자")
+    assert watch_entry(entry, site)["seen"] == ["new"]

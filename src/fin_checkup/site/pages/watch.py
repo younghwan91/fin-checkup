@@ -27,15 +27,18 @@ def watch_entry(entry: CompanyEntry, site: Site) -> dict[str, Any]:
         site: 빌드 중인 사이트.
 
     Returns:
-        `code`·`name`·`year`(최신 사업연도)·`saved`(ISO 날짜)·`signals`(지표 키 → 신호 키).
+        `code`·`name`·`year`(최신 사업연도)·`saved`(ISO 날짜)·`signals`(지표 키 → 신호 키)·`seen`(그 마지막
+        날에 접수돼 이 페이지에 이미 실린 공시의 접수번호 — 담자마자 '바뀐 것' 으로 뜨지 않게).
     """
     data = entry.checkup
+    shown = site.disclosures.for_company(entry.stock_code) if site.disclosures else []
     return {
         "code": entry.stock_code,
         "name": entry.name,
         "year": data.history[-1].bsns_year,
         "saved": (site.disclosures.end if site.disclosures else site.built_on).isoformat(),
         "signals": {m.key: m.signal.value for m in data.result.metrics},
+        "seen": [d.rcept_no for d in shown if site.disclosures and d.rcept_dt == site.disclosures.end],
     }
 
 

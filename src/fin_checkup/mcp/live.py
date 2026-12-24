@@ -305,7 +305,7 @@ class DartLiveSource:
         """사이트 색인에서 못 찾았을 때만 부른다 — DART 고유번호 목록(7일마다 1번)을 받아 색인에 더한다.
 
         새로 더한 게 있으면 True. 프로세스마다 한 번만 받는다(못 찾는 이름마다 다시 받지 않게). 받다가
-        실패하면 다음 질문에서 다시 시도한다 — 아니면 재시작할 때까지 "맞는 상장사가 없습니다" 로 답한다.
+        실패했고 가진 목록도 없으면 다음 질문에서 다시 시도한다 — 아니면 재시작할 때까지 "맞는 상장사가 없습니다" 로 답한다.
 
         Returns:
             목록을 받아 색인을 비웠으면 True. 키가 없거나 이미 받았으면 False.
@@ -321,7 +321,7 @@ class DartLiveSource:
                 service = self._service(cache)
                 if cache.count_corp_codes() == 0:
                     self._check_budget(service)
-                await self._guarded(service.ensure_corp_codes())
+                await self._guarded(service.ensure_corp_codes(keep_old=True))
             finally:
                 cache.close()
         self._refreshed = True
@@ -360,7 +360,7 @@ class DartLiveSource:
             try:
                 service = self._service(cache)
                 self._check_budget(service)
-                await self._guarded(service.ensure_corp_codes())
+                await self._guarded(service.ensure_corp_codes(keep_old=True))
                 corp = cache.find_by_stock_code(stock_code)
                 if corp is None:
                     raise NotFound(f"DART 고유번호 목록에 종목코드 {stock_code} 가 없다")

@@ -10,6 +10,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Any
 
 import httpx
 
@@ -125,6 +126,8 @@ class CheckupService:
         #: (corp_code, 사업연도) → 금융회사로 판정되는가. 나눠 쓰는 묶음(`SPLIT_PEER_GROUPS`)의 대조군을
         #: 고를 때 쓴다 — 사이트 빌드에서 같은 묶음 회사마다 묶음 전체를 다시 정규화하지 않으려고.
         self._financial_side: dict[tuple[str, int], bool] = {}
+        #: (회사 목록의 판, 정규화한 별칭 → 회사들). 목록이 바뀌면 다시 만든다.
+        self._aliases: tuple[tuple[Any, int], dict[str, list[CorpCode]]] | None = None
 
     def _client(self) -> DartClient | None:
         """호출 수를 세는 DART 클라이언트를 만든다.
@@ -257,10 +260,15 @@ class CheckupService:
         wanted = normalize_name(keyword)
         if not wanted:
             return []
-        return self._with_statements([
-            c for c in self.cache.listed_corp_codes()
-            if any(normalize_name(a) == wanted for a in aliases_for(c.stock_code, c.corp_name))
-        ])
+        # 상장사 4천여 곳의 별칭을 검색마다 만들면 수십 ms 가 더 든다. 목록이 바뀔 때만 다시 만든다.
+        stamp = self.cache.corp_codes_stamp()
+        if self._aliases is None or self._aliases[0] != stamp:
+            index: dict[str, list[CorpCode]] = {}
+            for corp in self.cache.listed_corp_codes():
+                for alias in {normalize_name(a) for a in aliases_for(corp.stock_code, corp.corp_name)}:
+                    index.setdefault(alias, []).append(corp)
+            self._aliases = (stamp, index)
+        return self._with_statements(self._aliases[1].get(wanted, []))
 
     def _with_statements(self, corps: list[CorpCode]) -> list[CorpCode]:
         """재무가 캐시에 있는 회사만. corpCode.xml 에는 상장폐지된 같은 이름의 회사가 남아 있다.

@@ -95,6 +95,7 @@
     var placed = codes.filter(function (code) { return docs[code]; }).length;
     if (!codes.length) head = "회사를 골라 더하세요. 2곳 이상이면 나란히 볼 수 있습니다.";
     else if (codes.length === 1) head = "한 곳을 더 고르면 나란히 볼 수 있습니다.";
+    else if (!placed) head = "고른 회사의 자료를 아직 놓지 못했습니다.";
     else head = placed + "곳을 고른 순서대로 놓았습니다.";
     status.textContent = [head].concat(notes).join(" ");
   }
@@ -114,11 +115,24 @@
     var meta = [c.stock_code, c.market, c.sector_label].filter(Boolean).join(" · ");
     th.appendChild(el("small", "", meta));
     th.appendChild(el("small", "", doc.fiscal_year + " " + doc.report.label));
+    th.appendChild(removeButton(c.stock_code, c.name));
+    return th;
+  }
+
+  function removeButton(code, name) {
     var remove = el("button", "fc-button fc-compare-remove", "빼기");
     remove.type = "button";
-    remove.setAttribute("data-code", c.stock_code);
-    remove.setAttribute("aria-label", c.name + " 빼기");
-    th.appendChild(remove);
+    remove.setAttribute("data-code", code);
+    remove.setAttribute("aria-label", name + " 빼기");
+    return remove;
+  }
+
+  function failedHead(code) {
+    var th = el("th", "fc-compare-company", code);
+    th.scope = "col";
+    th.colSpan = 2;
+    th.appendChild(el("small", "", "자료를 불러오지 못했습니다"));
+    th.appendChild(removeButton(code, code));
     return th;
   }
 
@@ -160,10 +174,17 @@
   }
 
   function paint() {
-    var shown = codes.map(function (code) { return docs[code]; }).filter(Boolean);
+    // 받지 못한 회사도 칸을 둔다 — 자리를 차지하는데 '빼기' 가 없으면 넷이 찼을 때 뺄 길이 없다.
+    var shown = codes.map(function (code) { return docs[code] || { failed: code }; });
     clearColumns(heads);
     clearColumns(subheads);
     shown.forEach(function (doc) {
+      if (doc.failed) {
+        heads.appendChild(failedHead(doc.failed));
+        subheads.appendChild(el("th", "", "—")).scope = "col";
+        subheads.appendChild(el("th", "", "—")).scope = "col";
+        return;
+      }
       heads.appendChild(companyHead(doc));
       subheads.appendChild(el("th", "", "신호 · 값 · 경계값")).scope = "col";
       subheads.appendChild(el("th", "", "대조군 중앙값")).scope = "col";
@@ -178,6 +199,11 @@
       var formula = fEl ? (fEl.getAttribute("data-formula") || fEl.textContent) : "";
       clearColumns(row);
       shown.forEach(function (doc) {
+        if (doc.failed) {
+          row.appendChild(el("td", "fc-compare-value muted", "—"));
+          row.appendChild(el("td", "fc-compare-peer muted", "—"));
+          return;
+        }
         var metric = null;
         for (var k = 0; k < doc.metrics.length; k++) {
           if (doc.metrics[k].key === key) metric = doc.metrics[k];

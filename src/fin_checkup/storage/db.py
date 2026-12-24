@@ -445,6 +445,15 @@ class Cache:
             return None
         return datetime.now() - row[0]
 
+    def corp_codes_stamp(self) -> tuple[Any, int]:
+        """회사 목록의 판 — 목록이 바뀌면 달라진다. 목록에서 만든 색인이 낡았는지 보는 데 쓴다.
+
+        Returns:
+            (마지막 갱신 시각, 회사 수).
+        """
+        row = self.conn.execute("SELECT max(fetched_at), count(*) FROM corp_codes").fetchone()
+        return (row[0], int(row[1])) if row else (None, 0)
+
     def find_by_stock_code(self, stock_code: str) -> CorpCode | None:
         """종목코드로 고유번호를 찾는다.
 

@@ -277,5 +277,7 @@ def test_fiscal_year_end_follows_the_filed_year_end():
     assert fiscal_year_end(march, 2023) == date(2024, 3, 31)
     february = quarter(date(2026, 8, 31), date(2026, 2, 28))
     assert fiscal_year_end(february, 2023) == date(2024, 2, 29), "윤년"
+    leap = quarter(date(2028, 8, 31), date(2028, 2, 28), year=2028)
+    assert fiscal_year_end(leap, 2026) == date(2027, 2, 28), "윤년에 2/28 로 적어도 빌드가 멈추지 않는다"
     six_months = quarter(date(2026, 3, 31), date(2025, 12, 31))
     assert fiscal_year_end(six_months, 2025) is None and fiscal_year_end(None, 2025) is None

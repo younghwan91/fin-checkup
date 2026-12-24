@@ -1802,6 +1802,23 @@ def _fmt(value: float, metric: Metric, currency: str) -> str:
     return format_value(value, metric.unit, currency, metric.band)
 
 
+def _peer_fmt(value: float, metric: Metric, currency: str) -> str:
+    """대조군 분포의 값 글자 — `PeerStat.median_text` 와 같은 자릿수.
+
+    자릿수를 늘리는 것은 판정한 값만이다. 분포까지 늘리면 같은 중앙값이 그림에선 0.997배, 문장에선
+    1.00배가 된다.
+
+    Args:
+        value: 분위수.
+        metric: 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        값 글자.
+    """
+    return format_value(value, metric.unit, currency)
+
+
 def signal_ruler_svg(
     metric: Metric,
     *,
@@ -1909,8 +1926,9 @@ def signal_ruler_svg(
         if peers.boxed:
             assert peers.q1 is not None and peers.q3 is not None and peers.median is not None
             desc.append(
-                f"{peers.scope_text} {peers.n:,}곳의 가운데 50%는 {_fmt(peers.q1, metric, currency)}"
-                f"~{_fmt(peers.q3, metric, currency)}, 중앙값 {_fmt(peers.median, metric, currency)}"
+                f"{peers.scope_text} {peers.n:,}곳의 가운데 50%는 {_peer_fmt(peers.q1, metric, currency)}"
+                f"~{_peer_fmt(peers.q3, metric, currency)}, "
+                f"중앙값 {_peer_fmt(peers.median, metric, currency)}"
             )
             if value is not None:
                 position = peer_position(value, peers.q1, peers.q3)

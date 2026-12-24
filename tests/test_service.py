@@ -705,3 +705,10 @@ async def test_an_old_company_list_is_used_when_dart_is_down(service, cache, cap
     cache.conn.execute("DELETE FROM corp_codes")
     with pytest.raises(DartError):
         await service.ensure_corp_codes(keep_old=True)
+
+
+def test_aliases_follow_a_refreshed_company_list(service, cache):
+    cache.save_corp_codes([HYUNDAI_SEC])
+    assert service.resolve("현대차").corp == HYUNDAI_SEC
+    cache.save_corp_codes([HYUNDAI, HYUNDAI_SEC])
+    assert service.resolve("현대차").corp == HYUNDAI
