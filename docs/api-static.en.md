@@ -42,7 +42,7 @@ One item of `metrics[]`:
 | Field | Meaning |
 |---|---|
 | `key` · `label` · `category` | Metric key (`debt_ratio` …) · name · group (profitability, stability …) |
-| `value` · `unit` | Value and unit (`%`·`배` (times)·`money`). The currency of `money` is `currency`. **A missing value is `null`** — never filled with 0 |
+| `value` · `unit` | Value and unit (`%`·`배` (times)·`회` (turns)·`money`). The currency of `money` is `currency`. **A missing value is `null`** — never filled with 0 |
 | `value_text` | The same display string as on screen (`66.67%`·`1.2조원`, where 조 = trillion and 억 = 100 million). Never `—`: with no value it names the state — ⚫ `데이터 없음` (no data), ⊘ without a value `판정 안 함` (not judged), or the reason a signal was given without a value (`적자 지속` loss continued, `흑자 전환` turned profitable, `자본잠식` capital impairment, …) |
 | `signal` | `key` (`green`·`yellow`·`red`·`neutral`·`not_applicable`·`unknown`) · `emoji` (🟢🟡🔴⚪⊘⚫) · `label` |
 | `formula` | Formula |

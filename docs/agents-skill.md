@@ -5,7 +5,7 @@
 ([`api-static.md`](api-static.md)).
 
 어느 길로 쓰든 에이전트가 지키는 선은 같다: 측정값과 사실만, 계산식·경계값 함께, ⚫ 는 데이터 없음(0 이 아님),
-⊘ 는 업종에 해당 없음(+ 대신 볼 것), 매매 판단·순위·종합 점수 없음, 끝에 면책 문구와 회사 페이지 링크
+⊘ 는 해당 없음(업종 또는 적자 같은 회사 상황 — 이유와 대신 볼 것을 함께), 매매 판단·순위·종합 점수 없음, 끝에 면책 문구와 회사 페이지 링크
 ([`REGULATORY.md`](REGULATORY.md)).
 
 ## Claude Code
@@ -24,7 +24,7 @@ MCP 서버만 따로 붙이는 법(Claude Desktop·Cursor·Codex·VS Code 설정
 심볼릭 링크 없음). 세 도구 모두 프로젝트의 `.agents/skills/<이름>/SKILL.md` 를 읽는다.
 
 - 이 저장소 안에서 일하면 그대로 잡힌다. 루트 [`AGENTS.md`](../AGENTS.md) 도 같은 스킬을 가리킨다.
-- 다른 프로젝트에서 쓰려면 두 폴더를 그 프로젝트의 `.agents/skills/` 에 복사한다.
+- 다른 프로젝트에서 쓰려면 세 폴더를 그 프로젝트의 `.agents/skills/` 에 복사한다.
 
 ```bash
 git clone --depth 1 https://github.com/younghwan91/fin-checkup /tmp/fin-checkup
@@ -42,7 +42,7 @@ mkdir -p .agents/skills && cp -r /tmp/fin-checkup/.agents/skills/fin-checkup-* .
 1. 종목코드: https://younghwan91.github.io/fin-checkup/search-index.json 의 companies[](name·code·chosung·aliases)에서 찾는다. 후보가 여럿이면 묻는다.
 2. 데이터: https://younghwan91.github.io/fin-checkup/api/c/<6자리코드>.json 의 metrics[] 17개. 숫자는 이 파일에서만 — 기억으로 채우거나 고치지 않는다.
 3. 지표마다 값(value_text)·신호(signal.emoji, signal.label)·계산식(formula)·경계값(threshold_text)을 한 줄에 함께 쓴다. 신호 개수는 세어도 종합 점수·등급으로 바꾸지 않는다.
-4. ⚫ = 데이터 없음: 0 으로 쓰지 않고 note 를 옮긴다. ⊘ = 이 업종엔 해당 없음: note 의 대신 볼 것을 함께 쓴다.
+4. ⚫ = 데이터 없음: 0 으로 쓰지 않고 note 를 옮긴다. ⊘ = 해당 없음(업종 또는 적자 같은 회사 상황): note 의 이유와 대신 볼 것을 함께 쓴다.
 5. "사도 돼?" 같은 매매 질문은 판단을 거절하고 측정값을 보여 준다. 순위·승자·주가 전망·매매 권유는 말하지 않는다.
 6. red_flags[] 와 https://younghwan91.github.io/fin-checkup/data/disclosures.json 의 같은 종목 공시는 사실과 DART 링크만.
 7. 끝에 회사 페이지 https://younghwan91.github.io/fin-checkup/c/<코드>/ 와 이 문장을 그대로 붙인다: 본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며, 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
