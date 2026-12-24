@@ -25,7 +25,6 @@ GitHub Actions(`collect.yml`)가 매일 돌린다. 한 번에 전부 받는 게 
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
@@ -41,6 +40,7 @@ from fin_checkup.dart.client import MULTI_ACCOUNT_BATCH, DartError, RateLimitExc
 from fin_checkup.fiscal import collect_years
 from fin_checkup.models import LISTED_MARKETS, CorpCode, FsDiv, ReportCode
 from fin_checkup.quarter import interim_targets
+from fin_checkup.redact import redact
 from fin_checkup.service import CallBudgetExhausted, CheckupService
 from fin_checkup.storage import Cache, today_key
 
@@ -55,7 +55,6 @@ KEY_STATUSES = frozenset({"010", "011", "012", "101"})
 MAX_ERRORS_IN_ROW = 5
 
 _LISTED = frozenset(m.value for m in LISTED_MARKETS)
-_KEY_IN_URL = re.compile(r"(crtfc_key=)[^&\s'\"]+")
 
 
 @dataclass
@@ -137,7 +136,7 @@ def _safe(message: str, settings: Settings) -> str:
     key = settings.dart_api_key.strip()
     if key:
         message = message.replace(key, "***")
-    return _KEY_IN_URL.sub(r"\1***", message)
+    return redact(message)
 
 
 T = TypeVar("T")

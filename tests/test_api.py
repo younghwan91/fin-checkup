@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import httpx
 import pytest
 import respx
@@ -7,7 +9,10 @@ from fastapi.testclient import TestClient
 
 from fin_checkup import __version__
 from fin_checkup.api import create_app
+from fin_checkup.api.app import seconds_until_quota_reset
+from fin_checkup.clock import KST
 from fin_checkup.config import Settings
+from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.models import AccountLine, Company, CorpCode, FsDiv, RawStatements, ReportCode
 from fin_checkup.storage import Cache
@@ -389,3 +394,36 @@ def test_checkup_does_not_ask_dart_for_impossible_years(keyed_client):
 def test_api_docs_version_comes_from_the_package():
     """OpenAPI 문서의 버전이 0.1.0 에 멈춰 있었다 — `fin_checkup.__version__` 한 곳에서."""
     assert create_app(run_worker=False).version == __version__
+
+
+# ── DART 쪽 실패 ──────────────────────────────────────────────────
+
+_REQUEST = httpx.Request("GET", "https://opendart.fss.or.kr/api/x.json?crtfc_key=SECRETKEY")
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RateLimitExceeded(), 503),
+        (DartError("800", "시스템 점검"), 502),
+        (httpx.HTTPStatusError("x?crtfc_key=SECRETKEY", request=_REQUEST,
+                               response=httpx.Response(500, request=_REQUEST)), 502),
+        (httpx.ConnectTimeout("crtfc_key=SECRETKEY", request=_REQUEST), 504),
+    ],
+)
+def test_dart_failures_have_their_own_status_and_never_show_the_key(
+    client, api_key, monkeypatch, error, expected
+):
+    async def failing(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(client.app.state.ctx.service, "run", failing)
+    resp = client.get("/checkup/005930", headers=auth(api_key))
+    assert resp.status_code == expected
+    assert "SECRETKEY" not in resp.text
+    assert ("Retry-After" in resp.headers) is (expected == 503)
+
+
+def test_quota_reset_is_the_next_kst_midnight():
+    assert seconds_until_quota_reset(datetime(2026, 12, 24, 23, 0, tzinfo=KST)) == 3600
+    assert seconds_until_quota_reset(datetime(2026, 12, 24, 0, 0, tzinfo=KST)) == 86400

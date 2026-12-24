@@ -11,7 +11,8 @@ from datetime import timedelta
 import duckdb
 import pytest
 
-from fin_checkup.models import CorpCode, FsDiv, ReportCode
+from fin_checkup.models import AccountLine, CorpCode, FsDiv, RawStatements, ReportCode
+from fin_checkup.quarter import KeyAccountRow
 from fin_checkup.storage import Cache, CacheLocked
 
 
@@ -143,3 +144,69 @@ def test_api_key_cannot_be_revoked_twice_or_used_after_revocation(cache: Cache):
     assert cache.revoke_api_key("hash") is False
     assert cache.resolve_api_key("hash") is None
     assert cache.revoke_api_key("unknown") is False
+
+
+# ── 지우고 다시 넣는 쓰기의 원자성 ─────────────────────────────────────
+
+
+def _corp(code: str, name: str) -> CorpCode:
+    return CorpCode(corp_code=code, corp_name=name, stock_code=code[-6:])
+
+
+def _statements(*amounts: float) -> RawStatements:
+    return RawStatements(
+        corp_code="00000001",
+        bsns_year=2024,
+        reprt_code=ReportCode.ANNUAL,
+        fs_div=FsDiv.CFS,
+        lines=[
+            AccountLine(sj_div="BS", account_id=f"id{i}", account_nm=f"계정{i}", thstrm_amount=v, ord=i)
+            for i, v in enumerate(amounts)
+        ],
+    )
+
+
+def _key_row(amount: float) -> KeyAccountRow:
+    return KeyAccountRow(
+        corp_code="00000001", bsns_year=2025, reprt_code="11013", fs_div="CFS", sj_div="IS",
+        account_nm="매출액", ord=1, thstrm_dt="2025.03.31", thstrm_amount=amount,
+        frmtrm_dt="2024.03.31", frmtrm_amount=1.0, currency="KRW", rcept_no="20250515000001",
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "write", "columns"),
+    [
+        ("corp_codes", lambda c, v: c.save_corp_codes([_corp("00000001", f"회사{v}")]), "corp_name"),
+        ("sec_tickers", lambda c, v: c.save_sec_tickers([("1", "AAPL", f"회사{v}")]), "title"),
+        ("metric_values", lambda c, v: c.save_metric_values("00000001", 2024, {"roe": float(v)}), "value"),
+        ("statement_lines", lambda c, v: c.save_statements(_statements(float(v))), "thstrm_amount"),
+        ("key_accounts", lambda c, v: c.save_key_accounts([_key_row(float(v))]), "thstrm_amount"),
+    ],
+)
+def test_a_failed_replacement_keeps_the_previous_rows(cache: Cache, monkeypatch, table, write, columns):
+    """지운 뒤 넣다가 실패하면 앞 행이 그대로 남는다. 묶지 않았을 땐 지운 것만 남았다."""
+    write(cache, 1)
+    query = f"SELECT {columns} FROM {table}"
+    before = cache.conn.execute(query).fetchall()
+    assert len(before) == 1
+
+    def broken(*_args, **_kwargs):
+        raise duckdb.Error("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Cache, "_bulk_insert", broken)
+        with pytest.raises(duckdb.Error, match="disk full"):
+            write(cache, 2)
+    assert cache.conn.execute(query).fetchall() == before
+
+    write(cache, 3)  # 트랜잭션이 열린 채 남지 않았다
+    assert cache.conn.execute(query).fetchall() != before
+
+
+def test_an_empty_refresh_does_not_wipe_the_company_lists(cache: Cache):
+    cache.save_corp_codes([_corp("00000001", "회사")])
+    cache.save_sec_tickers([("1", "AAPL", "Apple")])
+    assert cache.save_corp_codes([]) == 1
+    assert cache.save_sec_tickers([]) == 1
+    assert cache.find_cik("AAPL") is not None

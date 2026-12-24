@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import io
 import logging
+import zipfile
 
 import httpx
 import pytest
@@ -17,6 +19,7 @@ from fin_checkup.dart import client as dart_client
 from fin_checkup.dart.client import DartClient, DartError, RateLimitExceeded
 from fin_checkup.dart.retry import RetryPolicy, is_retryable, with_retry
 from fin_checkup.models import ReportCode
+from fin_checkup.redact import RedactFilter
 
 BASE = "https://opendart.fss.or.kr/api"
 STATEMENTS = f"{BASE}/fnlttSinglAcntAll.json"
@@ -230,13 +233,13 @@ async def test_exhausted_maintenance_status_logs_retries_without_the_key(key_set
 def test_log_filter_masks_the_key_in_formatted_arguments():
     url = f"{STATEMENTS}?crtfc_key={FAKE_KEY}&x=1"
     record = logging.LogRecord("httpx", logging.INFO, __file__, 1, "HTTP Request: GET %s", (url,), None)
-    assert dart_client._MaskApiKey().filter(record) is True
+    assert RedactFilter().filter(record) is True
     assert record.getMessage() == f"HTTP Request: GET {STATEMENTS}?crtfc_key=***&x=1"
 
 
 def test_log_filter_leaves_other_messages_alone():
     record = logging.LogRecord("httpx", logging.INFO, __file__, 1, "plain %s", ("text",), None)
-    assert dart_client._MaskApiKey().filter(record) is True
+    assert RedactFilter().filter(record) is True
     assert record.args == ("text",)
     assert record.getMessage() == "plain text"
 
@@ -272,3 +275,20 @@ async def test_non_numeric_order_falls_back_to_zero(key_settings):
     assert raw.lines[0].thstrm_amount == 1000.0
     assert raw.lines[0].frmtrm_amount is None
     assert raw.lines[0].currency == "KRW"
+
+
+@pytest.mark.parametrize("attempts", [0, -1])
+def test_a_policy_that_never_calls_is_rejected(attempts):
+    with pytest.raises(ValueError, match="max_attempts"):
+        RetryPolicy(max_attempts=attempts)
+
+
+@respx.mock
+async def test_an_empty_corp_code_list_is_an_error_not_a_refresh(key_settings):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr("CORPCODE.xml", "<result></result>")
+    respx.get(f"{BASE}/corpCode.xml").mock(return_value=httpx.Response(200, content=buffer.getvalue()))
+    async with DartClient(settings=key_settings) as client:
+        with pytest.raises(DartError, match="비어"):
+            await client.fetch_corp_codes()

@@ -11,7 +11,9 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 
@@ -29,8 +31,10 @@ from fin_checkup.api.schemas import (
     WatchItem,
 )
 from fin_checkup.auth import generate_key, hash_key, normalize_email, user_id_for
+from fin_checkup.clock import KST, kst_now
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
+from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.models import CorpCode
 from fin_checkup.service import CheckupService
@@ -90,6 +94,46 @@ def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
             ],
         },
     )
+
+
+def seconds_until_quota_reset(now: datetime | None = None) -> int:
+    """DART 일별 한도가 다시 차는 다음 KST 자정까지 남은 초.
+
+    Args:
+        now: 기준 시각(시간대가 붙은 것). None 이면 지금.
+
+    Returns:
+        1 이상의 초.
+    """
+    current = kst_now(now)
+    midnight = datetime.combine(current.date() + timedelta(days=1), time(), tzinfo=KST)
+    return max(1, int((midnight - current).total_seconds()))
+
+
+def dart_failure(exc: DartError | httpx.HTTPError) -> HTTPException:
+    """DART 쪽 실패를 원인별 HTTP 오류로 바꾼다. 그대로 두면 전부 500 이라 우리 버그와 구분되지 않는다.
+
+    예외 문구는 싣지 않는다 — httpx 예외에는 인증키가 든 URL 이 섞일 수 있다(약관 제19조).
+
+    Args:
+        exc: 진단 중에 난 DART·HTTP 예외.
+
+    Returns:
+        한도 초과 503(+`Retry-After`), DART 오류 502, 응답 없음 504.
+    """
+    if isinstance(exc, RateLimitExceeded):
+        return HTTPException(
+            status_code=503,
+            detail="오늘 DART 호출 한도를 다 썼습니다. 한도는 자정(KST)에 다시 찹니다.",
+            headers={"Retry-After": str(seconds_until_quota_reset())},
+        )
+    if isinstance(exc, DartError):
+        return HTTPException(status_code=502, detail=f"DART 가 오류를 돌려줬습니다 (status {exc.status}).")
+    if isinstance(exc, httpx.HTTPStatusError):
+        return HTTPException(
+            status_code=502, detail=f"DART 가 오류를 돌려줬습니다 (HTTP {exc.response.status_code})."
+        )
+    return HTTPException(status_code=504, detail="DART 가 응답하지 않습니다. 잠시 뒤 다시 시도해주세요.")
 
 
 def _report_worker_exit(task: asyncio.Task) -> None:
@@ -338,9 +382,13 @@ def create_app(
         corp = _resolve_or_raise(state, query)
         end_year = year if year is not None else default_fiscal_year()
         reason = _cache_only_reason(state.service, end_year, years)
-        data = await state.service.run(
-            corp, end_year=end_year, years=years, allow_fetch=reason is None
-        )
+        try:
+            data = await state.service.run(
+                corp, end_year=end_year, years=years, allow_fetch=reason is None
+            )
+        except (DartError, httpx.HTTPError) as exc:
+            logger.warning("[api] checkup %s 의 DART 호출 실패: %s", corp.corp_code, type(exc).__name__)
+            raise dart_failure(exc) from exc
         if data is None:
             detail = f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
             if reason:

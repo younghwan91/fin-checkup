@@ -46,12 +46,8 @@ P1 = 사용자에게 틀린 사실을 보이거나 운영 예산·일일 작업�
 
 | 우선 | ID | 위치 | 할 일 | 완료 기준 |
 |---|---|---|---|---|
-| P2 | R-6 | `api/app.py` `/checkup` | DART 오류가 500 으로 나간다 → `020` 은 503+`Retry-After`(다음 KST 자정), `DartError` 502, 네트워크 504 | 원인별 상태 코드, 메시지에 인증키 없음 |
-| P2 | A-9 | `storage/db.py` `_bulk_insert` 와 지우고 다시 넣는 쓰기 | 트랜잭션으로 묶고, 빈 corp-code 목록은 거부 | 중간 실패에 이전 행이 남는다 |
 | P2 | R-1·S-6 | `dart/client.py` 스로틀, `service.py` | `DART_MIN_DELAY` 스로틀이 클라이언트마다라 동시 API·MCP 요청이 DART 를 병렬로 친다 → 서비스 단위로 공유 | 동시 요청 두 개가 간격을 지킨다 |
-| P2 | A-6 | `dart/client.py` 로그 마스크, `alerts/telegram.py` | httpx 로그 마스크에 `/bot<토큰>` 경로를 더한다 | INFO 로그에 토큰이 안 남는다 |
 | P3 | A-8 | `dart/retry.py`, `collect.py` | DART 개발가이드 상태표로 `901` 의미를 확인한 뒤, 영구 오류면 재시도에서 빼고 키 오류로 | 확인 날짜·출처를 주석에 |
-| P3 | R-11 | `dart/retry.py` `RetryPolicy` | `max_attempts=0` 이 `python -O` 에서 `raise None` → 생성 시 1 이상 검증 | 0 이하를 생성 시 거부 |
 | 대기 | A-3·A-4·A-11 | `alerts/worker.py`, `cli.py` 알림 명령 | 텔레그램 아닌 수신자 거르기, 채널 조회 기간 순서, 회차 걸친 같은 사건 묶기 | 알림 채널 결정 뒤 |
 
 ### 성능

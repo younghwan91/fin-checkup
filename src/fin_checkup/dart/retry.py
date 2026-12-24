@@ -47,6 +47,15 @@ class RetryPolicy:
     #: 여러 워커가 동시에 재시도해 몰리지 않게 흔들어준다.
     jitter: float = 0.3
 
+    def __post_init__(self) -> None:
+        """한 번도 부르지 않는 설정을 거부한다.
+
+        Raises:
+            ValueError: `max_attempts` 가 1 보다 작을 때.
+        """
+        if self.max_attempts < 1:
+            raise ValueError(f"max_attempts 는 1 이상이어야 한다: {self.max_attempts}")
+
     def delay_for(self, attempt: int, rng: random.Random | None = None) -> float:
         """attempt는 1부터. 지수 백오프에 지터를 더한다.
 
