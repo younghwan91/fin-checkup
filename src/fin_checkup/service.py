@@ -474,13 +474,18 @@ class CheckupService:
             return {}
 
         # 대체 계정으로 낸 값(금융원가 이자보상배율)은 견주지 않는다 — 분모가 다른 값끼리다.
-        previous = {m.key: m.value for m in checkup(prior, sector=sector).metrics if not m.proxy}
+        previous = {m.key: m for m in checkup(prior, sector=sector).metrics if not m.proxy}
         deltas: dict[str, SelfDelta] = {}
         for metric in result.metrics:
             # ⊘ 지표에 "개선/악화" 를 붙이면 판정하지 않겠다던 지표를 판정하게 된다.
             if metric.signal is Signal.NOT_APPLICABLE or metric.proxy:
                 continue
-            delta = self_delta(metric, previous.get(metric.key), currency=result.currency)
+            before = previous.get(metric.key)
+            if before is None:
+                continue
+            delta = self_delta(
+                metric, before.value, currency=result.currency, previous_signal=before.signal
+            )
             if delta is not None:
                 deltas[metric.key] = delta
         return deltas

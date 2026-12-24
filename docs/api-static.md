@@ -37,6 +37,7 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 | `report` | `reprt_code`(`11011`=사업보고서) · `label` · `fs_div`(`CFS` 연결 / `OFS` 개별) |
 | `currency` · `years` | 금액 통화 · 계산에 쓴 사업연도들 |
 | `metrics[]` | 지표 17개, 엔진 정의 순서 (아래) |
+| `pending_notice` | 기준 사업연도 보고서가 아직 없어 직전 연도 숫자를 실은 회사의 안내 문장. 아니면 `null` (2026-12 추가) |
 | `restated` | 재작성된 추이 칸 — 추이 키(`revenue`·`operating_income`·`net_income`·`operating_cash_flow`·`operating_margin`·`debt_ratio`·`current_ratio`) → 연도 → 다음 해 보고서의 같은 해 값(`{"2023": 1234.5}` 모양). 그해 보고서 값과 1% 넘게 다른 칸만(분할·합병 재분류 등). 회사 페이지 추이는 그해 보고서 값을 그리고 "재작성" 을 표시한다. 없으면 `{}` (2026-11 추가) |
 | `latest_quarter` | 사업보고서 뒤에 나온 최근 분기·반기보고서의 주요계정 — 판정·신호 없음. `flows`(매출액·영업이익·순이익, **그 분기 석 달 값**, `prior` = 1년 전 같은 분기) · `stocks`(자산·부채·자본총계, 분기 말, `prior` = 직전 사업연도 말) · `debt_ratio` · `period_end` · `period_label` · `dart_url`. 못 찾은 값은 `null`(0 아님). 그런 분기가 없으면 `null` (2026-11 추가) |
 | `red_flags[]` | 재무제표로 확인된 위험 신호 `key` · `label` · `detail` · `reference`. 없으면 빈 배열 |
@@ -56,7 +57,7 @@ AI 에이전트용 안내는 [`/llms.txt`](https://younghwan91.github.io/fin-che
 | `note` | ⊘ 면 대신 볼 것, ⚫ 면 왜 값이 없는지, 그 밖의 판정 메모 |
 | `peer` | 대조군 분포 `scope`(`industry` 동종업계 / `market` 전체 상장사) · `sample_size` · `median` · `median_text`(표시 문자열) · `percentile`(0~100, 높을수록 그 지표 기준으로 나은 쪽 — 호환을 위해 남긴 기계용 숫자, 문장에는 쓰지 않는다) · `summary`(`동종업계 294개사 중앙값 2.00% · 이 회사는 가운데 50%(0.50% ~ 5.00%) 위`) · `p10`·`q1`·`q3`·`p90`(10·25·75·90 백분위수, 회사 페이지 분포 그림과 같은 값) · `position`(`above`·`within`·`below` — 이 회사 값이 가운데 50%(`q1`~`q3`) 위·안·아래. 값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 `null`). 표본이 5개사 미만이면 `null`. `p10`~`position` 은 2026-12 에 더한 필드다(판은 그대로) |
 | `delta` | 작년 대비 `previous` · `current` · `improved`(같으면 `null`) · `summary`. 작년 값이 없거나 ⊘ 면 `null` |
-| `previous_signal` | 작년 같은 지표의 신호(`signal` 과 같은 모양) — 회사 페이지 5년 선의 작년 칸과 같은 판정. 작년 재무가 없으면 `null` (2026-12 추가) |
+| `previous_signal` | 작년 같은 지표의 신호(`signal` 과 같은 모양) — `delta.previous` 를 잰 신호이고, `delta` 가 없으면 회사 페이지 5년 선의 작년 칸과 같은 판정. 작년 재무가 없으면 `null` (2026-12 추가) |
 
 판정 규칙·경계값의 근거는 `src/fin_checkup/metrics/engine.py`, 생성 코드는 `src/fin_checkup/site/pages/api.py`.
 쓰는 예: [`examples/`](../examples/README.md) — 두 회사를 나란히 출력하는 스크립트와 단계별 설명.

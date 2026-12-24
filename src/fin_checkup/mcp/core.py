@@ -881,6 +881,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
         }
     doc = fetched.data
     fiscal_year = doc.get("fiscal_year")
+    pending_notice = doc.get("pending_notice")
     if year is not None and fiscal_year != year:
         return {
             "status": "year_unavailable",
@@ -888,7 +889,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
             "company": _company_brief(source, found),
             "requested_year": year,
             "available_fiscal_year": fiscal_year,
-            "message": f"공개 사이트는 사업연도 {fiscal_year} 하나만 싣습니다. {year} 사업연도 값은 여기서 줄 수 없습니다 "
+            "message": (f"{pending_notice}. " if pending_notice else "") + f"공개 사이트는 사업연도 {fiscal_year} 하나만 싣습니다. {year} 사업연도 값은 여기서 줄 수 없습니다 "
             f"(작년 값은 지표마다 delta 에 있습니다). 사용자가 개인 DART 인증키를 넣으면(직접 `{SETUP_ANYWHERE}` 실행, "
             "setup_guide 도구 참고) 다른 사업연도를 DART 에서 받아 옵니다. 로컬 모드(FIN_CHECKUP_MCP_SOURCE=local)도 있습니다.",
             "disclaimer": DISCLAIMER,
@@ -952,6 +953,9 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
     }
     if live:
         result["live_note"] = doc.get("live_note")
+    # 기준 사업연도 보고서가 아직 없어 직전 연도 숫자인 회사 — 말하지 않으면 최신으로 읽힌다.
+    if pending_notice:
+        result["pending_notice"] = pending_notice
     # 사업보고서 뒤 최근 분기 주요계정 — 사이트 JSON 에 있을 때만 (판정 없음, 없는 값은 null 그대로).
     if doc.get("latest_quarter"):
         result["latest_quarter"] = doc["latest_quarter"]
