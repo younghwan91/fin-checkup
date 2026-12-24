@@ -195,6 +195,7 @@ async def test_stops_before_the_budget_and_keeps_what_was_saved(cache, test_sett
     assert summary.stopped == STOP_BUDGET
     assert route.call_count == 4 == summary.calls
     assert summary.empty == 2 and summary.remaining == 1
+    assert summary.changed and not summary.new_data, "빈 응답 기록도 남긴다 — 안 남기면 내일 또 묻는다"
     assert cache.conn.execute("SELECT count(*) FROM fetch_misses").fetchone()[0] == 4
 
 

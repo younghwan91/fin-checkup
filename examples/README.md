@@ -62,8 +62,8 @@ for m in company["metrics"]:
     print(m["label"], m["signal"]["emoji"], m["value"], m["unit"], "|", m["formula"], "|", m["threshold_text"])
 ```
 
-- `value` 가 `None`(JSON `null`)이면 공시에서 값을 찾지 못한 것(⚫)입니다. **0 으로 바꿔 계산하지 마세요.**
-- `signal.key` 가 `not_applicable`(⊘)이면 계산은 되지만 그 업종에선 뜻이 없는 지표입니다. `note` 에 대신 볼 것이 있습니다.
+- `value` 가 `None`(JSON `null`)이면 숫자로 낼 값이 없는 것입니다. ⚫ 만이 아니라 ⊘, 그리고 값 없이 판정된 🔴·🟢(`적자 지속`·`흑자 전환` 등)도 `None` 입니다. 상태는 `signal.key` 와 `value_text` 로 확인하고, **0 으로 바꿔 계산하지 마세요.**
+- `signal.key` 가 `not_applicable`(⊘)이면 그 업종이나 그 회사 상황(적자 등)에선 뜻이 없는 지표입니다. `note` 에 이유와 대신 볼 것이 있습니다.
 - `thresholds` 는 회사 업종에 따라 다를 수 있습니다(금융업 ROA 등). 두 회사를 비교할 때 한쪽 경계값으로 다른 쪽을 판정하지 마세요.
 - 금액(`unit == "money"`)의 통화는 파일의 `currency` 입니다.
 

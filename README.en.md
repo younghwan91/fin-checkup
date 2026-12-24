@@ -99,8 +99,8 @@ Agent: I don't make that call. I can explain what these numbers mean — for exa
 |---|---|
 | 🟢 Normal · 🟡 Caution · 🔴 Risk | Compared against thresholds. Every ratio displays its exact thresholds |
 | ⚪ Measured | Wide sector variation, so no threshold is applied — shows the value and sector median only |
-| ⊘ N/A | Ratio does not fit the sector (e.g., debt ratio for banks); shows what to check instead |
-| ⚫ No data | Account not found in the filing. Never filled with `0` |
+| ⊘ N/A | Ratio has no meaning for the sector or the company's situation (e.g., debt ratio for banks, cash flow to net income in a loss year); gives the reason and what to check instead |
+| ⚫ No data | No value can be computed (account not found, zero revenue, first fiscal year). Never filled with `0` |
 
 | Section | What you can do |
 |---|---|
