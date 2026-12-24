@@ -321,13 +321,17 @@ class CheckupService:
         """
         # DART 전체 재무제표는 2015 사업연도부터 제공된다.
         start = max(2015, end_year - years + 1)
+        # 해마다 따로 읽으면 회사 하나에 쿼리가 열다섯 번 나간다 — 진단 시간의 절반이었다(2026-12-24 측정).
+        cached = self.cache.get_statements_range(corp_code, start - 2, end_year + 2)
+        reports = {year: normalize_statements(raw) for year, raw in cached.items()}
         collected: dict[int, Financials] = {}
         for year in range(start, end_year + 1):
-            fin = await self.get_financials(corp_code, year, allow_fetch=allow_fetch)
+            fin = reports.get(year)
+            if fin is None and allow_fetch:
+                fin = await self.get_financials(corp_code, year)
             if fin is not None:
                 collected[year] = fin
-        context = self._cached_reports(corp_code, [*range(start - 2, start), end_year + 1, end_year + 2])
-        marked = mark_unit_suspects({**context, **collected})
+        marked = mark_unit_suspects({**reports, **collected})
         return [marked[year] for year in sorted(collected)]
 
     def _cached_reports(self, corp_code: str, years: list[int]) -> dict[int, Financials]:

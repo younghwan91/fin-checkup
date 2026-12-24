@@ -977,6 +977,46 @@ class Cache:
             )
         return None
 
+    def get_statements_range(
+        self, corp_code: str, first_year: int, last_year: int
+    ) -> dict[int, RawStatements]:
+        """한 회사의 여러 해 사업보고서를 쿼리 한 번으로. 해마다 연결(CFS) 우선, 없으면 개별(OFS).
+
+        Args:
+            corp_code: DART 고유번호.
+            first_year: 첫 사업연도.
+            last_year: 마지막 사업연도(포함).
+
+        Returns:
+            사업연도 → 원본 계정 줄 묶음(ord 순). 없는 해는 빠진다.
+        """
+        rows = self.conn.execute(
+            "SELECT bsns_year, fs_div, sj_div, account_id, account_nm, thstrm_amount, frmtrm_amount, "
+            "bfefrmtrm_amount, currency, ord FROM statement_lines "
+            "WHERE corp_code = ? AND bsns_year BETWEEN ? AND ? AND reprt_code = ? ORDER BY ord",
+            [corp_code, first_year, last_year, ReportCode.ANNUAL.value],
+        ).fetchall()
+        grouped: dict[tuple[int, str], list[AccountLine]] = {}
+        for r in rows:
+            grouped.setdefault((r[0], r[1]), []).append(
+                AccountLine(
+                    sj_div=r[2], account_id=r[3], account_nm=r[4],
+                    thstrm_amount=r[5], frmtrm_amount=r[6], bfefrmtrm_amount=r[7],
+                    currency=r[8] or "KRW", ord=r[9] or 0,
+                )
+            )
+        found: dict[int, RawStatements] = {}
+        for year in range(first_year, last_year + 1):
+            for div in (FsDiv.CFS, FsDiv.OFS):
+                lines = grouped.get((year, div.value))
+                if lines:
+                    found[year] = RawStatements(
+                        corp_code=corp_code, bsns_year=year,
+                        reprt_code=ReportCode.ANNUAL, fs_div=div, lines=lines,
+                    )
+                    break
+        return found
+
     # ------------------------------------------------------------------
     # 분기 주요계정
     # ------------------------------------------------------------------
