@@ -261,6 +261,41 @@ def test_poll_exit_code_and_record(monkeypatch, tmp_path, days, failed, code, ma
         assert (cache.get_meta(LAST_POLL_KEY) != long_ago) is marked
 
 
+@pytest.mark.parametrize(("argv", "token"), [(["poll", "--dry-run"], "1:T"), (["poll"], "")])
+def test_poll_preview_leaves_no_record(monkeypatch, tmp_path, argv, token):
+    """미리보기·콘솔 출력이 발송으로 기록되면 그 공시는 영영 나가지 않는다."""
+    db = tmp_path / "poll.duckdb"
+    monkeypatch.setattr(cli, "settings", Settings(
+        _env_file=None, dart_api_key="k", telegram_bot_token=token, fin_checkup_db_path=db,
+    ))
+    seen = []
+
+    async def poll(self, days=1, today=None):
+        seen.append(self.record)
+        return PollReport()
+
+    monkeypatch.setattr(cli.AlertWorker, "poll", poll)
+    assert cli.main(argv) == 0
+    assert seen == [False]
+    with Cache(db) as cache:
+        assert not cache.get_meta(LAST_POLL_KEY)
+
+
+def test_backfill_covers_the_base_year_and_the_years_before(db, capsys):
+    """수집·사이트 워크플로가 대조군 값을 이 명령으로 다시 계산한다 — 기준 연도가 빠지면 옛 값이 남는다."""
+    from hub_seed import SAMSUNG, statements
+
+    with Cache(db) as cache:
+        cache.save_corp_codes([SAMSUNG])
+        for year in (2022, 2023, 2024):
+            cache.save_statements(statements(SAMSUNG.corp_code, year, 900.0, 60.0))
+        cache.conn.execute("DELETE FROM metric_values")
+    assert main(["backfill", "--year", "2024", "--years", "2"]) == 0
+    with Cache(db) as cache:
+        counts = {y: cache.metric_values_count(y) for y in (2022, 2023, 2024)}
+    assert counts[2022] == 0 and counts[2023] > 0 and counts[2024] > 0
+
+
 def test_watch_add_without_a_company_list_says_so(db, capsys):
     """키 없이 처음 쓰는 사람에게 "그런 상장기업이 없다" 고 하면 안 된다."""
     assert main(["watch", "add", "005930"]) == 1
