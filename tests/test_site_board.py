@@ -506,3 +506,16 @@ async def test_peer_sentences_place_the_company_without_ranking_it(tmp_path):
     for sentence in peer:
         assert not RANK_WORDS.search(sentence[3]) and "백분위" not in sentence[3], sentence[3]
     assert "fc-ru-q" in html or "가운데 50%" in html, "자에 업종 가운데 50% 구간"
+
+
+def test_last_years_signal_belongs_to_the_last_years_value_shown():
+    """재작성된 회사에서 작년 값은 올해 보고서, 신호는 작년 보고서를 쓰면 "-0.16% … 주의" 가 된다."""
+    from fin_checkup.metrics.peers import SelfDelta
+    from fin_checkup.metrics.signals import Signal
+    from fin_checkup.site.board import previous_signal
+    from fin_checkup.site.charts import SparkYear
+
+    points = (SparkYear(2024, Signal.YELLOW, 0.4, "0.40%"),)
+    delta = SelfDelta("roa", previous=-0.16, current=-2.27, higher_is_better=True, previous_signal=Signal.RED)
+    assert previous_signal(points, 2025, delta) is Signal.RED
+    assert previous_signal(points, 2025) is Signal.YELLOW

@@ -131,7 +131,7 @@ def _header(site: Site, doc: _Doc) -> list[str]:
         " API key,"
         " no login, no rate limit. These are measurements, not investment advice.",
         "",
-        f"This build: fiscal year {site.year} annual reports (사업보고서), {len(site.companies):,}"
+        f"This build: fiscal year {site.year} annual reports (사업보고서), {len(site.current_companies):,}"
         f" companies,"
         f" built {site.built_on.isoformat()} (KST). Build details: [build.json]({doc.url('build.json')})."
         " The data is in Korean; answer in the user's language and keep company names, signal labels"

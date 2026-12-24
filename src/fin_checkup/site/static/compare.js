@@ -72,22 +72,30 @@
     }
   }
 
+  // 없는 회사(404 → null)와 받지 못한 회사를 가른다 — 끊긴 연결 때문에 고른 목록을 지우지 않는다.
+  var FAILED = {};
+
   function fetchDoc(code) {
     if (docs[code]) return Promise.resolve(docs[code]);
     return fetch(root + "api/c/" + code + ".json")
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .catch(function () { return null; })
+      .then(function (r) {
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      })
       .then(function (doc) {
         if (doc) docs[code] = doc;
         return doc;
-      });
+      })
+      .catch(function () { return FAILED; });
   }
 
   function say() {
     var head;
+    var placed = codes.filter(function (code) { return docs[code]; }).length;
     if (!codes.length) head = "회사를 골라 더하세요. 2곳 이상이면 나란히 볼 수 있습니다.";
     else if (codes.length === 1) head = "한 곳을 더 고르면 나란히 볼 수 있습니다.";
-    else head = codes.length + "곳을 고른 순서대로 놓았습니다.";
+    else head = placed + "곳을 고른 순서대로 놓았습니다.";
     status.textContent = [head].concat(notes).join(" ");
   }
 
@@ -133,7 +141,7 @@
       td.appendChild(el("small", "", "계산식 " + metric.formula));
     }
     if (metric.note) {
-      var lead = metric.signal.key === "not_applicable" ? "대신 볼 것 " : "";
+      var lead = metric.signal.key === "not_applicable" ? "이유·대신 볼 것 " : "";
       td.appendChild(el("small", "fc-compare-note", lead + metric.note));
     }
     return td;
@@ -152,7 +160,7 @@
   }
 
   function paint() {
-    var shown = codes.map(function (code) { return docs[code]; });
+    var shown = codes.map(function (code) { return docs[code]; }).filter(Boolean);
     clearColumns(heads);
     clearColumns(subheads);
     shown.forEach(function (doc) {
@@ -193,13 +201,15 @@
   }
   window.addEventListener("resize", hintOverflow);
 
-  // 원하는 목록으로 바꾼다. 받지 못한 회사는 알리고 뺀다. 주소·저장소를 맞춘다.
+  // 원하는 목록으로 바꾼다. 없는 회사는 알리고 뺀다. 주소·저장소를 맞춘다.
   function show(wanted) {
     var mine = ++token;
     return Promise.all(wanted.map(fetchDoc)).then(function (got) {
       if (mine !== token) return;
       var missing = wanted.filter(function (_c, i) { return !got[i]; });
       if (missing.length) notes.push(missing.join(", ") + " 회사 자료를 찾지 못해 뺐습니다.");
+      var failed = wanted.filter(function (_c, i) { return got[i] === FAILED; });
+      if (failed.length) notes.push(failed.join(", ") + " 자료를 불러오지 못했습니다. 잠시 뒤 새로 고쳐 주세요.");
       codes = wanted.filter(function (_c, i) { return got[i]; });
       remember();
       window.history.replaceState(null, "", window.location.pathname + queryFor(codes));

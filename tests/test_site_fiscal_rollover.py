@@ -84,6 +84,14 @@ async def test_kept_page_measures_a_full_window_ending_the_year_before(cache):
     assert [f.bsns_year for f in kb.checkup.history] == [2023, 2024]
 
 
+async def test_json_and_mcp_say_the_new_report_is_not_filed_yet(cache, tmp_path):
+    out = tmp_path / "out"
+    await build_site(cache, out, 2025, built_on=ROLLOVER)
+    kb = json.loads((out / "api" / "c" / "105560.json").read_text(encoding="utf-8"))
+    samsung = json.loads((out / "api" / "c" / "005930.json").read_text(encoding="utf-8"))
+    assert "2025 사업보고서 제출 전" in kb["pending_notice"] and samsung["pending_notice"] is None
+
+
 async def test_only_one_year_back_is_kept(cache):
     """두 해 전 숫자까지 끌고 오지 않는다 — 그건 '제출 전' 이 아니라 사라진 회사다."""
     entries, _ = await collect_companies(cache, 2026)

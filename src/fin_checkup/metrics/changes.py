@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fin_checkup.explain._korean import ro
-from fin_checkup.metrics.engine import CheckupResult, Metric
+from fin_checkup.metrics.engine import CheckupResult
 from fin_checkup.metrics.signals import SEVERITY, Signal
 
 #: 등급이 그대로여도 이만큼 나빠졌으면 짚어준다 (상대 변화율, %).
@@ -53,18 +53,6 @@ class Change:
         return f"전기 대비 {abs(self.move_pct or 0):.0f}% 나쁜 방향으로 움직였다."
 
 
-def _higher_is_better(metric: Metric) -> bool:
-    """지표가 높을수록 좋은 쪽인가(경계값이 없으면 True).
-
-    Args:
-        metric: 지표.
-
-    Returns:
-        높을수록 좋으면 True.
-    """
-    return metric.band.higher_is_better if metric.band is not None else True
-
-
 def detect_changes(
     current: CheckupResult,
     prior: CheckupResult,
@@ -87,8 +75,8 @@ def detect_changes(
         before = prior_by_key.get(metric.key)
         if before is None:
             continue
-        # ⊘ 는 "이 업종엔 판정하지 않는다" 다. 경계값이 없어 방향도 없다 — 급변이라 부를 근거가 없다.
-        if Signal.NOT_APPLICABLE in (metric.signal, before.signal):
+        # ⊘ 와 경계값 없는 지표(회전율)는 어느 쪽이 나쁜지 정하지 않는다 — "나쁜 방향" 이라 부를 근거가 없다.
+        if metric.band is None or Signal.NOT_APPLICABLE in (metric.signal, before.signal):
             continue
         # 대체 계정으로 낸 값은 분모가 다르다(이자 지급 40배 → 금융원가 2.5배). 움직임이 아니다.
         if metric.proxy or before.proxy:
@@ -99,7 +87,7 @@ def detect_changes(
             before.signal,
         } <= {Signal.GREEN, Signal.YELLOW, Signal.RED}
 
-        move = _bad_move_pct(before.value, metric.value, _higher_is_better(metric))
+        move = _bad_move_pct(before.value, metric.value, metric.band.higher_is_better)
         if not downgraded and (move is None or move < move_threshold):
             continue
 
