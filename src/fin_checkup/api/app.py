@@ -64,6 +64,8 @@ class AppState:
     settings: Settings
     scheduler: AlertScheduler | None = None
     worker_task: asyncio.Task | None = None
+    #: 지금 도는 `/checkup` 들이 앞으로 쓸 수 있는 DART 호출 수. 한도 가드가 이미 쓴 수에 더해 본다.
+    reserved_calls: int = 0
 
 
 def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
@@ -349,7 +351,9 @@ def create_app(
             for c in state.service.search(q, limit=limit)
         ]
 
-    def _cache_only_reason(service: CheckupService, end_year: int, years: int) -> str | None:
+    def _cache_only_reason(
+        service: CheckupService, end_year: int, years: int, reserved: int = 0
+    ) -> str | None:
         """이 진단이 DART 를 부르면 안 되는 이유. 불러도 되면 None.
 
         `/checkup` 은 알림 워커·수집과 같은 일별 한도를 쓴다. 아직 올 수 없는 사업연도는 늘 빈 응답이라
@@ -359,6 +363,7 @@ def create_app(
             service: 오늘 호출량을 읽을 서비스.
             end_year: 마지막 사업연도.
             years: 이력으로 볼 연도 수.
+            reserved: 먼저 들어온 진단들이 잡아 둔 호출 수. 빼면 동시 요청이 모두 같은 잔량을 보고 통과한다.
 
         Returns:
             캐시만 보는 이유(응답·404 문구에 그대로 싣는다), 또는 None.
@@ -369,7 +374,7 @@ def create_app(
         if end_year > latest:
             return f"{end_year}년 사업보고서는 아직 나올 수 없어 DART 에 묻지 않고 캐시만 봤습니다."
         used, quota = service.dart_budget()
-        if used + checkup_worst_calls(years) > quota:
+        if used + reserved + checkup_worst_calls(years) > quota:
             return (
                 f"오늘 DART 호출을 {used:,}건 써서 일별 한도({quota:,}건)에 가까워 캐시만 봤습니다. "
                 "한도는 자정(KST)에 다시 찹니다."
@@ -388,7 +393,9 @@ def create_app(
     ):
         corp = _resolve_or_raise(state, query)
         end_year = year if year is not None else default_fiscal_year()
-        reason = _cache_only_reason(state.service, end_year, years)
+        reason = _cache_only_reason(state.service, end_year, years, state.reserved_calls)
+        reserve = checkup_worst_calls(years) if reason is None else 0
+        state.reserved_calls += reserve
         try:
             data = await state.service.run(
                 corp, end_year=end_year, years=years, allow_fetch=reason is None
@@ -396,6 +403,8 @@ def create_app(
         except (DartError, httpx.HTTPError) as exc:
             logger.warning("[api] checkup %s 의 DART 호출 실패: %s", corp.corp_code, type(exc).__name__)
             raise dart_failure(exc) from exc
+        finally:
+            state.reserved_calls -= reserve
         if data is None:
             detail = f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
             if reason:

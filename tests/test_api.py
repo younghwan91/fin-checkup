@@ -446,3 +446,24 @@ def test_an_unknown_sector_is_said_out_loud(client, cache, api_key):
     cache.conn.execute("DELETE FROM companies")
     body = client.get("/checkup/005930", headers=auth(api_key)).json()
     assert "업종 정보를 받지 못해" in body["sector_notice"]
+
+
+def test_concurrent_checkups_do_not_share_the_same_remaining_quota(keyed_client, cache, monkeypatch):
+    """가드는 기다리기 전에 본다. 잡아 두지 않으면 동시 요청이 모두 같은 잔량을 보고 한도를 넘긴다."""
+    client, key, _ = keyed_client
+    state = client.app.state.ctx
+    allowed = []
+
+    async def run(corp, end_year, years, allow_fetch):
+        allowed.append((allow_fetch, state.reserved_calls))
+        raise DartError("800", "점검")
+
+    monkeypatch.setattr(state.service, "run", run)
+    used, quota = state.service.dart_budget()
+    state.reserved_calls = quota - used - 5
+    client.get("/checkup/005930?years=5", headers=auth(key))
+    state.reserved_calls = 0
+    client.get("/checkup/005930?years=5", headers=auth(key))
+    assert [fetch for fetch, _ in allowed] == [False, True]
+    assert allowed[1][1] == 11, "도는 동안 최대 호출 수를 잡아 둔다"
+    assert state.reserved_calls == 0, "실패해도 돌려놓는다"
