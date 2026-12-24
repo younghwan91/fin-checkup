@@ -179,7 +179,7 @@ def schemas() -> dict[str, Any]:
                     _enum(
                         [p.value for p in PeerPosition],
                         "이 회사 값이 대조군 가운데 50%(q1~q3) 위(above)·안(within)·아래(below). "
-                        "값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이면 null",
+                        "값의 자리이지 좋고 나쁨이 아니다. ⊘·⚫ 이거나 표본이 10개사 미만이면 null",
                     )
                 ),
             },

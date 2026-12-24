@@ -24,7 +24,7 @@ from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import short_reason
 from fin_checkup.format import format_value
 from fin_checkup.metrics.engine import Category, Metric
-from fin_checkup.metrics.peers import PeerScope, PeerStat, SelfDelta
+from fin_checkup.metrics.peers import POSITION_MIN_PEERS, PeerScope, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.presentation import (
@@ -273,7 +273,7 @@ def _ru_peer_range(metric: Metric, stat: PeerStat | None, currency: str) -> str:
     Returns:
         문장, 없으면 빈 문자열.
     """
-    if stat is None or stat.q1 is None or stat.q3 is None or stat.sample_size < 10:
+    if stat is None or stat.q1 is None or stat.q3 is None or stat.sample_size < POSITION_MIN_PEERS:
         return ""
     who = "전체 상장사" if stat.scope is PeerScope.MARKET else "같은 업종"
     low, high = format_value(stat.q1, metric.unit, currency), format_value(stat.q3, metric.unit, currency)

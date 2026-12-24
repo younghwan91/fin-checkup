@@ -102,3 +102,17 @@ async def test_recent_changes_drop_growth_when_consolidation_changed(tmp_path):
     growth = {m.key for m in data.result.by_category(Category.GROWTH)}
     data.history[-1] = data.history[-1].model_copy(update={"fs_div": FsDiv.OFS})
     assert not growth & {c.key for c in recent_changes(data).changes}
+
+
+def test_a_zero_denominator_is_not_blamed_on_the_sector():
+    from fin_checkup.metrics.engine import checkup
+    from fin_checkup.models import Financials, FsDiv, ReportCode
+    from fin_checkup.presentation import band_short, band_text
+
+    fin = Financials(
+        corp_code="1", bsns_year=2025, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS,
+        revenue=1000.0, cost_of_sales=500.0, inventories=0.0,
+    )
+    m = checkup(fin).by_key("inventory_turnover")
+    assert m.signal.value == "not_applicable" and "0 으로 공시" in m.note
+    assert "업종에는" not in band_text(m) and "업종엔" not in band_short(m)

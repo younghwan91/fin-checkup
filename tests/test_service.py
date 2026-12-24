@@ -648,6 +648,18 @@ async def test_red_flag_reference_follows_the_company_market(service, cache, mar
         assert flag.reference == ""
 
 
+def test_a_stock_code_with_a_letter_is_found(cache):
+    """새로 상장하는 회사의 종목코드에는 영문이 섞인다 — 이름으로만 찾아 '없다' 고 했다."""
+    cache.save_corp_codes([
+        CorpCode(corp_code="00000001", corp_name="삼성에피스홀딩스", stock_code="0126Z0"),
+        CorpCode(corp_code="00000002", corp_name="ABC123전자", stock_code="000001"),
+    ])
+    service = CheckupService(cache)
+    assert service.resolve("0126z0").corp.corp_name == "삼성에피스홀딩스"
+    assert service.resolve("ABC123").corp.corp_name == "ABC123전자", "코드가 없으면 이름으로 찾는다"
+    assert service.resolve("999999").corp is None
+
+
 async def test_a_cached_checkup_reads_its_history_in_one_query(cache, monkeypatch):
     """해마다 따로 읽으면 회사 하나에 쿼리가 열다섯 번 나갔다."""
     reads = []

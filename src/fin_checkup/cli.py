@@ -36,12 +36,11 @@ from fin_checkup.console import use_utf8_output
 from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
-from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import Category, Metric, checkup
 from fin_checkup.metrics.redflags import detect_red_flags
 from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
-from fin_checkup.presentation import band_text, sector_notice
+from fin_checkup.presentation import band_text, excluded_by_sector, sector_notice, value_text
 from fin_checkup.sec.client import SecClient, SecError
 from fin_checkup.service import CheckupService, Resolution
 from fin_checkup.storage import Cache, today_key
@@ -61,9 +60,9 @@ def _format(metric: Metric, currency: str = "KRW") -> str:
         currency: 금액 지표의 통화.
 
     Returns:
-        `format.format_metric` 이 만든 표시용 문자열.
+        `presentation.value_text` 가 만든 표시용 문자열.
     """
-    return format_metric(metric, currency)
+    return value_text(metric, currency)
 
 
 async def cmd_setup(args: argparse.Namespace) -> int:
@@ -364,7 +363,7 @@ def _basis(metric: Metric) -> str:
     Returns:
         `계산식: … · 기준: …` 한 줄.
     """
-    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+    if excluded_by_sector(metric):
         # 사이트 문장('아래 대신 볼 것 참고')은 화면 배치를 가리킨다. 터미널에선 위 메모에
         # 이유·대신 볼 것이 있다.
         threshold = "이 업종에는 판정 기준을 적용하지 않음"

@@ -176,9 +176,10 @@ class QuarterLine:
         if now is None or before is None:
             return ""
         if self.key in ("operating_income", "net_income"):
-            if before <= 0 < now:
+            # 0 은 흑자도 적자도 아니다 (연간 판정 `metrics.engine._turnaround` 와 같은 규칙).
+            if before < 0 < now:
                 return "흑자 전환"
-            if now <= 0 < before:
+            if now < 0 < before:
                 return "적자 전환"
             if now <= 0 and before <= 0:
                 return "적자 지속" if now < 0 and before < 0 else ""

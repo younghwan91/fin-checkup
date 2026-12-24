@@ -18,12 +18,10 @@ import streamlit as st
 
 from fin_checkup.config import settings
 from fin_checkup.disclaimer import DISCLAIMER
-from fin_checkup.explain._korean import ro
 from fin_checkup.fiscal import default_fiscal_year
-from fin_checkup.format import chart_scale, format_metric
+from fin_checkup.format import chart_scale
 from fin_checkup.metrics.engine import Metric
 from fin_checkup.metrics.peers import PeerPosition, PeerStat, SelfDelta
-from fin_checkup.metrics.sector import Sector
 from fin_checkup.models import Financials
 from fin_checkup.presentation import (
     band_text,
@@ -31,6 +29,7 @@ from fin_checkup.presentation import (
     recent_changes,
     sector_notice,
     summary_chips,
+    value_text,
 )
 from fin_checkup.service import Checkup, CheckupService
 from fin_checkup.storage import Cache, CacheLocked
@@ -146,7 +145,7 @@ def render_metric(
     """
     color = SIGNAL_COLORS[metric.signal]
     tint = SIGNAL_TINTS[metric.signal]
-    value = format_metric(metric, currency)
+    value = value_text(metric, currency)
     muted = " muted" if metric.value is None else ""
 
     # 판정 근거를 감추지 않는 게 이 제품의 약속이다. 카드에 올리면 그대로 뜬다.
@@ -473,16 +472,8 @@ def main() -> None:
         f"{data.result.sector.label} 기준</div>",
         unsafe_allow_html=True,
     )
-    if data.result.sector is Sector.GENERAL:
-        if notice := sector_notice(data):
-            st.info(notice)
-    else:
-        label = data.result.sector.label
-        st.info(
-            f"이 기업은 **{label}**{ro(label)[len(label):]} 분류돼, 업종에 맞지 않는 지표는 "
-            "⊘으로 표시하고 판정하지 않습니다. 예를 들어 은행은 예금이 부채로 잡혀 "
-            "부채비율이 1,000%를 넘는 것이 정상이며, 건전성은 BIS 자기자본비율로 봅니다."
-        )
+    if notice := sector_notice(data):
+        st.info(notice)
 
     render_summary(data)
     st.divider()
@@ -517,8 +508,8 @@ def main() -> None:
     with tab_flags:
         render_red_flags(data)
         st.caption(
-            "감사의견·유상증자·CB/BW·최대주주 지분 변화는 공시 데이터가 필요해 "
-            "다음 단계(위험 공시 알림)에서 추가됩니다."
+            "감사의견·유상증자·CB/BW·최대주주 지분 변화는 재무제표에 없습니다. "
+            "공시 원문은 DART 에서 확인하세요."
         )
 
     with tab_changes:
