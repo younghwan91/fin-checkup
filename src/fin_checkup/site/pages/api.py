@@ -102,7 +102,7 @@ def _delta(delta: SelfDelta | None) -> dict[str, Any] | None:
 
 
 def previous_signals(data: Checkup) -> dict[str, Signal | None]:
-    """지표 key → 작년 신호 — 회사 페이지 5년 선(`zone_spark_years`)의 작년 칸(보드 머리 문장 T4 의 입력).
+    """지표 key → 작년 신호 — `delta.previous` 를 잰 신호, 작년 대비가 없으면 5년 선의 작년 칸.
 
     두 해만 엔진을 돌린다(올해·작년). 작년 재무가 없거나 단위가 의심스러우면 None.
 
@@ -115,7 +115,10 @@ def previous_signals(data: Checkup) -> dict[str, Signal | None]:
     if not data.history:
         return {}
     year = data.history[-1].bsns_year
-    return {key: previous_signal(points, year) for key, points in zone_spark_years(data, years=2).items()}
+    return {
+        key: previous_signal(points, year, data.deltas.get(key))
+        for key, points in zone_spark_years(data, years=2).items()
+    }
 
 
 def _metric(
@@ -156,7 +159,7 @@ def _metric(
         "note": metric.note,
         "peer": _peer(peer),
         "delta": _delta(delta),
-        # 작년 같은 지표의 신호(회사 페이지 5년 선의 작년 칸). 없으면 null. 2026-12 에 더한 필드(판 그대로).
+        # 작년 같은 지표의 신호(`previous_signals`). 없으면 null. 2026-12 에 더한 필드(판 그대로).
         "previous_signal": None if previous is None else _signal(previous),
     }
 
@@ -199,6 +202,8 @@ def company_json(entry: CompanyEntry, site: Site) -> dict[str, Any]:
         "disclaimer": DISCLAIMER,
         "built_on": site.built_on.isoformat(),
         "fiscal_year": latest.bsns_year,
+        # 기준 사업연도 보고서가 아직 없어 직전 연도로 남긴 회사의 안내. 아니면 null. 2026-12 에 더한 필드.
+        "pending_notice": entry.pending_notice or None,
         # 평이한 사실 문단과 에이전트용 고정 안내 (schema 1 에 더한 필드 — 판은 그대로).
         "summary_ko": facts_summary(data),
         "agent_guidance": AGENT_GUIDANCE,

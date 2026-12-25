@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from fin_checkup.metrics.engine import MONEY, Metric
-from fin_checkup.metrics.signals import Signal
+from fin_checkup.metrics.signals import Band, Signal
 
 #: 이보다 표본이 적으면 중앙값을 내지 않는다. 3개사 평균은 평균이라 부르기 어렵다.
 MIN_PEERS = 5
@@ -90,6 +90,10 @@ def _json_number(value: float | None) -> float | None:
     return round(value, 6)
 
 
+#: 업종 안 자리를 말할 최소 표본(DS E1). 그보다 작으면 다섯에 하나꼴로 자리 판정이 표본 우연으로 뒤집힌다.
+POSITION_MIN_PEERS = 10
+
+
 @dataclass(frozen=True)
 class PeerStat:
     """한 지표의 대조군 분포."""
@@ -141,8 +145,10 @@ class PeerStat:
         """이 회사 값이 가운데 50% 위·안·아래 중 어디인가.
 
         Returns:
-            자리, 값이나 사분위가 없으면 None.
+            자리. 값이나 사분위가 없거나 표본이 `POSITION_MIN_PEERS` 보다 작으면 None.
         """
+        if self.sample_size < POSITION_MIN_PEERS:
+            return None
         return peer_position(self.value, self.q1, self.q3)
 
     @property
@@ -217,6 +223,10 @@ class SelfDelta:
     higher_is_better: bool | None
     unit: str = ""
     currency: str = "KRW"
+    #: `previous` 를 잰 신호. 작년 보고서의 신호를 옆에 두면 재작성된 회사에서 "-0.16% … 주의" 가 된다.
+    previous_signal: Signal | None = None
+    #: 판정한 경계값. 지표 값과 같은 자릿수로 적는다 — 0.99917 이 한쪽에선 0.999배, 다른 쪽에선 1.00배였다.
+    band: Band | None = None
 
     @property
     def unchanged(self) -> bool:
@@ -227,7 +237,7 @@ class SelfDelta:
         """
         if self.unit == MONEY:
             return self.current == self.previous
-        return f"{self.previous:.2f}" == f"{self.current:.2f}"
+        return self._text(self.previous) == self._text(self.current)
 
     @property
     def improved(self) -> bool | None:
@@ -249,11 +259,9 @@ class SelfDelta:
         Returns:
             값 문자열.
         """
-        from fin_checkup.format import format_money
+        from fin_checkup.format import format_value
 
-        if self.unit == MONEY:
-            return format_money(value, self.currency)
-        return f"{value:,.2f}{self.unit}"
+        return format_value(value, self.unit, self.currency, self.band)
 
     @property
     def before_text(self) -> str:
@@ -296,9 +304,12 @@ class SelfDelta:
         if self.unit == MONEY:
             return f"{self._text(abs(self.current - self.previous))} {'늘어남' if up else '줄어듦'}"
         # 보이는 두 숫자의 차이로 — 0.5847 → 0.5884 를 "0.58 → 0.59 (0.00 높아짐)" 으로 쓰지 않는다.
-        gap = abs(round(self.current, 2) - round(self.previous, 2))
+        from fin_checkup.format import value_decimals
+
+        digits = max(value_decimals(self.current, self.band), value_decimals(self.previous, self.band))
+        gap = abs(round(self.current, digits) - round(self.previous, digits))
         unit = {"%": "%p", "배": ""}.get(self.unit, self.unit)
-        return f"{gap:,.2f}{unit} {'높아짐' if up else '낮아짐'}"
+        return f"{gap:,.{digits}f}{unit} {'높아짐' if up else '낮아짐'}"
 
     @property
     def direction_text(self) -> str:
@@ -330,7 +341,10 @@ class SelfDelta:
 
 
 def self_delta(
-    metric: Metric, previous_value: float | None, currency: str = "KRW"
+    metric: Metric,
+    previous_value: float | None,
+    currency: str = "KRW",
+    previous_signal: Signal | None = None,
 ) -> SelfDelta | None:
     """지표 하나의 전년 대비. 어느 한쪽이라도 없으면 None.
 
@@ -338,6 +352,7 @@ def self_delta(
         metric: 올해 지표.
         previous_value: 작년 값.
         currency: 금액 지표에 쓸 통화.
+        previous_signal: 작년 값을 잰 신호.
 
     Returns:
         전년 대비 결과, 값이 모자라면 None.
@@ -351,6 +366,8 @@ def self_delta(
         higher_is_better=metric.band.higher_is_better if metric.band else None,
         unit=metric.unit,
         currency=currency,
+        previous_signal=previous_signal,
+        band=metric.band,
     )
 
 

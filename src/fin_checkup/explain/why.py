@@ -40,32 +40,32 @@ from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.metrics.units import PRIOR_UNIT_SUSPECT_NOTE, UNIT_SUSPECT_MARKER
 
-_NO_ZERO_FILL = "없는 값을 0으로 채우지 않고 비워 둬요."
+_NO_ZERO_FILL = "없는 값을 0으로 채우지 않고 비워 둡니다."
 
-#: 근거 비고(엔진 메모, 평서체)를 '왜 이 색' 문장에 붙일 때의 해요체. 메모를 그대로 붙이면
-#: "…정상이에요(작년 48.48배). …이자는 빠진다." 처럼 한 설명 안에서 말투가 갈린다 (2026-11-21 카드).
+#: 근거 비고(엔진 메모, 평서체)를 '왜 이 색' 문장에 붙일 때의 합니다체. 메모를 그대로 붙이면
+#: "…정상입니다(작년 48.48배). …이자는 빠진다." 처럼 한 설명 안에서 말투가 갈린다 (2026-11-21 카드).
 #: 메모 자체(API `note`)는 그대로 둔다 — 데이터 필드라 문체를 바꾸면 소비자가 깨진다.
 BASIS_SENTENCES: dict[str, str] = {
     INTEREST_PAID_NOTE: (
-        "현금흐름표의 이자 지급액 기준이에요(손익계산서에 이자비용 단독 계정이 없어요). "
-        "전환사채 상각이자처럼 현금으로 나가지 않은 이자는 빠져요."
+        "현금흐름표의 이자 지급액 기준입니다(손익계산서에 이자비용 단독 계정이 없습니다). "
+        "전환사채 상각이자처럼 현금으로 나가지 않은 이자는 빠집니다."
     ),
     RECEIVABLE_AGGREGATE_NOTE: (
-        "매출채권 단독 계정이 없어 매출채권및기타채권 합계(미수금 등 포함)로 계산했어요 — "
-        "실제보다 낮게 나올 수 있어요."
+        "매출채권 단독 계정이 없어 매출채권및기타채권 합계(미수금 등 포함)로 계산했습니다 — "
+        "실제보다 낮게 나올 수 있습니다."
     ),
-    CAPEX_ITEMIZED_NOTE: "유형자산 취득 합계 줄이 없어 종류별 취득(토지·건물·기계장치 등)을 더해 계산했어요.",
+    CAPEX_ITEMIZED_NOTE: "유형자산 취득 합계 줄이 없거나 0이라 종류별 취득(토지·건물·기계장치 등)을 더해 계산했습니다.",
     CAPEX_WITH_INTANGIBLES_NOTE: (
-        "유형·무형자산 취득이 한 줄로 공시돼 무형자산 취득까지 빼서 계산했어요 — 공식보다 낮게 나올 수 있어요."
+        "유형·무형자산 취득이 한 줄로 공시돼 무형자산 취득까지 빼서 계산했습니다 — 공식보다 낮게 나올 수 있습니다."
     ),
     TINY_INVENTORY_NOTE: (
-        "재고자산이 하루 매출보다 적어 회전율이 크게 나와요 — 재고를 거의 두지 않는 사업일 수 있어요."
+        "재고자산이 하루 매출보다 적어 회전율이 크게 나옵니다 — 재고를 거의 두지 않는 사업일 수 있습니다."
     ),
     TINY_RECEIVABLE_NOTE: (
-        "매출채권이 하루 매출보다 적어 회전율이 크게 나와요 — 외상 없이 바로 대금을 받는 사업일 수 있어요."
+        "매출채권이 하루 매출보다 적어 회전율이 크게 나옵니다 — 외상 없이 바로 대금을 받는 사업일 수 있습니다."
     ),
     TINY_REVENUE_NOTE: (
-        "매출액이 이익(손실)의 10분의 1보다 작아 이익률이 ±1,000% 밖으로 나와요 — 매출이 아주 작은 해의 값이에요."
+        "매출액이 이익(손실)의 10분의 1보다 작아 이익률이 ±1,000% 밖으로 나옵니다 — 매출이 아주 작은 해의 값입니다."
     ),
 }
 
@@ -103,7 +103,7 @@ def why_color(
         return _not_applicable(metric, sector or _sector_from_note(metric.note))
 
     if signal is Signal.UNKNOWN:
-        return f"{topic(name)} ⚫ 데이터 없음이에요 — {_missing_reason(metric)}"
+        return f"{topic(name)} ⚫ 데이터 없음입니다 — {_missing_reason(metric)}"
 
     # 값 없이 규칙으로 색이 정해진 경우 (흑자 전환·무차입·자본잠식).
     if metric.value is None:
@@ -125,7 +125,7 @@ def why_color(
     found = sorted((n for n in BASIS_NOTES if n in metric.note), key=metric.note.index)
     basis = " ".join(BASIS_SENTENCES[n] for n in found) or None
     if signal is Signal.NEUTRAL or metric.band is None:
-        sentence = f"{name} {topic(value)} 업종마다 차이가 커서 경계값 없이 ⚪ 측정값으로만 보여 줘요{context}."
+        sentence = f"{name} {topic(value)} 업종마다 차이가 커서 경계값 없이 ⚪ 측정값으로만 보여 줍니다{context}."
         return f"{sentence} {basis}" if basis else sentence
 
     ranges = band_ranges(metric.band, metric.unit)
@@ -172,12 +172,12 @@ def _not_applicable(metric: Metric, sector: Sector | None) -> str:
     caveat = explainer.caveat_for(sector) if sector else None
     if caveat is not None:
         return (
-            f"{topic(name)} {sector.label}에는 맞지 않아 ⊘ 해당 없음이에요 — "
-            f"{caveat.fact} 대신 볼 것: {caveat.instead}."
+            f"{topic(name)} {sector.label}에는 맞지 않아 ⊘ 해당 없음입니다 — "
+            f"{caveat.why} 대신 볼 것: {caveat.instead}."
         )
     rule = next((r for r in explainer.special_rules if r.signal is Signal.NOT_APPLICABLE), None)
     reason = rule.fact if rule else metric.note
-    return f"{topic(name)} ⊘ 해당 없음이에요 — {reason}"
+    return f"{topic(name)} ⊘ 해당 없음입니다 — {reason}"
 
 
 def _missing_reason(metric: Metric) -> str:
@@ -191,7 +191,7 @@ def _missing_reason(metric: Metric) -> str:
     """
     explainer = get_explainer(metric.key)
     if metric.note == NO_PRIOR_YEAR_NOTE:
-        return "견줄 작년 재무가 없어 증가율을 낼 수 없어요(첫 사업연도이거나 작년 보고서가 없어요). " + _NO_ZERO_FILL
+        return "견줄 작년 재무가 없어 증가율을 낼 수 없습니다(첫 사업연도이거나 작년 보고서가 없습니다). " + _NO_ZERO_FILL
     if UNIT_SUSPECT_MARKER in metric.note:
         # 자본잠식 같은 규칙 문장으로 바꿔 적으면 이유가 거짓이 된다.
         return metric.note.rstrip(".") + ". 원문에서 단위를 확인해 주세요."
@@ -201,10 +201,10 @@ def _missing_reason(metric: Metric) -> str:
             return rule.fact
         return metric.note
     if explainer.category is Category.GROWTH:
-        return "작년 재무가 없거나, 공시에서 계산에 필요한 계정을 찾지 못했어요. " + _NO_ZERO_FILL
+        return "작년 재무가 없거나, 공시에서 계산에 필요한 계정을 찾지 못했습니다. " + _NO_ZERO_FILL
     return (
-        f"공시에서 계산에 필요한 계정({explainer.formula})을 찾지 못했어요. "
-        "회사가 계정 이름을 다르게 적었거나 그 항목을 공시하지 않았을 수 있어요. " + _NO_ZERO_FILL
+        f"공시에서 계산에 필요한 계정({explainer.formula})을 찾지 못했습니다. "
+        "회사가 계정 이름을 다르게 적었거나 그 항목을 공시하지 않았을 수 있습니다. " + _NO_ZERO_FILL
     )
 
 

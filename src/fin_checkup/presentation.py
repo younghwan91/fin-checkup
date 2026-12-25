@@ -6,25 +6,34 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from fin_checkup.explain._korean import has_final_consonant, ro, topic
 from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import short_reason
-from fin_checkup.format import format_metric, format_money
+from fin_checkup.format import format_metric, format_money, format_value
 from fin_checkup.metrics.basis import THRESHOLD_BASIS_KO
 from fin_checkup.metrics.changes import Change, detect_changes
 from fin_checkup.metrics.engine import (
     BREAK_EVEN_NOTE,
     METRIC_DEFS,
     MONEY,
+    ZERO_TURNOVER_BASE_NOTE,
     Category,
     CheckupResult,
     Metric,
     checkup,
+    comparison_base,
 )
-from fin_checkup.metrics.peers import PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
+from fin_checkup.metrics.peers import (
+    POSITION_MIN_PEERS,
+    PeerPosition,
+    PeerScope,
+    PeerStat,
+    SelfDelta,
+    peer_position,
+)
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import SEVERITY, Band, Signal
 
@@ -104,6 +113,22 @@ def value_text(metric: Metric, currency: str = "KRW") -> str:
     return format_metric(metric, currency)
 
 
+def excluded_by_sector(metric: Metric) -> bool:
+    """업종 때문에 판정하지 않는 ⊘ 인가. 분모가 0 이라 ⊘ 인 회전율은 업종 탓이 아니다.
+
+    Args:
+        metric: 지표.
+
+    Returns:
+        업종에 맞지 않아 경계값을 대지 않은 지표면 True.
+    """
+    return (
+        metric.signal is Signal.NOT_APPLICABLE
+        and metric.band is None
+        and not metric.note.endswith(ZERO_TURNOVER_BASE_NOTE)
+    )
+
+
 def band_text(metric: Metric) -> str:
     """판정 경계값을 한 줄로. 왜 이 색인지 감추지 않는다.
 
@@ -113,7 +138,7 @@ def band_text(metric: Metric) -> str:
     Returns:
         경계값 문장(⊘·경계값 없는 지표는 그 사실).
     """
-    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+    if excluded_by_sector(metric):
         return "이 업종에는 판정 기준을 적용하지 않음 — 아래 '대신 볼 것' 참고."
     if metric.band is None:
         return "절대 기준 없음 — 추이와 업종 비교로 판단할 항목."
@@ -151,7 +176,7 @@ def band_short(metric: Metric) -> str:
     Returns:
         "정상 7% 이상 · 주의 0% 이상" 같은 글자(⊘·경계값 없는 지표는 그 사실).
     """
-    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+    if excluded_by_sector(metric):
         return "이 업종엔 적용 안 함"
     band = metric.band
     if band is None:
@@ -231,6 +256,10 @@ class RecentChanges:
 def recent_changes(data: Checkup) -> RecentChanges | None:
     """직전 사업연도와 견준 급변. 두 해가 없으면 None.
 
+    작년 값은 올해 보고서의 전기 열이다(`comparison_base`) — 같은 화면의 작년 대비와 같은 작년이어야 한다.
+    작년 보고서의 당기 값을 쓰던 때는 재작성·연결 전환이 있던 회사에서 한쪽은 "내려갔다", 다른 쪽은
+    "좋아진 쪽" 이라고 했다(디엠에스 2025 영업이익률). 전기 열에는 그 전 해가 없어 성장성만 작년
+    보고서에서 가져오고, 연결/개별이 갈렸으면 뺀다.
     업종을 넘긴다 — 빼면 은행의 부채비율이 일반 기업 기준으로 판정돼 ⊘ 가 🔴 로 둔갑한다.
     전전년은 있으면 쓴다(작년 성장성 지표용). 없으면 성장성만 비교에서 빠진다.
 
@@ -247,8 +276,20 @@ def recent_changes(data: Checkup) -> RecentChanges | None:
         return None
     prev2 = by_year.get(prev.bsns_year - 1)
     sector = data.result.sector
-    changes = detect_changes(data.result, checkup(prev, prev2, sector=sector))
+    prior = checkup(comparison_base(latest, prev) or prev, sector=sector)
+    if prev.fs_div is latest.fs_div:
+        growth = checkup(prev, prev2, sector=sector).by_category(Category.GROWTH)
+        others = [m for m in prior.metrics if m.category is not Category.GROWTH]
+        prior = replace(prior, metrics=others + growth)
+    changes = detect_changes(data.result, prior)
     return RecentChanges(prior_year=prev.bsns_year, latest_year=latest.bsns_year, changes=changes)
+
+
+#: 기업개황(업종 코드)이 없으면 일반 기준으로 잰다. 말하지 않으면 은행의 부채비율 1,100% 가 그냥 🔴 로 보인다.
+UNKNOWN_SECTOR_NOTICE = (
+    "업종 정보를 받지 못해 일반 기준으로 판정했습니다. "
+    "은행·보험사 같은 금융회사라면 맞지 않는 지표가 있습니다."
+)
 
 
 def sector_notice(data: Checkup) -> str:
@@ -258,15 +299,30 @@ def sector_notice(data: Checkup) -> str:
         data: 회사 진단 결과.
 
     Returns:
-        안내 문장, 일반 업종이면 빈 문자열.
+        안내 문장, 일반 업종이면 빈 문자열. 기업개황을 받지 못해 일반 기준으로 쟀으면 그 사실.
     """
     sector = data.result.sector
     if sector is Sector.GENERAL:
-        return ""
+        return "" if data.company is not None else UNKNOWN_SECTOR_NOTICE
     return (
         f"이 회사는 {ro(sector.label)} 분류돼, 업종에 맞지 않는 지표는 ⊘으로 표시하고 판정하지 않습니다. "
         "각 지표의 '대신 볼 것'을 참고하세요."
     )
+
+
+def year_notice(requested: int | None, shown: int) -> str:
+    """보려던 사업연도와 보여 주는 사업연도가 다를 때의 안내.
+
+    Args:
+        requested: 보려던 사업연도. None 이면 가장 최근 것을 달라는 뜻이라 안내가 없다.
+        shown: 실제로 보여 주는 사업연도.
+
+    Returns:
+        안내 문장, 같으면 빈 문자열.
+    """
+    if requested is None or requested == shown:
+        return ""
+    return f"{requested} 사업연도 재무제표를 찾지 못해 {shown} 사업연도 값을 보여 줍니다."
 
 
 # ── 머리 문장 (viz 레인 R3 · DA 틀 T0~T8) ─────────────────────────────
@@ -376,7 +432,7 @@ def short_label(metric: Metric) -> str:
 
 
 def _amount(value: float, metric: Metric, currency: str) -> str:
-    """값 글자 — 값 칸과 같은 정밀도(소수 둘째 자리, 금액은 조·억).
+    """값 글자 — 값 칸과 같은 정밀도(`format_value`).
 
     Args:
         value: 값.
@@ -388,7 +444,7 @@ def _amount(value: float, metric: Metric, currency: str) -> str:
     """
     if metric.unit == MONEY:
         return format_money(value, currency)
-    return f"{value:,.2f}{metric.unit}"
+    return format_value(value, metric.unit, currency, metric.band)
 
 
 def _edge(value: float, metric: Metric, currency: str) -> str:
@@ -553,10 +609,6 @@ def position_phrase(position: PeerPosition) -> str:
         PeerPosition.WITHIN: "가운데 50% 안",
         PeerPosition.BELOW: "가운데 50%보다 아래",
     }[position]
-
-
-#: 업종 안 자리를 말할 최소 표본(DS E1). 그보다 작으면 다섯에 하나꼴로 자리 판정이 표본 우연으로 뒤집힌다.
-POSITION_MIN_PEERS = 10
 
 
 def _peer_sentence(peer: PeerStat, metric: Metric, currency: str, group: str) -> str | None:

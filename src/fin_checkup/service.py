@@ -7,15 +7,17 @@ UI(Streamlit)와 향후 FastAPI가 공통으로 쓰는 진입점. 여기까지�
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Any
 
 import httpx
 
 from fin_checkup.clock import kst_today
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
-from fin_checkup.dart.client import DartClient
+from fin_checkup.dart.client import DartClient, DartError
 from fin_checkup.dart.normalize import normalize_statements
 from fin_checkup.fiscal import miss_ttl_days
 from fin_checkup.metrics.engine import MONEY, CheckupResult, Metric, checkup, comparison_base
@@ -55,8 +57,6 @@ class Checkup:
     result: CheckupResult
     red_flags: list[RedFlag]
     history: list[Financials]
-    #: 캐시에만 의존해 만들어졌는지 (DART 호출 없이).
-    from_cache_only: bool = True
     #: 지표 key → 대조군 분포(동종업계 우선, 없으면 전체 상장사).
     peers: dict[str, PeerStat] = field(default_factory=dict)
     #: 지표 key → 작년의 자기 자신과 견준 결과.
@@ -86,6 +86,19 @@ class CallBudgetExhausted(RuntimeError):
     """이번 실행에 허락한 DART 호출 수(`CheckupService.call_limit`)를 다 썼다. 요청은 보내지 않았다."""
 
 
+def _same_name(name: str, keyword: str) -> bool:
+    """회사 이름이 검색어와 글자 그대로 같은가 (대소문자·앞뒤 공백 무시).
+
+    Args:
+        name: 회사 이름.
+        keyword: 검색어.
+
+    Returns:
+        같으면 True.
+    """
+    return name.strip().casefold() == keyword.strip().casefold()
+
+
 class CheckupService:
     """캐시와 DART 를 묶어 기업 검색·재무 조회·건강검진을 하는 진입점."""
 
@@ -111,6 +124,8 @@ class CheckupService:
         #: (corp_code, 사업연도) → 금융회사로 판정되는가. 나눠 쓰는 묶음(`SPLIT_PEER_GROUPS`)의 대조군을
         #: 고를 때 쓴다 — 사이트 빌드에서 같은 묶음 회사마다 묶음 전체를 다시 정규화하지 않으려고.
         self._financial_side: dict[tuple[str, int], bool] = {}
+        #: (회사 목록의 판, 정규화한 별칭 → 회사들). 목록이 바뀌면 다시 만든다.
+        self._aliases: tuple[tuple[Any, int], dict[str, list[CorpCode]]] | None = None
 
     def _client(self) -> DartClient | None:
         """호출 수를 세는 DART 클라이언트를 만든다.
@@ -167,11 +182,13 @@ class CheckupService:
     # corp_code
     # ------------------------------------------------------------------
 
-    async def ensure_corp_codes(self, force: bool = False) -> int:
+    async def ensure_corp_codes(self, force: bool = False, keep_old: bool = False) -> int:
         """corp_code 매핑이 없거나 오래됐으면 갱신. 갱신한 건수를 반환(0이면 그대로).
 
         Args:
             force: True 면 오래되지 않았어도 갱신한다.
+            keep_old: True 면 받지 못해도 가진 목록이 있으면 경고만 남기고 그것을 쓴다. 회사 하나를 보는 데
+                목록 갱신 실패가 이미 받아 둔 재무까지 막지 않게.
 
         Returns:
             저장한 매핑 건수. 갱신하지 않았거나 인증키가 없으면 0.
@@ -186,14 +203,26 @@ class CheckupService:
             logger.warning("[service] DART 인증키가 없어 corp_code를 갱신할 수 없다")
             return 0
         async with client:
-            codes = await client.fetch_corp_codes()
+            try:
+                codes = await client.fetch_corp_codes()
+            except (DartError, httpx.HTTPError) as exc:
+                if not keep_old or age is None:
+                    raise
+                # 예외 문구에는 인증키가 든 URL 이 섞일 수 있어 종류만 적는다.
+                logger.warning(
+                    "회사 목록을 새로 받지 못해(%s) %d일 전 목록을 씁니다", type(exc).__name__, age.days
+                )
+                return 0
         return self.cache.save_corp_codes(codes)
 
     def search(self, keyword: str, limit: int = 20) -> list[CorpCode]:
-        """회사 이름이나 6자리 종목코드로 캐시에서 찾는다.
+        """회사 이름·별칭이나 6자리 종목코드로 캐시에서 찾는다.
+
+        이름이 글자 그대로 맞는 회사가 없을 때만 별칭(`site.aliases`)이 맞는 회사를 앞에 둔다 — '현대차' 는
+        이름에 그 글자가 든 현대차증권이 아니라 현대자동차다. MCP·사이트 검색과 같은 표다.
 
         Args:
-            keyword: 회사 이름 일부나 6자리 종목코드.
+            keyword: 회사 이름 일부·별칭이나 6자리 종목코드.
             limit: 이름 검색 결과의 최대 개수.
 
         Returns:
@@ -202,19 +231,65 @@ class CheckupService:
         keyword = keyword.strip()
         if not keyword:
             return []
-        # 6자리 숫자면 종목코드로 본다.
-        if keyword.isdigit() and len(keyword) == 6:
-            found = self.cache.find_by_stock_code(keyword)
-            return [found] if found else []
-        return self.cache.search_by_name(keyword, limit)
+        # 6자리면 종목코드로 먼저 본다. 새로 나오는 코드에는 영문이 섞인다(0126Z0). 숫자만이면 이름일 수 없다.
+        if re.fullmatch(r"(?=.*[0-9])[0-9A-Za-z]{6}", keyword):
+            found = self.cache.find_by_stock_code(keyword.upper())
+            if found or keyword.isdigit():
+                return [found] if found else []
+        found_by_name = self.cache.search_by_name(keyword, limit)
+        if any(_same_name(c.corp_name, keyword) for c in found_by_name):
+            return found_by_name
+        aliased = self._by_alias(keyword)
+        codes = {c.corp_code for c in aliased}
+        return [*aliased, *(c for c in found_by_name if c.corp_code not in codes)][:limit]
+
+    def _by_alias(self, keyword: str) -> list[CorpCode]:
+        """별칭이 글자 그대로 맞는 회사.
+
+        Args:
+            keyword: 검색어.
+
+        Returns:
+            맞은 회사들. 같은 별칭이 여럿이면(상장폐지된 옛 이름) 재무가 있는 쪽만 남긴다.
+        """
+        from fin_checkup.site.aliases import aliases_for
+        from fin_checkup.site.hangul import normalize_name
+
+        wanted = normalize_name(keyword)
+        if not wanted:
+            return []
+        # 상장사 4천여 곳의 별칭을 검색마다 만들면 수십 ms 가 더 든다. 목록이 바뀔 때만 다시 만든다.
+        stamp = self.cache.corp_codes_stamp()
+        if self._aliases is None or self._aliases[0] != stamp:
+            index: dict[str, list[CorpCode]] = {}
+            for corp in self.cache.listed_corp_codes():
+                for alias in {normalize_name(a) for a in aliases_for(corp.stock_code, corp.corp_name)}:
+                    index.setdefault(alias, []).append(corp)
+            self._aliases = (stamp, index)
+        return self._with_statements(self._aliases[1].get(wanted, []))
+
+    def _with_statements(self, corps: list[CorpCode]) -> list[CorpCode]:
+        """재무가 캐시에 있는 회사만. corpCode.xml 에는 상장폐지된 같은 이름의 회사가 남아 있다.
+
+        Args:
+            corps: 이름이나 별칭이 같은 회사들.
+
+        Returns:
+            재무가 있는 회사들. 하나도 없으면 가릴 근거가 없으므로 받은 그대로.
+        """
+        if len(corps) < 2:
+            return corps
+        known = self.cache.corps_with_statements([c.corp_code for c in corps])
+        return [c for c in corps if c.corp_code in known] or corps
 
     def resolve(self, keyword: str) -> Resolution:
         """검색어를 회사 하나로 정한다. 모호하면 정하지 않고 후보를 돌려준다.
 
-        6자리 종목코드, 이름이 정확히 같은 회사 하나, 또는 부분일치가 하나뿐일 때만 정한다.
+        6자리 종목코드, 이름이나 별칭이 정확히 같은 회사 하나, 또는 부분일치가 하나뿐일 때만 정한다.
+        이름이 같은 회사가 여럿이면(상장폐지된 옛 회사) 재무가 있는 쪽이 하나일 때 그 회사다.
 
         Args:
-            keyword: 회사 이름(일부)이나 6자리 종목코드.
+            keyword: 회사 이름(일부)·별칭이나 6자리 종목코드.
 
         Returns:
             정한 회사, 또는 후보 목록(정확 → 앞부분 → 이름 안 일치, 같은 단계는 짧은 이름 먼저 — MCP
@@ -223,11 +298,14 @@ class CheckupService:
         matches = self.search(keyword, limit=CANDIDATE_LIMIT)
         if len(matches) <= 1:
             return Resolution(matches[0] if matches else None, total=len(matches))
-        name = keyword.strip().casefold()
-        exact = [c for c in matches if c.corp_name.strip().casefold() == name]
+        exact = self._with_statements([c for c in matches if _same_name(c.corp_name, keyword)])
+        if not exact:
+            exact = self._by_alias(keyword)
         if len(exact) == 1:
             return Resolution(exact[0], total=1)
-        total = self.cache.count_by_name(keyword) if len(matches) >= CANDIDATE_LIMIT else len(matches)
+        total = len(matches)
+        if total >= CANDIDATE_LIMIT:
+            total = max(total, self.cache.count_by_name(keyword))
         return Resolution(None, matches, total)
 
     # ------------------------------------------------------------------
@@ -321,13 +399,17 @@ class CheckupService:
         """
         # DART 전체 재무제표는 2015 사업연도부터 제공된다.
         start = max(2015, end_year - years + 1)
+        # 해마다 따로 읽으면 회사 하나에 쿼리가 열다섯 번 나간다 — 진단 시간의 절반이었다(2026-12-24 측정).
+        cached = self.cache.get_statements_range(corp_code, start - 2, end_year + 2)
+        reports = {year: normalize_statements(raw) for year, raw in cached.items()}
         collected: dict[int, Financials] = {}
         for year in range(start, end_year + 1):
-            fin = await self.get_financials(corp_code, year, allow_fetch=allow_fetch)
+            fin = reports.get(year)
+            if fin is None and allow_fetch:
+                fin = await self.get_financials(corp_code, year)
             if fin is not None:
                 collected[year] = fin
-        context = self._cached_reports(corp_code, [*range(start - 2, start), end_year + 1, end_year + 2])
-        marked = mark_unit_suspects({**context, **collected})
+        marked = mark_unit_suspects({**reports, **collected})
         return [marked[year] for year in sorted(collected)]
 
     def _cached_reports(self, corp_code: str, years: list[int]) -> dict[int, Financials]:
@@ -415,7 +497,6 @@ class CheckupService:
         Returns:
             건강검진 결과. 재무가 한 해도 없으면 None.
         """
-        had_cache = self.cache.get_statements(corp.corp_code, end_year) is not None
         history = await self.load_history(
             corp.corp_code, end_year, years, allow_fetch=allow_fetch
         )
@@ -446,7 +527,6 @@ class CheckupService:
                 market=company.market if company and company.market is not None else Market.OTHER,
             ),
             history=history,
-            from_cache_only=had_cache,
             peers=self.peer_comparison(company, result, latest.bsns_year),
             deltas=self.self_comparison(result, prior, sector),
         )
@@ -474,13 +554,18 @@ class CheckupService:
             return {}
 
         # 대체 계정으로 낸 값(금융원가 이자보상배율)은 견주지 않는다 — 분모가 다른 값끼리다.
-        previous = {m.key: m.value for m in checkup(prior, sector=sector).metrics if not m.proxy}
+        previous = {m.key: m for m in checkup(prior, sector=sector).metrics if not m.proxy}
         deltas: dict[str, SelfDelta] = {}
         for metric in result.metrics:
             # ⊘ 지표에 "개선/악화" 를 붙이면 판정하지 않겠다던 지표를 판정하게 된다.
             if metric.signal is Signal.NOT_APPLICABLE or metric.proxy:
                 continue
-            delta = self_delta(metric, previous.get(metric.key), currency=result.currency)
+            before = previous.get(metric.key)
+            if before is None:
+                continue
+            delta = self_delta(
+                metric, before.value, currency=result.currency, previous_signal=before.signal
+            )
             if delta is not None:
                 deltas[metric.key] = delta
         return deltas
@@ -613,7 +698,6 @@ class CheckupService:
         corp_codes: list[str],
         bsns_year: int,
         sector: Sector,
-        exclude: str = "",
     ) -> dict[str, list[float]]:
         """대조군의 지표 값 모음.
 
@@ -627,12 +711,11 @@ class CheckupService:
             corp_codes: 대조군 회사의 corp_code 목록.
             bsns_year: 사업연도.
             sector: 미리 계산한 값이 없을 때, 업종을 모르는 회사에 쓸 업종.
-            exclude: 대조군에서 뺄 corp_code.
 
         Returns:
             지표 key → 대조군 값 목록.
         """
-        precomputed = self.cache.peer_metric_values(corp_codes, bsns_year, exclude=exclude)
+        precomputed = self.cache.peer_metric_values(corp_codes, bsns_year)
         if precomputed:
             return precomputed
 
@@ -640,8 +723,6 @@ class CheckupService:
         before = self.cache.get_statements_bulk(corp_codes, bsns_year - 1)
         after = self.cache.get_statements_bulk(corp_codes, bsns_year + 1)
         for code, raw in self.cache.get_statements_bulk(corp_codes, bsns_year).items():
-            if code == exclude:
-                continue
             known = _neighbours(code, bsns_year, raw, before, after)
             fin = self._marked_year(code, bsns_year, known)[bsns_year]
             # 대조군 회사는 자기 업종 기준으로 잰다(backfill 과 같다). 보는 회사의 기준을 들이대면

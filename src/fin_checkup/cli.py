@@ -18,10 +18,14 @@ import asyncio
 import logging
 import os
 import sys
+from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
+
+import duckdb
+import httpx
 
 from fin_checkup.alerts.bot import TelegramBot
 from fin_checkup.alerts.classify import Severity
@@ -34,13 +38,12 @@ from fin_checkup.console import use_utf8_output
 from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.fiscal import default_fiscal_year
-from fin_checkup.format import format_metric
 from fin_checkup.metrics.engine import Category, Metric, checkup
 from fin_checkup.metrics.redflags import detect_red_flags
 from fin_checkup.metrics.sector import sector_for_sic
 from fin_checkup.metrics.signals import Signal
-from fin_checkup.presentation import band_text
-from fin_checkup.sec.client import SecClient
+from fin_checkup.presentation import band_text, excluded_by_sector, sector_notice, value_text, year_notice
+from fin_checkup.sec.client import SecClient, SecError
 from fin_checkup.service import CheckupService, Resolution
 from fin_checkup.storage import Cache, today_key
 from fin_checkup.storage.db import CacheLocked
@@ -59,9 +62,9 @@ def _format(metric: Metric, currency: str = "KRW") -> str:
         currency: 금액 지표의 통화.
 
     Returns:
-        `format.format_metric` 이 만든 표시용 문자열.
+        `presentation.value_text` 가 만든 표시용 문자열.
     """
-    return format_metric(metric, currency)
+    return value_text(metric, currency)
 
 
 async def cmd_setup(args: argparse.Namespace) -> int:
@@ -222,7 +225,7 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
     year = args.year if args.year is not None else default_fiscal_year()
     with Cache(settings.fin_checkup_db_path) as cache:
         service = CheckupService(cache)
-        await service.ensure_corp_codes()
+        await service.ensure_corp_codes(keep_old=True)
 
         found = service.resolve(args.query)
         if found.corp is None:
@@ -245,6 +248,10 @@ async def cmd_checkup(args: argparse.Namespace) -> int:
             data.red_flags,
             data.result.currency,
         )
+        if data.company is None:
+            print(f"\n{sector_notice(data)}")
+        if notice := year_notice(year, latest.bsns_year):
+            print(f"\n{notice}")
     return 0
 
 
@@ -283,12 +290,19 @@ async def _checkup_from_site(args: argparse.Namespace) -> int:
 
     # MCP 서버와 같은 환경변수·같은 디스크 캐시. `FIN_CHECKUP_MCP_CACHE_DIR=off` 면 메모리만
     # (전에는 작업 폴더에 'off' 라는 캐시 폴더를 만들었다).
-    mcp = McpSettings.from_env()
+    try:
+        mcp = McpSettings.from_env()
+    except ValueError as exc:
+        print(exc)
+        return 1
     base_url = mcp.base_url
     source = SiteSource(base_url, cache_dir=mcp.site_cache_dir, ttl=mcp.ttl)
     try:
         out = await core.diagnose_company(source, args.query, args.year)
         doc = (await source.company(out["company"]["stock_code"])).data if out["status"] == "ok" else None
+    except core.ToolInputError as exc:
+        print(exc)
+        return 1
     except SourceError as exc:
         print(f"DART 인증키가 없어 공개 사이트({base_url})에서 읽으려 했지만 실패했습니다: {exc}")
         print(keyless_hint())
@@ -360,7 +374,7 @@ def _basis(metric: Metric) -> str:
     Returns:
         `계산식: … · 기준: …` 한 줄.
     """
-    if metric.signal is Signal.NOT_APPLICABLE and metric.band is None:
+    if excluded_by_sector(metric):
         # 사이트 문장('아래 대신 볼 것 참고')은 화면 배치를 가리킨다. 터미널에선 위 메모에
         # 이유·대신 볼 것이 있다.
         threshold = "이 업종에는 판정 기준을 적용하지 않음"
@@ -446,7 +460,7 @@ async def cmd_us(args: argparse.Namespace) -> int:
             cik, title = found
 
             history = await client.fetch_history(cik, end_year=args.year, years=args.years)
-            sic = await client.fetch_sic(cik) if history else None
+            sic, sic_known = await client.fetch_sic(cik) if history else (None, True)
 
     if not history:
         which = f"{args.year}년 " if args.year is not None else ""
@@ -458,7 +472,8 @@ async def cmd_us(args: argparse.Namespace) -> int:
     # 업종을 모르면 일반 기준으로 재되, 그 사실을 화면에 적는다.
     # 은행을 일반 기준으로 재면 부채비율이 🔴 가 된다(JPM 1,120%).
     sector = sector_for_sic(sic, latest)
-    sector_text = f"업종: {sector.label} (SIC {sic})" if sic else "업종 정보 없음 — 일반 기준으로 판정"
+    missing = "업종 정보 없음" if sic_known else "업종을 확인하지 못함(SEC 응답 오류)"
+    sector_text = f"업종: {sector.label} (SIC {sic})" if sic else f"{missing} — 일반 기준으로 판정"
     result = checkup(latest, prior, sector=sector)
 
     _print_checkup(
@@ -468,6 +483,8 @@ async def cmd_us(args: argparse.Namespace) -> int:
         detect_red_flags(history, sector=sector),
         latest.currency,
     )
+    if notice := year_notice(args.year, latest.bsns_year):
+        print(f"\n{notice}")
     return 0
 
 
@@ -496,10 +513,17 @@ async def cmd_watch(args: argparse.Namespace) -> int:
             print("종목코드나 회사명을 지정하세요.")
             return 1
 
-        await service.ensure_corp_codes()
+        await service.ensure_corp_codes(keep_old=True)
         found = service.resolve(args.query)
         if found.corp is None:
-            if not _print_candidates(args.query, found):
+            if cache.count_corp_codes() == 0:
+                from fin_checkup.onboarding import setup_command
+
+                print(
+                    "회사 목록이 아직 없습니다. "
+                    f"`{setup_command()}` 으로 DART 인증키를 넣은 뒤 다시 실행하세요."
+                )
+            elif not _print_candidates(args.query, found):
                 print(f"'{args.query}'에 해당하는 상장기업을 찾지 못했습니다.")
             return 1
         corp = found.corp
@@ -547,12 +571,13 @@ async def cmd_poll(args: argparse.Namespace) -> int:
         args: `poll` 하위 명령의 인자.
 
     Returns:
-        종료 코드. 인증키가 없으면 1.
+        종료 코드. 인증키가 없거나 보내지 못한 알림이 있으면 1.
     """
     if not settings.has_api_key:
         print("DART_API_KEY가 없습니다.")
         return 1
 
+    failed = 0
     notifier: Notifier
     if args.dry_run or not settings.has_telegram:
         if not args.dry_run:
@@ -582,15 +607,18 @@ async def cmd_poll(args: argparse.Namespace) -> int:
                 print("\n중지했습니다.")
         else:
             scheduler = AlertScheduler(cache, worker)
-            days = args.days if args.days else scheduler.lookback_days()
+            due = scheduler.lookback_days()
+            days = args.days if args.days else due
             report = await worker.poll(days=days)
-            if worker.record:
+            failed = report.failed
+            # `--days` 로 밀린 기간보다 짧게 봤으면 기록하지 않는다 — 안 본 날의 공시가 영영 사라진다.
+            if worker.record and days >= due:
                 scheduler.mark_polled()
-            print(f"{days}일치 확인 — {report.summary()}")
+            print(f"{days}일치 확인 — {report.summary(preview=not worker.record)}")
 
     if isinstance(notifier, TelegramNotifier):
         await notifier.aclose()
-    return 0
+    return 1 if failed else 0
 
 
 async def cmd_bot(args: argparse.Namespace) -> int:
@@ -631,7 +659,7 @@ async def cmd_bot(args: argparse.Namespace) -> int:
 
     with Cache(settings.fin_checkup_db_path) as cache:
         service = CheckupService(cache)
-        await service.ensure_corp_codes()
+        await service.ensure_corp_codes(keep_old=True)
 
         bot = TelegramBot(cache, notifier, service)
         worker = AlertWorker(cache, notifier)
@@ -1102,6 +1130,43 @@ async def _site_market_cards(args: argparse.Namespace, db_path: Path, fonts: Fon
     return 0
 
 
+#: `checkup`·`us` 의 `--years`. 화면에 추이는 없다 — 불러온 이력은 위험 신호 판정에만 쓰인다.
+YEARS_HELP = "함께 불러올 연수 (연속 영업손실처럼 여러 해를 보는 위험 신호에 쓴다, 1 이상)"
+
+
+def _at_least(low: int) -> Callable[[str], int]:
+    """`low` 이상인 정수만 받는 argparse 형식.
+
+    Args:
+        low: 가장 작은 값.
+
+    Returns:
+        글자를 정수로 바꾸는 함수. 작거나 정수가 아니면 argparse 오류.
+    """
+
+    def parse(text: str) -> int:
+        """글자를 정수로 바꾼다.
+
+        Args:
+            text: 명령줄 글자.
+
+        Returns:
+            정수.
+
+        Raises:
+            argparse.ArgumentTypeError: 정수가 아니거나 `low` 보다 작을 때.
+        """
+        try:
+            value = int(text)
+        except ValueError:
+            value = low - 1
+        if value < low:
+            raise argparse.ArgumentTypeError(f"{low} 이상의 정수를 넣어 주세요: {text}")
+        return value
+
+    return parse
+
+
 def main(argv: list[str] | None = None) -> int:
     """명령줄을 해석해 하위 명령을 실행한다.
 
@@ -1173,7 +1238,7 @@ def main(argv: list[str] | None = None) -> int:
         "--year", type=int, default=None,
         help="기준 사업연도 (기본: 직전 사업연도. DART 인증키가 없으면 공개 사이트의 사업연도)",
     )
-    p_check.add_argument("--years", type=int, default=5, help="추이를 볼 연수")
+    p_check.add_argument("--years", type=_at_least(1), default=5, help=YEARS_HELP)
     p_check.set_defaults(func=cmd_checkup)
 
     p_us = sub.add_parser("us", help="미국 상장기업 건강검진 (SEC EDGAR)")
@@ -1182,7 +1247,7 @@ def main(argv: list[str] | None = None) -> int:
         "--year", type=int, default=None,
         help="기준 회계연도 (기본: 그 회사의 가장 최근 10-K — 결산월이 회사마다 달라서)",
     )
-    p_us.add_argument("--years", type=int, default=5, help="추이를 볼 연수")
+    p_us.add_argument("--years", type=_at_least(1), default=5, help=YEARS_HELP)
     p_us.set_defaults(func=cmd_us)
 
     p_watch = sub.add_parser("watch", help="관심종목 등록·조회·해제")
@@ -1193,7 +1258,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_poll = sub.add_parser("poll", help="관심종목의 최근 위험 공시를 확인하고 알림")
     p_poll.add_argument(
-        "--days", type=int, default=0,
+        "--days", type=_at_least(0), default=0,
         help="최근 며칠치를 볼지 (0이면 마지막 성공 시점부터 자동 계산)",
     )
     p_poll.add_argument(
@@ -1374,9 +1439,20 @@ def main(argv: list[str] | None = None) -> int:
     except CacheLocked as exc:
         print(f"\n{exc}")
         return 1
+    except duckdb.IOException:
+        print(f"\n캐시 파일을 열 수 없습니다: {settings.fin_checkup_db_path}")
+        print("  FIN_CHECKUP_DB_PATH 가 DuckDB 파일을 가리키는지 확인해주세요.")
+        return 1
     except DartError as exc:
         # 트레이스백 대신 상태 코드와 메시지만. 키가 틀렸거나 한도를 넘은 건 코드 버그가 아니다.
         print(f"\nDART 오류: {exc}")
+        return 1
+    except SecError as exc:
+        print(f"\nSEC 오류: {exc}")
+        return 1
+    except httpx.HTTPError as exc:
+        # 예외 문구에는 인증키가 든 URL 이 섞일 수 있어 종류만 적는다.
+        print(f"\n네트워크 오류로 멈췄습니다({type(exc).__name__}). 잠시 뒤 다시 시도해주세요.")
         return 1
     except KeyboardInterrupt:
         print("\n중지했습니다.")

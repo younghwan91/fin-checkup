@@ -205,42 +205,7 @@ def test_loss_ratio_note_is_not_a_sector_reason():
     assert roe.note == IMPAIRED_ROE_NOTE and short_reason(roe) == "자본잠식"
 
 
-def test_glance_counts_not_applicable_and_missing_without_a_sector_excuse():
-    from fin_checkup.site.view import _glance_points
-
-    result = checkup(fin(net_income=-1, operating_cash_flow=5))
-    text = " ".join(_glance_points(_data(result), None))
-    assert "업종 특성상" not in text and "계정을 찾지 못한" not in text
-    assert "판정하지 않는 지표(해당 없음)" in text and "값을 낼 수 없는 지표(데이터 없음)" in text
-
-
 # ── 작년보다 나빠진 지표 ─────────────────────────────────────────────
-
-
-def _row(label: str, downgraded: bool):
-    from fin_checkup.site.view import ChangeRow, SignalView
-
-    return ChangeRow(
-        label=label, summary="", prior=SignalView.of(Signal.GREEN), current=SignalView.of(Signal.GREEN),
-        downgraded=downgraded,
-    )
-
-
-def test_glance_does_not_call_same_grade_moves_grade_changes():
-    """등급이 그대로인 큰 움직임만 있는 회사에 '등급이 바뀐 지표 N개' 라고 쓰지 않는다(552곳)."""
-    from fin_checkup.site.view import ChangesView, _glance_points
-
-    result = checkup(fin(revenue=1000, operating_income=100, net_income=80))
-    moved = ChangesView(prior_year=2023, latest_year=2024, rows=[_row("영업이익 증가율", False)])
-    text = " ".join(_glance_points(_data(result), moved))
-    assert "등급이 바뀐" not in text and "등급이 내려간" not in text
-    assert "작년보다 나쁜 방향으로 움직인 지표 1개" in text and "같은 등급 안에서 크게 움직인 것 1개" in text
-
-    mixed = ChangesView(
-        prior_year=2023, latest_year=2024, rows=[_row("부채비율", True), _row("영업이익 증가율", False)]
-    )
-    text = " ".join(_glance_points(_data(result), mixed))
-    assert "등급이 내려간 것 1개" in text and "같은 등급 안에서 크게 움직인 것 1개" in text
 
 
 def test_ratio_moves_are_written_in_percentage_points_and_particles_fit():

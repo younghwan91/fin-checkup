@@ -174,8 +174,8 @@ def test_has_any_ignores_prior_only_values():
 @pytest.mark.parametrize(
     ("key", "now", "before", "expected"),
     [
-        ("operating_income", 5.0, 0.0, "흑자 전환"),
-        ("operating_income", 0.0, 5.0, "적자 전환"),
+        ("operating_income", 5.0, 0.0, ""),
+        ("operating_income", 0.0, 5.0, "-100.0%"),
         ("net_income", 0.0, 0.0, ""),
         ("net_income", -5.0, 0.0, ""),
         ("revenue", 0.0, 100.0, "-100.0%"),

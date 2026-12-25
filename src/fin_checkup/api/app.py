@@ -11,8 +11,11 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Path as ApiPath
 from fastapi.responses import JSONResponse
 
 from fin_checkup import __version__
@@ -29,10 +32,13 @@ from fin_checkup.api.schemas import (
     WatchItem,
 )
 from fin_checkup.auth import generate_key, hash_key, normalize_email, user_id_for
+from fin_checkup.clock import KST, kst_now
 from fin_checkup.config import Settings
 from fin_checkup.config import settings as default_settings
+from fin_checkup.dart.client import DartError, RateLimitExceeded
 from fin_checkup.fiscal import default_fiscal_year
 from fin_checkup.models import CorpCode
+from fin_checkup.presentation import year_notice
 from fin_checkup.service import CheckupService
 from fin_checkup.storage import Cache
 
@@ -60,6 +66,8 @@ class AppState:
     settings: Settings
     scheduler: AlertScheduler | None = None
     worker_task: asyncio.Task | None = None
+    #: 지금 도는 `/checkup` 들이 앞으로 쓸 수 있는 DART 호출 수. 한도 가드가 이미 쓴 수에 더해 본다.
+    reserved_calls: int = 0
 
 
 def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
@@ -73,12 +81,17 @@ def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
         정한 회사.
 
     Raises:
-        HTTPException: 404(없음) 또는 409(모호함, `detail.candidates` 에 후보).
+        HTTPException: 404(없음), 409(모호함, `detail.candidates` 에 후보), 503(회사 목록을 받은 적이 없음).
     """
     found = state.service.resolve(query)
     if found.corp is not None:
         return found.corp
     if not found.candidates:
+        if state.cache.count_corp_codes() == 0:
+            raise HTTPException(
+                status_code=503,
+                detail="회사 목록이 아직 없습니다. 운영자가 `fin-checkup sync` 로 먼저 받아야 합니다.",
+            )
         raise HTTPException(status_code=404, detail=f"'{query}'에 해당하는 상장기업이 없습니다.")
     raise HTTPException(
         status_code=409,
@@ -90,6 +103,46 @@ def _resolve_or_raise(state: AppState, query: str) -> CorpCode:
             ],
         },
     )
+
+
+def seconds_until_quota_reset(now: datetime | None = None) -> int:
+    """DART 일별 한도가 다시 차는 다음 KST 자정까지 남은 초.
+
+    Args:
+        now: 기준 시각(시간대가 붙은 것). None 이면 지금.
+
+    Returns:
+        1 이상의 초.
+    """
+    current = kst_now(now)
+    midnight = datetime.combine(current.date() + timedelta(days=1), time(), tzinfo=KST)
+    return max(1, int((midnight - current).total_seconds()))
+
+
+def dart_failure(exc: DartError | httpx.HTTPError) -> HTTPException:
+    """DART 쪽 실패를 원인별 HTTP 오류로 바꾼다. 그대로 두면 전부 500 이라 우리 버그와 구분되지 않는다.
+
+    예외 문구는 싣지 않는다 — httpx 예외에는 인증키가 든 URL 이 섞일 수 있다(약관 제19조).
+
+    Args:
+        exc: 진단 중에 난 DART·HTTP 예외.
+
+    Returns:
+        한도 초과 503(+`Retry-After`), DART 오류 502, 응답 없음 504.
+    """
+    if isinstance(exc, RateLimitExceeded):
+        return HTTPException(
+            status_code=503,
+            detail="오늘 DART 호출 한도를 다 썼습니다. 한도는 자정(KST)에 다시 찹니다.",
+            headers={"Retry-After": str(seconds_until_quota_reset())},
+        )
+    if isinstance(exc, DartError):
+        return HTTPException(status_code=502, detail=f"DART 가 오류를 돌려줬습니다 (status {exc.status}).")
+    if isinstance(exc, httpx.HTTPStatusError):
+        return HTTPException(
+            status_code=502, detail=f"DART 가 오류를 돌려줬습니다 (HTTP {exc.response.status_code})."
+        )
+    return HTTPException(status_code=504, detail="DART 가 응답하지 않습니다. 잠시 뒤 다시 시도해주세요.")
 
 
 def _report_worker_exit(task: asyncio.Task) -> None:
@@ -300,7 +353,9 @@ def create_app(
             for c in state.service.search(q, limit=limit)
         ]
 
-    def _cache_only_reason(service: CheckupService, end_year: int, years: int) -> str | None:
+    def _cache_only_reason(
+        service: CheckupService, end_year: int, years: int, reserved: int = 0
+    ) -> str | None:
         """이 진단이 DART 를 부르면 안 되는 이유. 불러도 되면 None.
 
         `/checkup` 은 알림 워커·수집과 같은 일별 한도를 쓴다. 아직 올 수 없는 사업연도는 늘 빈 응답이라
@@ -310,15 +365,18 @@ def create_app(
             service: 오늘 호출량을 읽을 서비스.
             end_year: 마지막 사업연도.
             years: 이력으로 볼 연도 수.
+            reserved: 먼저 들어온 진단들이 잡아 둔 호출 수. 빼면 동시 요청이 모두 같은 잔량을 보고 통과한다.
 
         Returns:
             캐시만 보는 이유(응답·404 문구에 그대로 싣는다), 또는 None.
         """
+        if not service.settings.has_api_key:
+            return "서버에 DART 인증키가 없어 캐시만 봤습니다."
         latest = default_fiscal_year() + 1
         if end_year > latest:
             return f"{end_year}년 사업보고서는 아직 나올 수 없어 DART 에 묻지 않고 캐시만 봤습니다."
         used, quota = service.dart_budget()
-        if used + checkup_worst_calls(years) > quota:
+        if used + reserved + checkup_worst_calls(years) > quota:
             return (
                 f"오늘 DART 호출을 {used:,}건 써서 일별 한도({quota:,}건)에 가까워 캐시만 봤습니다. "
                 "한도는 자정(KST)에 다시 찹니다."
@@ -337,10 +395,18 @@ def create_app(
     ):
         corp = _resolve_or_raise(state, query)
         end_year = year if year is not None else default_fiscal_year()
-        reason = _cache_only_reason(state.service, end_year, years)
-        data = await state.service.run(
-            corp, end_year=end_year, years=years, allow_fetch=reason is None
-        )
+        reason = _cache_only_reason(state.service, end_year, years, state.reserved_calls)
+        reserve = checkup_worst_calls(years) if reason is None else 0
+        state.reserved_calls += reserve
+        try:
+            data = await state.service.run(
+                corp, end_year=end_year, years=years, allow_fetch=reason is None
+            )
+        except (DartError, httpx.HTTPError) as exc:
+            logger.warning("[api] checkup %s 의 DART 호출 실패: %s", corp.corp_code, type(exc).__name__)
+            raise dart_failure(exc) from exc
+        finally:
+            state.reserved_calls -= reserve
         if data is None:
             detail = f"{corp.corp_name}의 {end_year}년 재무제표가 없습니다."
             if reason:
@@ -348,6 +414,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=detail)
         out = CheckupOut.of(data)
         out.cache_only_reason = reason
+        out.year_notice = year_notice(end_year, out.bsns_year)
         return out
 
     @app.get("/watchlist", response_model=list[WatchItem], tags=["관심종목"])
@@ -366,15 +433,18 @@ def create_app(
         state.cache.add_watch(user_id, _resolve_or_raise(state, query))
         return list_watch(user_id, state)
 
-    @app.delete("/watchlist/{corp_code}", tags=["관심종목"])
+    @app.delete("/watchlist/{code}", tags=["관심종목"])
     def remove_watch(
-        corp_code: str,
+        code: str = ApiPath(description="corp_code(8자리) 또는 등록할 때 쓴 6자리 종목코드"),
         user_id: str = Depends(get_user_id),
         state: AppState = Depends(get_state),
     ):
-        removed = state.cache.remove_watch(user_id, corp_code)
-        if not removed:
+        # 등록은 종목코드로 되는데 해제가 corp_code 만 받으면 등록한 회사를 '등록돼 있지 않다' 고 하게 된다.
+        corp_code = next(
+            (c.corp_code for c in state.cache.list_watch(user_id) if c.stock_code == code.upper()), code
+        )
+        if not state.cache.remove_watch(user_id, corp_code):
             raise HTTPException(status_code=404, detail="등록돼 있지 않습니다.")
-        return JSONResponse({"removed": corp_code})
+        return JSONResponse({"removed": code})
 
     return app

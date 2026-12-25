@@ -2,9 +2,9 @@
 <!-- mcp-name: io.github.younghwan91/fin-checkup -->
 <div align="center">
 
-[English](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/README.en.md) | **한국어**
+[English](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/README.en.md) | **한국어**
 
-<img src="https://raw.githubusercontent.com/younghwan91/fin-checkup/v0.4.0/docs/images/banner.png" width="100%" alt="fin-checkup — 재무제표 신호등. 상장사 재무제표를 신호등으로, 색마다 계산식과 경계값. 신호: 정상 ● 주의 ▲ 위험 ■ 측정값 ▬ 해당 없음 ⊘ 데이터 없음 ◌">
+<img src="https://raw.githubusercontent.com/younghwan91/fin-checkup/v0.4.1/docs/images/banner.png" width="100%" alt="fin-checkup — 재무제표 신호등. 상장사 재무제표를 신호등으로, 색마다 계산식과 경계값. 신호: 정상 ● 주의 ▲ 위험 ■ 측정값 ▬ 해당 없음 ⊘ 데이터 없음 ◌">
 
 # fin-checkup
 
@@ -12,13 +12,13 @@
 
 코스피·코스닥·코넥스 상장사의 재무비율 17개를 🟢🟡🔴로 보여 주고, 색마다 계산식과 경계값을 붙였습니다. 브라우저에서는 설치·가입 없이 열리고, Claude·Cursor·Gemini CLI에는 MCP 서버로 붙습니다. 어느 쪽도 API 키가 필요 없습니다. 공시에서 찾지 못한 숫자는 0이 아니라 ⚫로 둡니다.
 
-[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![상장사](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=%EC%83%81%EC%9E%A5%EC%82%AC&suffix=%EA%B3%B3&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![사이트 갱신](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=%EC%82%AC%EC%9D%B4%ED%8A%B8%20%EA%B0%B1%EC%8B%A0&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/LICENSE) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
+[![CI](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/fin-checkup/actions/workflows/ci.yml) [![상장사](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.counts.companies&label=%EC%83%81%EC%9E%A5%EC%82%AC&suffix=%EA%B3%B3&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![사이트 갱신](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fyounghwan91.github.io%2Ffin-checkup%2Fbuild.json&query=%24.built_on&label=%EC%82%AC%EC%9D%B4%ED%8A%B8%20%EA%B0%B1%EC%8B%A0&color=blue)](https://younghwan91.github.io/fin-checkup/build.json) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/LICENSE) [![LinkedIn](https://img.shields.io/badge/LinkedIn-younghwan--chae-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/younghwan-chae/)
 
-[사이트 바로가기](https://younghwan91.github.io/fin-checkup/) · [삼성전자 예시](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB금융 예시](https://younghwan91.github.io/fin-checkup/c/105560/) · [처음 읽기](https://younghwan91.github.io/fin-checkup/learn/) · [상세 안내](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/guide.md)
+[사이트 바로가기](https://younghwan91.github.io/fin-checkup/) · [삼성전자 예시](https://younghwan91.github.io/fin-checkup/c/005930/) · [KB금융 예시](https://younghwan91.github.io/fin-checkup/c/105560/) · [처음 읽기](https://younghwan91.github.io/fin-checkup/learn/) · [상세 안내](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/guide.md)
 
 </div>
 
-<p align="center"><img src="https://raw.githubusercontent.com/younghwan91/fin-checkup/v0.4.0/docs/images/demo.gif" width="840" alt="사이트 데모 — 삼성전자 결과에서 한눈에 보기, 영업이익률 계산식·경계값, 동종업계 분포, 5개년 표를 차례로 보고, KB금융을 검색해 부채비율이 ⊘ 해당 없음으로 나오는 화면"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/younghwan91/fin-checkup/v0.4.1/docs/images/demo.gif" width="840" alt="사이트 데모 — 삼성전자 결과에서 한눈에 보기, 영업이익률 계산식·경계값, 동종업계 분포, 5개년 표를 차례로 보고, KB금융을 검색해 부채비율이 ⊘ 해당 없음으로 나오는 화면"></p>
 
 <p align="center"><sub>공시 수치로 계산한 측정값입니다. 종목 추천이나 투자 판단은 하지 않습니다.</sub></p>
 
@@ -44,7 +44,7 @@ uv sync
 uv run fin-checkup checkup 005930
 ```
 
-17개 지표의 신호등과 계산식·경계값이 나옵니다. DART 키가 없으면 공개 사이트가 매일 만든 최신 사업연도 데이터를 읽고 출처와 기준일을 함께 적습니다. 다른 연도는 `uv run fin-checkup setup`으로 키를 등록하면 DART에서 받습니다([CLI·JSON·배지 안내](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/guide.md#개발자라면)).
+17개 지표의 신호등과 계산식·경계값이 나옵니다. DART 키가 없으면 공개 사이트가 매일 만든 최신 사업연도 데이터를 읽고 출처와 기준일을 함께 적습니다. 다른 연도는 `uv run fin-checkup setup`으로 키를 등록하면 DART에서 받습니다([CLI·JSON·배지 안내](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/guide.md#개발자라면)).
 
 쓸 만했다면 ⭐로 표시해 두세요. 나중에 다시 찾기 쉽고, 다음 사람이 이 도구를 발견하는 데 도움이 됩니다. 숫자가 이상하면 스타보다 [이슈](https://github.com/younghwan91/fin-checkup/issues/new/choose)가 더 도움이 됩니다.
 
@@ -53,9 +53,9 @@ uv run fin-checkup checkup 005930
 | 쓰는 도구 | 한 줄로 시작하기 |
 |---|---|
 | ChatGPT · Claude.ai · Perplexity (설치 없이) | 표 아래 첫 문장을 그대로 붙여 넣습니다 |
-| Claude Desktop | [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/latest/download/fin-checkup.mcpb)를 받아 두 번 누릅니다([자세히](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/agents.md#claude-desktop-원클릭-mcpb)) |
+| Claude Desktop | [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/latest/download/fin-checkup.mcpb)를 받아 두 번 누릅니다([자세히](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/agents.md#claude-desktop-원클릭-mcpb)) |
 | Claude Code | 아래 두 줄을 입력한 뒤 새 세션에서 "삼성전자 재무 진단해줘"라고 묻습니다 |
-| Gemini CLI | `gemini extensions install https://github.com/younghwan91/fin-checkup` — 측정 규칙([`GEMINI.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/GEMINI.md))도 함께 설치됩니다 |
+| Gemini CLI | `gemini extensions install https://github.com/younghwan91/fin-checkup` — 측정 규칙([`GEMINI.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/GEMINI.md))도 함께 설치됩니다 |
 | Cursor · VS Code · Codex 등 MCP | 아래 MCP 서버 명령, 또는 [![Add to Cursor](https://img.shields.io/badge/Add_to-Cursor-000000?logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=fin-checkup&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJmaW4tY2hlY2t1cFttY3BdIEAgZ2l0K2h0dHBzOi8vZ2l0aHViLmNvbS95b3VuZ2h3YW45MS9maW4tY2hlY2t1cCIsImZpbi1jaGVja3VwLW1jcCJdfQ%3D%3D) [![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22fin-checkup%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22fin-checkup%5Bmcp%5D%20%40%20git%2Bhttps%3A%2F%2Fgithub.com%2Fyounghwan91%2Ffin-checkup%22%2C%22fin-checkup-mcp%22%5D%7D) |
 
 ```text
@@ -71,9 +71,9 @@ claude plugin install fin-checkup@fin-checkup
 uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" fin-checkup-mcp
 ```
 
-프로그램별 설정은 [`docs/agents.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/agents.md), Codex·Cursor 스킬은 [`docs/agents-skill.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/agents-skill.md)에 있습니다.
+프로그램별 설정은 [`docs/agents.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/agents.md), Codex·Cursor 스킬은 [`docs/agents-skill.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/agents-skill.md)에 있습니다.
 
-**에이전트가 답하는 모습** — 예시 회사는 사이트와 같은 고정 규칙으로 골랐습니다. 일반 업종 상장사 가운데 최근 사업연도 매출액이 가장 큰 회사이고, 신호 색은 고르는 데 쓰지 않습니다([`site/examples.py`](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/src/fin_checkup/site/examples.py)). 수치는 2026-12-20 빌드 값입니다.
+**에이전트가 답하는 모습** — 예시 회사는 사이트와 같은 고정 규칙으로 골랐습니다. 일반 업종 상장사 가운데 최근 사업연도 매출액이 가장 큰 회사이고, 신호 색은 고르는 데 쓰지 않습니다([`site/examples.py`](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/src/fin_checkup/site/examples.py)). 수치는 2026-12-20 빌드 값입니다.
 
 ```text
 사용자: 삼성전자 재무 진단해줘
@@ -101,8 +101,8 @@ uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" f
 |---|---|
 | 🟢 정상 · 🟡 주의 · 🔴 위험 | 경계값과 견준 결과입니다. 경계값은 모든 지표에 적혀 있습니다 |
 | ⚪ 측정값 | 섹터마다 차이가 커서 경계값 없이 값과 섹터 중앙값만 보여 드립니다 |
-| ⊘ 해당 없음 | 이 섹터에 맞지 않는 지표입니다(예: 은행의 부채비율). 대신 볼 지표를 알려 드립니다 |
-| ⚫ 데이터 없음 | 공시에서 숫자를 찾지 못했습니다. `0`으로 채우지 않습니다 |
+| ⊘ 해당 없음 | 이 섹터나 이 회사 상황에서는 뜻이 없는 지표입니다(예: 은행의 부채비율, 적자 회사의 현금흐름/순이익). 이유와 대신 볼 것을 적습니다 |
+| ⚫ 데이터 없음 | 값을 낼 수 없습니다(계정을 찾지 못함, 매출 0, 첫 사업연도 등). `0`으로 채우지 않습니다 |
 
 | 메뉴 | 할 수 있는 일 |
 |---|---|
@@ -127,26 +127,26 @@ uvx --from "fin-checkup[mcp] @ git+https://github.com/younghwan91/fin-checkup" f
 
 - **측정값만 제공합니다**: 종목 추천이나 투자 판단은 하지 않습니다. 근거를 감춘 종합 점수도 만들지 않습니다.
 - **데이터 출처와 갱신**: 금융감독원 전자공시(DART) 사업보고서 기준입니다. 다루는 회사 수와 갱신일은 위 배지가 사이트의 [`build.json`](https://younghwan91.github.io/fin-checkup/build.json)에서 읽어 옵니다. 사이트는 매일 07:00(KST)에 다시 만듭니다(미국 기업은 CLI에서만 지원합니다).
-- **경계값 근거**: 시장 분포에 맞춘 것은 수익성 4개 지표(영업이익률·순이익률·ROE·ROA)의 🟢 경계뿐으로, 상장사 실측 상위 25%(p75)에 맞췄고 🟡/🔴 경계는 흑자·적자(0)입니다. 부채비율·이자보상배율 같은 안정성 지표는 "갚을 수 있는가"를 보는 절대 기준이라 분포에 맞추지 않았습니다. 근거는 [`metrics/engine.py`](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/src/fin_checkup/metrics/engine.py) 주석에 있습니다.
+- **경계값 근거**: 시장 분포에 맞춘 것은 수익성 4개 지표(영업이익률·순이익률·ROE·ROA)의 🟢 경계뿐으로, 상장사 실측 상위 25%(p75)에 맞췄고 🟡/🔴 경계는 흑자·적자(0)입니다. 부채비율·이자보상배율 같은 안정성 지표는 "갚을 수 있는가"를 보는 절대 기준이라 분포에 맞추지 않았습니다. 근거는 [`metrics/engine.py`](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/src/fin_checkup/metrics/engine.py) 주석에 있습니다.
 - **면책**: 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
 
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
-| [상세 안내](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/guide.md) | 자주 묻는 질문, CLI·정적 JSON·배지 사용법, 환경변수·저장소 구성 |
-| [에이전트 설정](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/agents.md) · [스킬](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/agents-skill.md) | Claude·Cursor·VS Code·Codex·Gemini CLI 연동 및 진단 스킬 |
-| [정적 API](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/api-static.md) · [배지](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/embed.md) · [카드뉴스](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/card-news.md) | JSON 필드 명세, 배지 삽입 규칙, 카드뉴스 생성 |
-| [산출 방법](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/METHODOLOGY.md) | 지표 계산식·경계값, 원문 대조 결과, 알려진 한계 |
-| [운영](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/OPERATIONS.md) · [규제 원칙](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/REGULATORY.md) | 호출 예산, 업종 판정 기준, 표현 원칙 |
-| [약관](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/TERMS.md) · [개인정보](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/docs/PRIVACY.md) | 서비스 약관 및 개인정보 처리방침 초안 |
+| [상세 안내](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/guide.md) | 자주 묻는 질문, CLI·정적 JSON·배지 사용법, 환경변수·저장소 구성 |
+| [에이전트 설정](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/agents.md) · [스킬](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/agents-skill.md) | Claude·Cursor·VS Code·Codex·Gemini CLI 연동 및 진단 스킬 |
+| [정적 API](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/api-static.md) · [배지](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/embed.md) · [카드뉴스](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/card-news.md) | JSON 필드 명세, 배지 삽입 규칙, 카드뉴스 생성 |
+| [산출 방법](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/METHODOLOGY.md) | 지표 계산식·경계값, 원문 대조 결과, 알려진 한계 |
+| [운영](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/OPERATIONS.md) · [규제 원칙](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/REGULATORY.md) | 호출 예산, 업종 판정 기준, 표현 원칙 |
+| [약관](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/TERMS.md) · [개인정보](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/docs/PRIVACY.md) | 서비스 약관 및 개인정보 처리방침 초안 |
 
 ## 기여 및 문의
 
-- **기여**: 테스트는 `.env` 없이 돕니다(`uv sync --all-extras` 뒤 `uv run pytest -q`). 자세한 규칙은 [`CONTRIBUTING.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/CONTRIBUTING.md)에 있습니다.
-- **만드는 방식**: 코드는 AI 코딩 에이전트가 쓰고, 필수 검사를 통과해야 병합되며, 사람은 방향과 넘지 않는 선을 정합니다([자세히](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/CONTRIBUTING.md#만드는-방식)).
+- **기여**: 테스트는 `.env` 없이 돕니다(`uv sync --all-extras` 뒤 `uv run pytest -q`). 자세한 규칙은 [`CONTRIBUTING.md`](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/CONTRIBUTING.md)에 있습니다.
+- **만드는 방식**: 코드는 AI 코딩 에이전트가 쓰고, 필수 검사를 통과해야 병합되며, 사람은 방향과 넘지 않는 선을 정합니다([자세히](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/CONTRIBUTING.md#만드는-방식)).
 - **이슈 및 문의**: [GitHub Issues](https://github.com/younghwan91/fin-checkup/issues) · 만든 사람 **채영환 (Younghwan Chae)** ([GitHub](https://github.com/younghwan91) · [LinkedIn](https://www.linkedin.com/in/younghwan-chae/))
 
 ## 라이선스
 
-[MIT](https://github.com/younghwan91/fin-checkup/blob/v0.4.0/LICENSE) — 자유롭게 쓰고 수정할 수 있습니다. DART 인증키는 개인에게 발급되므로 포크나 배포물에 본인 키를 넣지 마십시오.
+[MIT](https://github.com/younghwan91/fin-checkup/blob/v0.4.1/LICENSE) — 자유롭게 쓰고 수정할 수 있습니다. DART 인증키는 개인에게 발급되므로 포크나 배포물에 본인 키를 넣지 마십시오.

@@ -25,7 +25,7 @@ from html import escape
 from markupsafe import Markup
 
 from fin_checkup.disclaimer import DISCLAIMER
-from fin_checkup.format import chart_scale, format_metric, format_money, format_value
+from fin_checkup.format import format_metric, format_money, format_value
 from fin_checkup.metrics.engine import METRIC_DEFS, MONEY, CheckupResult, Metric, checkup
 from fin_checkup.metrics.peers import MIN_PEERS, PeerPosition, PeerScope, PeerStat, SelfDelta, peer_position
 from fin_checkup.metrics.signals import SIGNAL_ORDER, Band, Signal
@@ -375,333 +375,11 @@ def trend_series(data: Checkup, years: int = 5) -> list[TrendSeries]:
     return series
 
 
-# ── 눈금 ──────────────────────────────────────────────────────────
-
-
-def nice_ticks(lo: float, hi: float, count: int = 3) -> list[float]:
-    """0 을 지나는 깔끔한 눈금(1·2·2.5·5 × 10ⁿ 간격). 막대는 0 에서 자라므로 0 은 늘 포함.
-
-    Args:
-        lo: 그릴 값의 최솟값.
-        hi: 그릴 값의 최댓값.
-        count: 바라는 칸 수.
-
-    Returns:
-        오름차순 눈금 값.
-    """
-    lo, hi = min(lo, 0.0), max(hi, 0.0)
-    if hi == lo:
-        hi = lo + 1.0
-    raw = (hi - lo) / max(count, 1)
-    magnitude = 10 ** math.floor(math.log10(raw))
-    step = next(m * magnitude for m in (1, 2, 2.5, 5, 10) if m * magnitude >= raw)
-    start = math.floor(lo / step) * step
-    ticks: list[float] = []
-    value = start
-    while value < hi + step * 0.999:
-        ticks.append(round(value, 10))
-        value += step
-    return ticks
-
-
-_SHORT_KRW = {"조원": "조", "억원": "억", "만원": "만"}
-_SHORT_FOREIGN = {"십억": "B", "백만": "M", "천": "K"}
-
-
-def _tick_text(value: float, unit: str, divisor: float, scale_label: str) -> str:
-    """눈금·값 글자 — 금액은 축 단위로 나눠 짧은 단위(조·억·B·M …)를 붙인다.
-
-    Args:
-        value: 값.
-        unit: `MONEY` 또는 지표 단위.
-        divisor: 금액 축 단위의 크기 (`chart_scale`).
-        scale_label: 금액 축 단위 이름 (`chart_scale`).
-
-    Returns:
-        눈금 글자.
-    """
-    if unit == MONEY:
-        scaled = value / divisor
-        digits = 0 if abs(scaled) >= 10 or scaled == int(scaled) else 1
-        short = _SHORT_KRW.get(scale_label) or _SHORT_FOREIGN.get(scale_label.partition(" ")[0], "")
-        return f"{scaled:,.{digits}f}{short}"
-    digits = 0 if abs(value) >= 10 or value == int(value) else 1
-    return f"{value:,.{digits}f}{unit}"
-
-
-def scale_note(series: TrendSeries) -> str:
-    """패널 캡션에 붙일 단위 설명.
-
-    Args:
-        series: 추이 하나.
-
-    Returns:
-        '단위 …' 한 마디.
-    """
-    if series.unit == MONEY:
-        _, label = chart_scale([p.value for p in series.points], series.currency)
-        return f"단위 {label}"
-    return f"단위 {series.unit}"
-
-
 # ── 추이 SVG ──────────────────────────────────────────────────────
 
 #: viewBox 크기. 폭 100% 로 늘어나므로 360px 화면에서는 약 0.9배, 넓은 화면 2단에서는 약 1.1배.
 TREND_W, TREND_H = 320, 128
 _LEFT, _RIGHT, _TOP, _BOTTOM = 46, 6, 20, 24
-_BAR_MAX = 24
-_RADIUS = 4
-
-
-def _bar_path(x: float, width: float, y_zero: float, y_end: float) -> str:
-    """0 에서 자라는 막대. 데이터 끝만 4px 둥글게, 기준선 쪽은 각지게.
-
-    Args:
-        x: 막대 왼쪽 x.
-        width: 막대 폭.
-        y_zero: 0 기준선 y.
-        y_end: 값 끝 y.
-
-    Returns:
-        SVG path `d` 값.
-    """
-    height = abs(y_end - y_zero)
-    r = min(_RADIUS, height, width / 2)
-    left, right = x, x + width
-    if y_end <= y_zero:  # 양수 — 위로
-        return (
-            f"M{left:.1f},{y_zero:.1f}V{y_end + r:.1f}"
-            f"Q{left:.1f},{y_end:.1f} {left + r:.1f},{y_end:.1f}"
-            f"H{right - r:.1f}Q{right:.1f},{y_end:.1f} {right:.1f},{y_end + r:.1f}"
-            f"V{y_zero:.1f}Z"
-        )
-    return (  # 음수 — 아래로
-        f"M{left:.1f},{y_zero:.1f}V{y_end - r:.1f}"
-        f"Q{left:.1f},{y_end:.1f} {left + r:.1f},{y_end:.1f}"
-        f"H{right - r:.1f}Q{right:.1f},{y_end:.1f} {right:.1f},{y_end - r:.1f}"
-        f"V{y_zero:.1f}Z"
-    )
-
-
-def _desc(series: TrendSeries) -> str:
-    """화면 읽기 프로그램용 설명 — 연도마다 표시 글자.
-
-    Args:
-        series: 추이 하나.
-
-    Returns:
-        '2024년 … · 2025년 …' 꼴.
-    """
-    return " · ".join(f"{p.year}년 {p.text}" for p in series.points)
-
-
-def trend_band_edges(series: TrendSeries) -> tuple[list[float], list[float]]:
-    """추이 그림에 점선으로 그을 경계값과, 값에서 너무 멀어 긋지 않는 경계값.
-
-    값 범위에서 폭의 `_NEAR` 배 안쪽 경계값만 긋는다 — 0.1~0.3배 막대 옆에 300% 선을 넣으면
-    막대가 한 줄로 짜부라진다(분포 띠와 같은 규칙).
-
-    Args:
-        series: 추이 하나.
-
-    Returns:
-        (그을 경계값, 긋지 않는 경계값), 각각 오름차순. 경계값이 없거나 값이 없으면 둘 다 빈 목록.
-    """
-    values = [p.value for p in series.present if p.value is not None]
-    if series.band is None or series.unit == MONEY or not values:
-        return [], []
-    edges = _band_edges(series.band)
-    lo, hi = min(values), max(values)
-    drawn = [e for e in edges if _near(e, lo, hi)]
-    return drawn, [e for e in edges if e not in drawn]
-
-
-def band_note(series: TrendSeries) -> str:
-    """추이 패널 캡션에 붙일 경계값 설명 — 그림의 점선이 무엇인지, 긋지 않은 경계값은 무엇인지.
-
-    Args:
-        series: 추이 하나.
-
-    Returns:
-        "점선: 경계값 0%·7%" 같은 글자, 경계값이 없으면 빈 문자열.
-    """
-    drawn, far = trend_band_edges(series)
-
-    def text(edges: list[float]) -> str:
-        """경계값들을 '·' 로 잇는다.
-
-        Args:
-            edges: 경계값들.
-
-        Returns:
-            이은 글자.
-        """
-        return "·".join(_value_text(e, series.unit, series.currency) for e in edges)
-
-    parts = []
-    if drawn:
-        parts.append(f"점선: 경계값 {text(drawn)}")
-    if far:
-        parts.append(f"그림 범위 밖 경계값 {text(far)}")
-    return " · ".join(parts)
-
-
-def trend_svg(series: TrendSeries, chart_id: str) -> Markup:
-    """연도별 막대 한 칸 그림(작은 배수 한 장). 값이 없는 해는 ⚫/⊘ 칸. 비율 지표는 경계값을 점선으로.
-
-    Args:
-        series: 추이 하나.
-        chart_id: 페이지 안에서 겹치지 않는 그림 id (`aria-labelledby` 에 쓴다).
-
-    Returns:
-        SVG 마크업.
-    """
-    cid = _esc(chart_id)
-    values = [p.value for p in series.present if p.value is not None]
-    divisor, scale_label = chart_scale(values, series.currency) if series.unit == MONEY else (1.0, "")
-    edges, _far = trend_band_edges(series)
-    ticks = nice_ticks(min([*values, *edges], default=0.0), max([*values, *edges], default=0.0))
-    lo, hi = ticks[0], ticks[-1]
-
-    plot_top, plot_bottom = _TOP, TREND_H - _BOTTOM
-    # 음수가 있으면 맨 아래 막대 끝 밑에 값 글자가 들어갈 자리를 남긴다.
-    floor = plot_bottom - (14 if lo < 0 else 0)
-
-    def y(value: float) -> float:
-        """값 → 그림 y.
-
-        Args:
-            value: 값.
-
-        Returns:
-            viewBox 안 y.
-        """
-        return floor - (value - lo) / (hi - lo) * (floor - plot_top)
-
-    slot = (TREND_W - _LEFT - _RIGHT) / len(series.points)
-    bar = min(_BAR_MAX, slot * 0.55)
-    y_zero = y(0.0)
-    latest = series.points[-1]
-
-    parts = [
-        f'<svg class="fc-ch fc-ch-trend" viewBox="0 0 {TREND_W} {TREND_H}" role="img" '
-        f'aria-labelledby="{cid}-t {cid}-d" xmlns="http://www.w3.org/2000/svg">',
-        f'<title id="{cid}-t">{_esc(series.label)} {len(series.points)}개년 추이</title>',
-        f'<desc id="{cid}-d">{_esc(_desc(series))}</desc>',
-    ]
-    for tick in ticks:
-        ty = y(tick)
-        cls = "fc-ch-zero" if tick == 0 else "fc-ch-grid"
-        parts.append(
-            f'<line class="{cls}" x1="{_LEFT}" x2="{TREND_W - _RIGHT}" y1="{ty:.1f}" y2="{ty:.1f}"/>'
-        )
-        parts.append(
-            f'<text class="fc-ch-tick" x="{_LEFT - 6}" y="{ty + 4:.1f}" text-anchor="end">'
-            f"{_esc(_tick_text(tick, series.unit, divisor, scale_label))}</text>"
-        )
-    # 경계값 점선 — 막대 뒤에. 신호가 왜 바뀌었는지 그림에서 보이게(이 선을 넘나들면 색이 바뀐다).
-    for edge in edges:
-        ey = y(edge)
-        parts.append(
-            f'<line class="fc-ch-band-line" x1="{_LEFT}" x2="{TREND_W - _RIGHT}" y1="{ey:.1f}" y2="{ey:.1f}">'
-            f"<title>경계값 {_esc(_value_text(edge, series.unit, series.currency))}</title></line>"
-        )
-
-    for i, point in enumerate(series.points):
-        cx = _LEFT + slot * (i + 0.5)
-        is_latest = point is latest
-        parts.append(f'<g class="fc-ch-year{" fc-ch-latest" if is_latest else ""}">')
-        tooltip = f"{point.year}년 {series.label}: {point.text}"
-        if point.restated is not None:
-            tooltip += f" · {point.restated_line}"
-        parts.append(f"<title>{_esc(tooltip)}</title>")
-        if point.gap is not None or point.value is None:
-            gap = point.gap or Gap.NO_ACCOUNT
-            gx = cx - slot / 2 + 3
-            mid = (plot_top + plot_bottom) / 2
-            parts.append(
-                f'<rect class="fc-ch-gap" x="{gx:.1f}" y="{plot_top}" width="{slot - 6:.1f}" '
-                f'height="{plot_bottom - plot_top}" rx="4"/>'
-            )
-            parts.append(
-                f'<text class="fc-ch-gap-mark" x="{cx:.1f}" y="{mid - 6:.1f}" text-anchor="middle">'
-                f"{gap.mark}</text>"
-            )
-            for line, text in enumerate(gap.label.split(" ")):
-                parts.append(
-                    f'<text class="fc-ch-gap-text" x="{cx:.1f}" y="{mid + 10 + line * 12:.1f}" '
-                    f'text-anchor="middle">{_esc(text)}</text>'
-                )
-        else:
-            y_end = y(point.value)
-            parts.append(f'<path class="fc-ch-bar" d="{_bar_path(cx - bar / 2, bar, y_zero, y_end)}"/>')
-            if point.restated is not None:
-                # 막대는 그해 보고서 값 그대로. 그림 맨 위 줄에 작게 표시만 한다(최신 연도는 다음 해가 없다).
-                parts.append(
-                    f'<text class="fc-ch-gap-text fc-ch-restated" x="{cx:.1f}" y="{plot_top - 8}" '
-                    'text-anchor="middle">재작성</text>'
-                )
-            if is_latest:
-                label_y = y_end - 5 if point.value >= 0 else y_end + 12
-                # 비율은 카드·요약표와 같은 모양(4.44%) — 금액은 축 단위로 줄인 수(캡션이 단위를 말한다).
-                latest_text = (
-                    _tick_text(point.value, series.unit, divisor, scale_label)
-                    if series.unit == MONEY
-                    else format_value(point.value, series.unit)
-                )
-                parts.append(
-                    f'<text class="fc-ch-value" x="{cx:.1f}" y="{label_y:.1f}" text-anchor="middle">'
-                    f"{_esc(latest_text)}</text>"
-                )
-        parts.append(
-            f'<text class="fc-ch-x" x="{cx:.1f}" y="{TREND_H - 6}" text-anchor="middle">'
-            f"{_esc(point.year)}</text>"
-        )
-        parts.append("</g>")
-    parts.append("</svg>")
-    return Markup("".join(parts))
-
-
-@dataclass(frozen=True)
-class TrendPanel:
-    """'5개년 추이' 패널 하나 — 추이, 그림, 단위 설명."""
-
-    series: TrendSeries
-    svg: Markup
-    scale_note: str
-    #: 그림의 경계값 점선 설명 (`band_note`). 경계값이 없으면 빈 문자열.
-    band_note: str = ""
-
-
-def trend_panels(data: Checkup, years: int = 5) -> list[TrendPanel]:
-    """회사 페이지 '5개년 추이' 섹션이 쓰는 패널 목록.
-
-    Args:
-        data: 회사 진단 결과.
-        years: 그릴 사업연도 수.
-
-    Returns:
-        `trend_series` 순서의 패널들.
-    """
-    code = data.corp.stock_code or data.corp.corp_code
-    return [
-        TrendPanel(s, trend_svg(s, f"trend-{code}-{s.key}"), scale_note(s), band_note(s))
-        for s in trend_series(data, years)
-    ]
-
-
-def years_of(panels: Sequence[TrendPanel]) -> list[int]:
-    """표 머리에 쓸 연도. 모든 패널이 같은 연도 칸을 쓴다.
-
-    Args:
-        panels: 추이 패널들.
-
-    Returns:
-        첫 패널의 연도들. 패널이 없으면 빈 목록.
-    """
-    return [p.year for p in panels[0].series.points] if panels else []
-
-
 # ── 금액 5년 띠 (회사 페이지 오른쪽 기둥) ─────────────────────────
 
 #: 금액 띠에 싣는 계정 — 손익 셋과 재무상태 둘. 영업활동현금흐름은 지표 타일(5년 선)이 싣는다.
@@ -2121,6 +1799,23 @@ def _fmt(value: float, metric: Metric, currency: str) -> str:
     Returns:
         값 글자.
     """
+    return format_value(value, metric.unit, currency, metric.band)
+
+
+def _peer_fmt(value: float, metric: Metric, currency: str) -> str:
+    """대조군 분포의 값 글자 — `PeerStat.median_text` 와 같은 자릿수.
+
+    자릿수를 늘리는 것은 판정한 값만이다. 분포까지 늘리면 같은 중앙값이 그림에선 0.997배, 문장에선
+    1.00배가 된다.
+
+    Args:
+        value: 분위수.
+        metric: 지표(단위).
+        currency: 금액 통화.
+
+    Returns:
+        값 글자.
+    """
     return format_value(value, metric.unit, currency)
 
 
@@ -2231,8 +1926,9 @@ def signal_ruler_svg(
         if peers.boxed:
             assert peers.q1 is not None and peers.q3 is not None and peers.median is not None
             desc.append(
-                f"{peers.scope_text} {peers.n:,}곳의 가운데 50%는 {_fmt(peers.q1, metric, currency)}"
-                f"~{_fmt(peers.q3, metric, currency)}, 중앙값 {_fmt(peers.median, metric, currency)}"
+                f"{peers.scope_text} {peers.n:,}곳의 가운데 50%는 {_peer_fmt(peers.q1, metric, currency)}"
+                f"~{_peer_fmt(peers.q3, metric, currency)}, "
+                f"중앙값 {_peer_fmt(peers.median, metric, currency)}"
             )
             if value is not None:
                 position = peer_position(value, peers.q1, peers.q3)

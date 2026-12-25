@@ -258,3 +258,26 @@ def test_cli_passes_the_disclosures_json_to_the_build(tmp_path, monkeypatch, cap
     path.write_text('{"format_version": 99, "items": []}', encoding="utf-8")
     assert main([*args, "--disclosures", str(path)]) == 0
     assert "공시 없이 만듭니다" in capsys.readouterr().out
+
+
+def test_fiscal_year_end_follows_the_filed_year_end():
+    """3월 결산 회사의 사업연도 말일을 제출 기한이라고 적던 경우(3S)."""
+    from fin_checkup.models import ReportCode
+    from fin_checkup.quarter import LatestQuarter
+    from fin_checkup.site.pages.feeds import fiscal_year_end
+
+    def quarter(end: date, prior: date, code=ReportCode.HALF, year=2026) -> LatestQuarter:
+        return LatestQuarter(
+            corp_code="1", bsns_year=year, reprt_code=code, fs_div="OFS", rcept_no="",
+            period_end=end, prior_year_end=prior, currency="KRW", flows=(), stocks=(),
+        )
+
+    march = quarter(date(2026, 9, 30), date(2026, 3, 31))
+    assert fiscal_year_end(march, 2025) == date(2026, 3, 31)
+    assert fiscal_year_end(march, 2023) == date(2024, 3, 31)
+    february = quarter(date(2026, 8, 31), date(2026, 2, 28))
+    assert fiscal_year_end(february, 2023) == date(2024, 2, 29), "윤년"
+    leap = quarter(date(2028, 8, 31), date(2028, 2, 28), year=2028)
+    assert fiscal_year_end(leap, 2026) == date(2027, 2, 28), "윤년에 2/28 로 적어도 빌드가 멈추지 않는다"
+    six_months = quarter(date(2026, 3, 31), date(2025, 12, 31))
+    assert fiscal_year_end(six_months, 2025) is None and fiscal_year_end(None, 2025) is None

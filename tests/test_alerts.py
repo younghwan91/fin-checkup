@@ -490,3 +490,43 @@ async def test_worker_reports_nothing_truncated_when_all_pages_were_read(cache, 
     report = await AlertWorker(cache, ConsoleNotifier(), settings=worker_settings).poll()
     assert report.truncated == []
     assert report.sent == 1, "시장별로 같은 공시가 여러 번 와도 접수번호로 한 번만 보낸다"
+
+
+@respx.mock
+async def test_the_bot_token_never_reaches_the_http_log(caplog):
+    """토큰은 URL 경로에 들어가고 httpx 는 INFO 로 URL 전체를 남긴다."""
+    respx.post("https://api.telegram.org/bot123:SECRET/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    with caplog.at_level("INFO"):
+        async with TelegramNotifier("123:SECRET") as notifier:
+            assert await notifier.send("1", "안녕") is True
+    lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
+    assert lines and all("SECRET" not in line for line in lines)
+    assert any("/bot***/sendMessage" in line for line in lines)
+
+
+@respx.mock
+@pytest.mark.parametrize("body", ["<html>점검</html>", "[]"])
+async def test_a_non_json_reply_is_a_failure_not_an_exception(body):
+    """프록시·점검 페이지가 200 으로 오면 예외가 워커까지 올라갔다."""
+    respx.route(host="api.telegram.org").mock(return_value=httpx.Response(200, text=body))
+    async with TelegramNotifier("TOKEN") as notifier:
+        assert await notifier.send("1", "안녕") is False
+        assert await notifier.get_updates() is None
+        assert await notifier.me() is None
+
+
+async def test_the_console_shows_text_not_telegram_markup(capsys):
+    text = '🔴 <b>A&amp;B (005930)</b>\n🔗 <a href="https://dart.fss.or.kr/x?rcpNo=1">DART 원문 보기</a>'
+    await ConsoleNotifier().send("me", text)
+    out = capsys.readouterr().out
+    assert "A&B (005930)" in out and "DART 원문 보기: https://dart.fss.or.kr/x?rcpNo=1" in out
+    assert "<" not in out
+
+
+def test_a_preview_is_not_counted_as_sent():
+    from fin_checkup.alerts.worker import PollReport
+
+    assert "미리보기 2건" in PollReport(sent=2).summary(preview=True)
+    assert "발송 2건" in PollReport(sent=2).summary()

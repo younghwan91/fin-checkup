@@ -16,21 +16,29 @@ from fin_checkup.site.registry import Output, company_context, page
 PATH = "watch/index.html"
 
 
-def watch_entry(entry: CompanyEntry) -> dict[str, Any]:
-    """localStorage 항목 하나의 기준값 (watch.js 상단의 형식과 같다). `saved` 는 브라우저가 붙인다.
+def watch_entry(entry: CompanyEntry, site: Site) -> dict[str, Any]:
+    """localStorage 항목 하나의 기준값 (watch.js 상단의 형식과 같다).
+
+    `saved` 는 방문한 날이 아니라 이 빌드가 실은 공시의 마지막 날이다 — 00:30 에 담은 사람의 화면에는 전날
+    낮 공시가 없고, 방문한 날을 적으면 그 공시는 다음 빌드에서도 '바뀐 것' 에 들지 않는다.
 
     Args:
         entry: 회사.
+        site: 빌드 중인 사이트.
 
     Returns:
-        `code`·`name`·`year`(최신 사업연도)·`signals`(지표 키 → 신호 키).
+        `code`·`name`·`year`(최신 사업연도)·`saved`(ISO 날짜)·`signals`(지표 키 → 신호 키)·`seen`(그 마지막
+        날에 접수돼 이 페이지에 이미 실린 공시의 접수번호 — 담자마자 '바뀐 것' 으로 뜨지 않게).
     """
     data = entry.checkup
+    shown = site.disclosures.for_company(entry.stock_code) if site.disclosures else []
     return {
         "code": entry.stock_code,
         "name": entry.name,
         "year": data.history[-1].bsns_year,
+        "saved": (site.disclosures.end if site.disclosures else site.built_on).isoformat(),
         "signals": {m.key: m.signal.value for m in data.result.metrics},
+        "seen": [d.rcept_no for d in shown if site.disclosures and d.rcept_dt == site.disclosures.end],
     }
 
 
@@ -40,12 +48,12 @@ def watch_context(entry: CompanyEntry, site: Site) -> dict[str, Any]:
 
     Args:
         entry: 페이지를 만들 회사.
-        site: 빌드 중인 사이트 (쓰지 않는다 — 공급자 형식에 맞춘 인자).
+        site: 빌드 중인 사이트.
 
     Returns:
         `watch_entry` 키 하나.
     """
-    return {"watch_entry": watch_entry(entry)}
+    return {"watch_entry": watch_entry(entry, site)}
 
 
 @page("watch")

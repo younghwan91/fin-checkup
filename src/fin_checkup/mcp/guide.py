@@ -273,7 +273,7 @@ def _verify_steps(want_key: bool) -> list[dict[str, Any]]:
         연결 확인·시험 진단(·키 확인) 단계 목록.
     """
     steps = [
-        {"title": "연결 확인 — setup_status() 를 부른다 (site.reachable 이 true 면 됨)"},
+        {"title": "연결 확인 — setup_status() 를 부른다 (site.reachable 이 true 면 됨. 로컬 모드는 사이트를 쓰지 않아 null)"},
         {"title": '시험 진단 — diagnose_company("005930") 결과를 presentation_guidance 대로 보여 준다'},
     ]
     if want_key:

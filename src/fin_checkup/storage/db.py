@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
@@ -254,6 +255,28 @@ class Cache:
             inserted += len(chunk)
         return inserted
 
+    @contextlib.contextmanager
+    def _transaction(self) -> Iterator[None]:
+        """지우고 다시 넣는 쓰기를 한 트랜잭션으로 묶는다. 겹쳐 쓰지 않는다.
+
+        문장마다 커밋되면 DELETE 와 INSERT 사이에 죽었을 때 지운 것만 남는다 — 고유번호 11만 행을
+        갈아끼우다 끊기면 모든 회사가 "없는 회사" 가 됐다. 기본키를 지우고 같은 트랜잭션에서 다시
+        넣으려면 duckdb 1.2 이상이어야 한다(1.1 은 Duplicate key 로 거절한다).
+
+        Yields:
+            None. 블록이 예외로 끝나면 되돌리고, 아니면 커밋한다.
+        """
+        conn = self.conn
+        conn.execute("BEGIN TRANSACTION")
+        try:
+            yield
+            conn.execute("COMMIT")
+        except BaseException:
+            # 되돌리기가 실패해도(연결이 이미 죽음) 원래 예외를 가리지 않는다.
+            with contextlib.suppress(duckdb.Error):
+                conn.execute("ROLLBACK")
+            raise
+
     def __init__(self, db_path: Path | str, read_only: bool = False) -> None:
         """DB 파일을 연다. 쓰기 모드면 스키마를 만들고 데이터 정정(migration)을 적용한다.
 
@@ -378,7 +401,7 @@ class Cache:
     # ------------------------------------------------------------------
 
     def save_corp_codes(self, codes: list[CorpCode]) -> int:
-        """전체 목록을 갈아끼운다. 같은 corp_code가 두 번 오면 뒤가 이긴다.
+        """전체 목록을 갈아끼운다. 같은 corp_code가 두 번 오면 뒤가 이긴다. 빈 목록이면 있던 것을 둔다.
 
         반환값은 실제로 저장된 행 수다. 요청 건수를 그대로 돌려주면 중간에 유실돼도
         성공한 것처럼 보인다.
@@ -395,8 +418,12 @@ class Cache:
             for c in codes
             if c.corp_code
         }
-        self.conn.execute("DELETE FROM corp_codes")
-        self._bulk_insert("corp_codes", list(deduped.values()), columns=6)
+        if not deduped:
+            logger.warning("[cache] 고유번호 목록이 비어 있어 갈아끼우지 않는다")
+            return self.count_corp_codes()
+        with self._transaction():
+            self.conn.execute("DELETE FROM corp_codes")
+            self._bulk_insert("corp_codes", list(deduped.values()), columns=6)
         return self.count_corp_codes()
 
     def count_corp_codes(self) -> int:
@@ -417,6 +444,15 @@ class Cache:
         if row is None or row[0] is None:
             return None
         return datetime.now() - row[0]
+
+    def corp_codes_stamp(self) -> tuple[Any, int]:
+        """회사 목록의 판 — 목록이 바뀌면 달라진다. 목록에서 만든 색인이 낡았는지 보는 데 쓴다.
+
+        Returns:
+            (마지막 갱신 시각, 회사 수).
+        """
+        row = self.conn.execute("SELECT max(fetched_at), count(*) FROM corp_codes").fetchone()
+        return (row[0], int(row[1])) if row else (None, 0)
 
     def find_by_stock_code(self, stock_code: str) -> CorpCode | None:
         """종목코드로 고유번호를 찾는다.
@@ -489,6 +525,23 @@ class Cache:
         ).fetchall()
         return [CorpCode(**dict(zip(_CORP_FIELDS, r, strict=True))) for r in rows]
 
+    def corps_with_statements(self, corp_codes: list[str]) -> set[str]:
+        """이 가운데 재무제표가 한 해라도 캐시에 있는 회사.
+
+        Args:
+            corp_codes: 볼 회사의 corp_code 목록.
+
+        Returns:
+            재무가 있는 corp_code 집합.
+        """
+        if not corp_codes:
+            return set()
+        marks = ", ".join(["?"] * len(corp_codes))
+        rows = self.conn.execute(
+            f"SELECT DISTINCT corp_code FROM statement_lines WHERE corp_code IN ({marks})", corp_codes
+        ).fetchall()
+        return {str(r[0]) for r in rows}
+
     def statement_years(self) -> list[int]:
         """재무제표가 캐시에 있는 사업연도들, 오름차순.
 
@@ -508,22 +561,23 @@ class Cache:
         Args:
             company: 저장할 기업개황.
         """
-        self.conn.execute("DELETE FROM companies WHERE corp_code = ?", [company.corp_code])
-        self.conn.execute(
-            "INSERT INTO companies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                company.corp_code,
-                company.corp_name,
-                company.stock_code,
-                company.market.value if company.market else None,
-                company.industry_code,
-                company.ceo_name,
-                company.established_date,
-                company.fiscal_month,
-                company.homepage,
-                datetime.now(),
-            ],
-        )
+        with self._transaction():
+            self.conn.execute("DELETE FROM companies WHERE corp_code = ?", [company.corp_code])
+            self.conn.execute(
+                "INSERT INTO companies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    company.corp_code,
+                    company.corp_name,
+                    company.stock_code,
+                    company.market.value if company.market else None,
+                    company.industry_code,
+                    company.ceo_name,
+                    company.established_date,
+                    company.fiscal_month,
+                    company.homepage,
+                    datetime.now(),
+                ],
+            )
 
     def get_company(self, corp_code: str) -> Company | None:
         """캐시된 기업개황.
@@ -664,26 +718,26 @@ class Cache:
             return 0
         codes = list(values_by_corp)
         placeholders = ", ".join(["?"] * len(codes))
-        self.conn.execute(
-            f"DELETE FROM metric_values WHERE bsns_year = ? AND corp_code IN ({placeholders})",
-            [bsns_year, *codes],
-        )
         rows = [
             (code, bsns_year, key, value)
             for code, values in values_by_corp.items()
             for key, value in values.items()
         ]
-        return self._bulk_insert("metric_values", rows, columns=4)
+        with self._transaction():
+            self.conn.execute(
+                f"DELETE FROM metric_values WHERE bsns_year = ? AND corp_code IN ({placeholders})",
+                [bsns_year, *codes],
+            )
+            return self._bulk_insert("metric_values", rows, columns=4)
 
     def peer_metric_values(
-        self, corp_codes: list[str], bsns_year: int, exclude: str = ""
+        self, corp_codes: list[str], bsns_year: int
     ) -> dict[str, list[float]]:
         """대조군의 지표별 값 목록. 한 번의 집계 쿼리로 끝난다.
 
         Args:
             corp_codes: 대조군 corp_code 목록.
             bsns_year: 사업연도.
-            exclude: 대조군에서 뺄 corp_code(진단 대상 자신).
 
         Returns:
             지표 키 → 값 목록. 대조군이 비었으면 빈 dict.
@@ -693,8 +747,8 @@ class Cache:
         placeholders = ", ".join(["?"] * len(corp_codes))
         rows = self.conn.execute(
             f"SELECT metric_key, value FROM metric_values "
-            f"WHERE bsns_year = ? AND corp_code IN ({placeholders}) AND corp_code <> ?",
-            [bsns_year, *corp_codes, exclude],
+            f"WHERE bsns_year = ? AND corp_code IN ({placeholders})",
+            [bsns_year, *corp_codes],
         ).fetchall()
         grouped: dict[str, list[float]] = {}
         for key, value in rows:
@@ -875,31 +929,32 @@ class Cache:
             넣은 계정 줄 수.
         """
         key = (raw.corp_code, raw.bsns_year, raw.reprt_code.value, raw.fs_div.value)
-        self.conn.execute(
-            "DELETE FROM statement_lines WHERE corp_code = ? AND bsns_year = ? "
-            "AND reprt_code = ? AND fs_div = ?",
-            list(key),
-        )
         now = datetime.now()
-        self._bulk_insert(
-            "statement_lines",
-            [
-                (
-                    *key,
-                    ln.sj_div,
-                    ln.account_id,
-                    ln.account_nm,
-                    ln.thstrm_amount,
-                    ln.frmtrm_amount,
-                    ln.bfefrmtrm_amount,
-                    ln.currency,
-                    ln.ord,
-                    now,
-                )
-                for ln in raw.lines
-            ],
-            columns=13,
-        )
+        with self._transaction():
+            self.conn.execute(
+                "DELETE FROM statement_lines WHERE corp_code = ? AND bsns_year = ? "
+                "AND reprt_code = ? AND fs_div = ?",
+                list(key),
+            )
+            self._bulk_insert(
+                "statement_lines",
+                [
+                    (
+                        *key,
+                        ln.sj_div,
+                        ln.account_id,
+                        ln.account_nm,
+                        ln.thstrm_amount,
+                        ln.frmtrm_amount,
+                        ln.bfefrmtrm_amount,
+                        ln.currency,
+                        ln.ord,
+                        now,
+                    )
+                    for ln in raw.lines
+                ],
+                columns=13,
+            )
         return len(raw.lines)
 
     def get_statements(
@@ -947,6 +1002,46 @@ class Cache:
             )
         return None
 
+    def get_statements_range(
+        self, corp_code: str, first_year: int, last_year: int
+    ) -> dict[int, RawStatements]:
+        """한 회사의 여러 해 사업보고서를 쿼리 한 번으로. 해마다 연결(CFS) 우선, 없으면 개별(OFS).
+
+        Args:
+            corp_code: DART 고유번호.
+            first_year: 첫 사업연도.
+            last_year: 마지막 사업연도(포함).
+
+        Returns:
+            사업연도 → 원본 계정 줄 묶음(ord 순). 없는 해는 빠진다.
+        """
+        rows = self.conn.execute(
+            "SELECT bsns_year, fs_div, sj_div, account_id, account_nm, thstrm_amount, frmtrm_amount, "
+            "bfefrmtrm_amount, currency, ord FROM statement_lines "
+            "WHERE corp_code = ? AND bsns_year BETWEEN ? AND ? AND reprt_code = ? ORDER BY ord",
+            [corp_code, first_year, last_year, ReportCode.ANNUAL.value],
+        ).fetchall()
+        grouped: dict[tuple[int, str], list[AccountLine]] = {}
+        for r in rows:
+            grouped.setdefault((r[0], r[1]), []).append(
+                AccountLine(
+                    sj_div=r[2], account_id=r[3], account_nm=r[4],
+                    thstrm_amount=r[5], frmtrm_amount=r[6], bfefrmtrm_amount=r[7],
+                    currency=r[8] or "KRW", ord=r[9] or 0,
+                )
+            )
+        found: dict[int, RawStatements] = {}
+        for year in range(first_year, last_year + 1):
+            for div in (FsDiv.CFS, FsDiv.OFS):
+                lines = grouped.get((year, div.value))
+                if lines:
+                    found[year] = RawStatements(
+                        corp_code=corp_code, bsns_year=year,
+                        reprt_code=ReportCode.ANNUAL, fs_div=div, lines=lines,
+                    )
+                    break
+        return found
+
     # ------------------------------------------------------------------
     # 분기 주요계정
     # ------------------------------------------------------------------
@@ -961,23 +1056,25 @@ class Cache:
             줄을 넣은 서로 다른 회사 수.
         """
         keys = sorted({(r.corp_code, r.bsns_year, r.reprt_code) for r in rows})
-        for key in keys:
-            self.conn.execute(
-                "DELETE FROM key_accounts WHERE corp_code = ? AND bsns_year = ? AND reprt_code = ?",
-                list(key),
-            )
         now = datetime.now()
-        self._bulk_insert(
-            "key_accounts",
-            [
-                (
-                    r.corp_code, r.bsns_year, r.reprt_code, r.fs_div, r.sj_div, r.account_nm, r.ord,
-                    r.thstrm_dt, r.thstrm_amount, r.frmtrm_dt, r.frmtrm_amount, r.currency, r.rcept_no, now,
+        with self._transaction():
+            for key in keys:
+                self.conn.execute(
+                    "DELETE FROM key_accounts WHERE corp_code = ? AND bsns_year = ? AND reprt_code = ?",
+                    list(key),
                 )
-                for r in rows
-            ],
-            columns=14,
-        )
+            self._bulk_insert(
+                "key_accounts",
+                [
+                    (
+                        r.corp_code, r.bsns_year, r.reprt_code, r.fs_div, r.sj_div, r.account_nm, r.ord,
+                        r.thstrm_dt, r.thstrm_amount, r.frmtrm_dt, r.frmtrm_amount, r.currency, r.rcept_no,
+                        now,
+                    )
+                    for r in rows
+                ],
+                columns=14,
+            )
         return len({k[0] for k in keys})
 
     def corp_codes_with_key_accounts(self, bsns_year: int, reprt_code: ReportCode) -> set[str]:
@@ -1041,12 +1138,13 @@ class Cache:
             fs_div: 연결구분.
         """
         key = [corp_code, bsns_year, reprt_code.value, fs_div.value]
-        self.conn.execute(
-            "DELETE FROM fetch_misses WHERE corp_code = ? AND bsns_year = ? "
-            "AND reprt_code = ? AND fs_div = ?",
-            key,
-        )
-        self.conn.execute("INSERT INTO fetch_misses VALUES (?, ?, ?, ?, ?)", [*key, datetime.now()])
+        with self._transaction():
+            self.conn.execute(
+                "DELETE FROM fetch_misses WHERE corp_code = ? AND bsns_year = ? "
+                "AND reprt_code = ? AND fs_div = ?",
+                key,
+            )
+            self.conn.execute("INSERT INTO fetch_misses VALUES (?, ?, ?, ?, ?)", [*key, datetime.now()])
 
     def is_known_miss(
         self,
@@ -1193,8 +1291,9 @@ class Cache:
             key: 상태 키.
             value: 값.
         """
-        self.conn.execute("DELETE FROM meta WHERE key = ?", [key])
-        self.conn.execute("INSERT INTO meta VALUES (?, ?, ?)", [key, value, datetime.now()])
+        with self._transaction():
+            self.conn.execute("DELETE FROM meta WHERE key = ?", [key])
+            self.conn.execute("INSERT INTO meta VALUES (?, ?, ?)", [key, value, datetime.now()])
 
     def get_meta(self, key: str) -> str | None:
         """운영 상태 값 하나.
@@ -1227,10 +1326,11 @@ class Cache:
             "SELECT count FROM dart_call_log WHERE day = ? AND endpoint = ?", [day, endpoint]
         ).fetchone()
         total = (int(current[0]) if current else 0) + count
-        self.conn.execute(
-            "DELETE FROM dart_call_log WHERE day = ? AND endpoint = ?", [day, endpoint]
-        )
-        self.conn.execute("INSERT INTO dart_call_log VALUES (?, ?, ?)", [day, endpoint, total])
+        with self._transaction():
+            self.conn.execute(
+                "DELETE FROM dart_call_log WHERE day = ? AND endpoint = ?", [day, endpoint]
+            )
+            self.conn.execute("INSERT INTO dart_call_log VALUES (?, ?, ?)", [day, endpoint, total])
         return total
 
     def dart_calls_today(self, day: str) -> int:
@@ -1281,6 +1381,7 @@ class Cache:
 
     def save_sec_tickers(self, rows: list[tuple[str, str, str]]) -> int:
         """(cik, ticker, title) 목록을 통째로 갈아끼운다. 같은 티커가 두 번 오면 뒤가 이긴다.
+        빈 목록이면 있던 것을 둔다.
 
         Args:
             rows: (cik, ticker, title) 목록. 티커는 대문자로 바꾸고 빈 티커는 버린다.
@@ -1294,8 +1395,12 @@ class Cache:
             key = ticker.strip().upper()
             if key:
                 deduped[key] = (key, cik, title, now)
-        self.conn.execute("DELETE FROM sec_tickers")
-        self._bulk_insert("sec_tickers", list(deduped.values()), columns=4)
+        if deduped:
+            with self._transaction():
+                self.conn.execute("DELETE FROM sec_tickers")
+                self._bulk_insert("sec_tickers", list(deduped.values()), columns=4)
+        else:
+            logger.warning("[cache] SEC 티커 목록이 비어 있어 갈아끼우지 않는다")
         return self.conn.execute("SELECT count(*) FROM sec_tickers").fetchone()[0]
 
     def sec_tickers_age(self) -> timedelta | None:
@@ -1313,13 +1418,13 @@ class Cache:
         """티커로 (cik, title)을 찾는다.
 
         Args:
-            ticker: 티커(대소문자·앞뒤 공백 무시).
+            ticker: 티커(대소문자·앞뒤 공백 무시). SEC 목록은 주식 종류를 '-' 로 적는다(BRK.B → BRK-B).
 
         Returns:
             (cik, title). 없으면 None.
         """
         row = self.conn.execute(
-            "SELECT cik, title FROM sec_tickers WHERE ticker = ?", [ticker.strip().upper()]
+            "SELECT cik, title FROM sec_tickers WHERE ticker = ?", [ticker.strip().upper().replace(".", "-")]
         ).fetchone()
         return None if row is None else (row[0], row[1])
 

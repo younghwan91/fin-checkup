@@ -24,7 +24,7 @@ from fin_checkup.explain.metrics import get_explainer
 from fin_checkup.explain.why import short_reason
 from fin_checkup.format import format_value
 from fin_checkup.metrics.engine import Category, Metric
-from fin_checkup.metrics.peers import PeerScope, PeerStat
+from fin_checkup.metrics.peers import POSITION_MIN_PEERS, PeerScope, PeerStat, SelfDelta
 from fin_checkup.metrics.sector import Sector
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.presentation import (
@@ -110,15 +110,6 @@ class Detail:
     reference_value: str = ""
     #: 요약 줄 덧말 — "자세히 — 계산식·경계값·근거·업종·5년".
     summary_hint: str = ""
-
-    @property
-    def lead_template(self) -> str:
-        """머리 문장 틀(T0~T7).
-
-        Returns:
-            `headline.template`.
-        """
-        return self.headline.template
 
     @property
     def detail_lines(self) -> tuple[tuple[str, str], ...]:
@@ -273,7 +264,7 @@ def _ru_peer_range(metric: Metric, stat: PeerStat | None, currency: str) -> str:
     Returns:
         문장, 없으면 빈 문자열.
     """
-    if stat is None or stat.q1 is None or stat.q3 is None or stat.sample_size < 10:
+    if stat is None or stat.q1 is None or stat.q3 is None or stat.sample_size < POSITION_MIN_PEERS:
         return ""
     who = "전체 상장사" if stat.scope is PeerScope.MARKET else "같은 업종"
     low, high = format_value(stat.q1, metric.unit, currency), format_value(stat.q3, metric.unit, currency)
@@ -283,16 +274,23 @@ def _ru_peer_range(metric: Metric, stat: PeerStat | None, currency: str) -> str:
     )
 
 
-def previous_signal(points: Sequence[SparkYear], year: int) -> Signal | None:
-    """작년 칸의 신호(`zone_spark_years`) — 머리 문장 T4 의 "신호는 주의 → 정상으로" 에 쓴다.
+def previous_signal(
+    points: Sequence[SparkYear], year: int, delta: SelfDelta | None = None
+) -> Signal | None:
+    """작년 신호 — 머리 문장 T4 의 "신호는 주의 → 정상으로" 에 쓴다.
+
+    작년 대비가 있으면 그 작년 값을 잰 신호를, 없으면 작년 칸(`zone_spark_years`)의 신호를 쓴다.
 
     Args:
         points: 해마다 한 칸.
         year: 올해 사업연도.
+        delta: 작년 대비 변화.
 
     Returns:
         작년 신호, 칸이 없으면 None.
     """
+    if delta is not None and delta.previous_signal is not None:
+        return delta.previous_signal
     return next((p.signal for p in points if p.year == year - 1), None)
 
 
@@ -329,7 +327,7 @@ def detail_for(
         peer=stat,
         peer_group=inputs.peer_group if stat is not None and stat.scope is PeerScope.INDUSTRY else "",
         market_red=inputs.market_red.get(key),
-        previous_signal=previous_signal(points, year),
+        previous_signal=previous_signal(points, year, delta),
     )
     base = dict(
         key=key,

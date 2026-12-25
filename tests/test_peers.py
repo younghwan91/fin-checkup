@@ -97,7 +97,7 @@ def test_position_is_above_within_or_below_the_middle_half():
     """업종 위치는 순위가 아니라 가운데 50%(q1~q3) 위·안·아래로만 말한다 (화면 분포 띠와 같은 말)."""
     from fin_checkup.metrics.peers import PeerPosition
 
-    peers = [1.0, 2.0, 3.0, 4.0, 5.0]  # q1 2, q3 4
+    peers = [1.0, 2.0, 3.0, 4.0, 5.0] * 2  # q1 2, q3 4
     above = peer_stats(metric("operating_margin", revenue=1000, operating_income=500), peers)  # 50%
     within = peer_stats(metric("operating_margin", revenue=1000, operating_income=30), peers)  # 3%
     below = peer_stats(metric("operating_margin", revenue=1000, operating_income=-500), peers)
@@ -111,7 +111,7 @@ def test_position_follows_the_value_not_the_better_side():
     from fin_checkup.metrics.peers import PeerPosition
 
     m = metric("debt_ratio", total_liabilities=5000, total_equity=1000)  # 500%
-    stat = peer_stats(m, [100.0, 200.0, 300.0, 400.0, 450.0])
+    stat = peer_stats(m, [100.0, 200.0, 300.0, 400.0, 450.0] * 2)
     assert stat.position is PeerPosition.ABOVE
     assert stat.percentile == pytest.approx(0.0)  # 기계용 숫자는 호환을 위해 그대로 (높을수록 나은 쪽)
 
@@ -147,11 +147,11 @@ def test_summary_states_what_it_compared_against():
     from fin_checkup.metrics.peers import PeerScope
 
     m = metric("operating_margin", revenue=1000, operating_income=100)
-    industry = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0], scope=PeerScope.INDUSTRY)
-    market = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0], scope=PeerScope.MARKET)
+    industry = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0] * 2, scope=PeerScope.INDUSTRY)
+    market = peer_stats(m, [2.0, 4.0, 6.0, 8.0, 20.0] * 2, scope=PeerScope.MARKET)
 
-    assert "동종업계 5개사" in industry.summary
-    assert "전체 상장사 5개사" in market.summary
+    assert "동종업계 10개사" in industry.summary
+    assert "전체 상장사 10개사" in market.summary
     assert "이 회사는 가운데 50%(4.00% ~ 8.00%) 위" in industry.summary
     assert "중앙값 6.00%" in industry.summary
 
@@ -242,3 +242,31 @@ def test_no_delta_without_both_sides():
 def test_money_delta_is_formatted():
     d = delta_of("operating_cash_flow", 35_000_000_000, operating_cash_flow=73_000_000_000_000)
     assert "350억원" in d.summary
+
+
+@pytest.mark.parametrize(("size", "told"), [(5, False), (9, False), (10, True)])
+def test_a_small_sample_gets_no_position(size, told):
+    """머리 문장은 "자리는 말하지 않습니다" 라면서 JSON·요약은 "가운데 50% 위" 라고 했다."""
+    stat = peer_stats(
+        metric("operating_margin", revenue=1000, operating_income=500), [float(n) for n in range(1, size + 1)]
+    )
+    assert (stat.position is not None) is told
+    assert ("이 회사는" in stat.summary) is told
+    assert stat.to_json()["position"] == ("above" if told else None)
+
+
+def test_the_change_text_uses_the_same_digits_as_the_value():
+    """0.99917배가 값 칸에선 0.999배(🔴), 작년 대비에선 1.00배로 나갔다."""
+    from fin_checkup.metrics.peers import self_delta
+
+    m = metric("interest_coverage", operating_income=99.917, interest_expense=100.0)
+    delta = self_delta(m, 1.5)
+    assert "0.999배" in delta.summary and "1.00배" not in delta.summary
+
+
+def test_a_change_across_the_threshold_is_not_written_as_zero():
+    """1.0004배 → 0.99917배가 "1.00배 → 0.999배 (0.00 낮아짐)" 으로 나갔다."""
+    from fin_checkup.metrics.peers import self_delta
+
+    m = metric("interest_coverage", operating_income=99.917, interest_expense=100.0)
+    assert self_delta(m, 1.0004).change_text == "0.001 낮아짐"

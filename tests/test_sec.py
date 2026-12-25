@@ -97,15 +97,42 @@ def test_latest_filing_wins_on_restatement():
     assert fin is not None and fin.total_assets == 111.0
 
 
-def test_tag_priority_order():
+@pytest.mark.parametrize(("total", "contract"), [(1000.0, 100.0), (100.0, 1000.0)])
+def test_revenue_is_the_larger_of_total_and_contract_revenue(total, contract):
+    """임대·보험 수익은 계약매출에 빠지고(MetLife), 일부 회사는 Revenues 를 일부 매출에 붙인다(BNSF)."""
     data = facts(
-        Revenues=units(entry("2023-09-30", 111.0, start="2022-10-01")),
+        Revenues=units(entry("2023-09-30", total, start="2022-10-01")),
         RevenueFromContractWithCustomerExcludingAssessedTax=units(
-            entry("2023-09-30", 999.0, start="2022-10-01")
+            entry("2023-09-30", contract, start="2022-10-01")
         ),
     )
     fin = normalize_company_facts(data, 2023)
-    assert fin is not None and fin.revenue == 999.0
+    assert fin is not None and fin.revenue == 1000.0
+
+
+def test_all_figures_come_from_one_fiscal_year_end():
+    """6월 결산 → 12월 전환보고(10-KT). 12월 말 자산에 6월까지의 순이익을 나누면 안 된다."""
+    data = facts(
+        Assets=units(
+            entry("2023-06-30", 1000.0, filed="2023-08-20"),
+            entry("2023-12-31", 3000.0, form="10-KT", filed="2024-02-20"),
+        ),
+        NetIncomeLoss=units(
+            entry("2023-06-30", 60.0, start="2022-07-01", filed="2023-08-20"),
+            entry("2023-12-31", 20.0, start="2023-07-01", form="10-KT", filed="2024-02-20"),
+        ),
+    )
+    fin = normalize_company_facts(data, 2023)
+    assert fin is not None and (fin.total_assets, fin.net_income) == (1000.0, 60.0)
+
+
+def test_multi_year_cumulative_flows_are_not_annual():
+    data = facts(NetIncomeLoss=units(
+        entry("2023-09-30", -10.0, start="2022-10-01"),
+        entry("2023-09-30", -90.0, start="2015-01-01"),
+    ))
+    fin = normalize_company_facts(data, 2023)
+    assert fin is not None and fin.net_income == -10.0
 
 
 def test_net_interest_income_is_not_treated_as_interest_expense():
@@ -379,7 +406,7 @@ async def test_fetch_tickers(client: SecClient):
 @respx.mock
 async def test_user_agent_header_is_sent(client: SecClient):
     route = respx.get("https://www.sec.gov/files/company_tickers.json").mock(
-        return_value=httpx.Response(200, json={})
+        return_value=httpx.Response(200, json={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"}})
     )
     await client.fetch_tickers()
     assert "test@example.com" in route.calls.last.request.headers["user-agent"]
@@ -517,10 +544,28 @@ async def test_fetch_sic(client: SecClient):
     url = "https://data.sec.gov/submissions/CIK0000019617.json"
     with respx.mock:
         respx.get(url).mock(return_value=httpx.Response(200, json={"sic": "6021", "name": "JPM"}))
-        assert await client.fetch_sic("19617") == "6021"
+        assert await client.fetch_sic("19617") == ("6021", True)
     with respx.mock:
         respx.get(url).mock(return_value=httpx.Response(200, json={"sic": ""}))
-        assert await client.fetch_sic("19617") is None
+        assert await client.fetch_sic("19617") == (None, True), "SEC 에 업종이 없는 회사"
     with respx.mock:
         respx.get(url).mock(return_value=httpx.Response(404))
-        assert await client.fetch_sic("19617") is None
+        assert await client.fetch_sic("19617") == (None, False)
+
+
+async def test_an_unreadable_sic_reply_is_unknown_not_an_exception(client: SecClient):
+    url = "https://data.sec.gov/submissions/CIK0000019617.json"
+    with respx.mock:
+        respx.get(url).mock(return_value=httpx.Response(200, text="<html>maintenance</html>"))
+        assert await client.fetch_sic("19617") == (None, False)
+
+
+@pytest.mark.parametrize("body", ["{}", "<html>maintenance</html>"])
+async def test_an_empty_or_unreadable_ticker_list_is_an_error(client: SecClient, body):
+    """빈 목록을 받아들이면 모든 티커가 '찾지 못했습니다' 가 된다."""
+    with respx.mock:
+        respx.get("https://www.sec.gov/files/company_tickers.json").mock(
+            return_value=httpx.Response(200, text=body)
+        )
+        with pytest.raises(SecError):
+            await client.fetch_tickers()

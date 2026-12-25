@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from fin_checkup.models import (
     AccountLine,
@@ -150,11 +151,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         account_names=("재고자산",),
     ),
     # 매출채권은 순수 줄 → 합계 줄 순서가 필요해 _trade_receivables 가 따로 찾는다.
-    FieldSpec(
-        "capital_stock", BS,
-        account_ids=("ifrs-full_IssuedCapital", "ifrs_IssuedCapital"),
-        account_names=("자본금", "보통주자본금"),
-    ),
+    # 자본금은 주식발행초과금까지 더한 '납입자본' 소계를 걸러야 해서 _capital_stock 이 따로 찾는다.
     # ── 손익계산서 ──────────────────────────────────────────────
     # 매출액은 금융지주의 보험 부문 줄을 걸러야 해서 normalize 가 _revenue 로 다시 찾는다.
     REVENUE,
@@ -208,6 +205,28 @@ CUSTOMER_FUND_SPECS: tuple[FieldSpec, ...] = (
     ),
 )
 
+
+#: 자본금 한 줄. 이 태그를 주식발행초과금까지 더한 소계에 붙인 회사가 있어 `_capital_stock` 이 거른다.
+CAPITAL_STOCK = FieldSpec(
+    "capital_stock", BS,
+    account_ids=("ifrs-full_IssuedCapital", "ifrs_IssuedCapital"),
+    account_names=("자본금", "보통주자본금"),
+)
+#: 주식 종류별 자본금 줄.
+COMMON_STOCK = FieldSpec(
+    "common_stock", BS,
+    account_ids=("dart_IssuedCapitalOfCommonStock", "ifrs-full_IssuedCapitalOrdinaryShares"),
+    account_names=("보통주자본금",),
+)
+PREFERRED_STOCK = FieldSpec(
+    "preferred_stock", BS,
+    account_ids=("dart_IssuedCapitalOfPreferredStock", "ifrs-full_IssuedCapitalPreferenceShares"),
+    account_names=("우선주자본금",),
+)
+#: 자본금 태그를 달고 나오지만 자본금이 아닌 줄(고려아연 '자본조정', 우선주 태그의 '주식발행초과금').
+_NOT_CAPITAL_STOCK = ("조정", "초과금", "잉여금")
+#: 납입자본 = 자본금 + 주식발행초과금일 때가 많다.
+_PAID_IN = "납입자본"
 
 #: 유형자산 취득 합계 태그. 회사가 종류 한 줄('시설장치의 취득')에 붙이기도 해서 이름도 본다.
 PPE_PURCHASE_ID = "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
@@ -303,6 +322,8 @@ _SECTION = re.compile(r"^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+|[IVX]+)[.．
 _FOOTNOTE = re.compile(r"(?:\(주[0-9,]*\))+$|\.$")
 
 
+# 같은 계정명이 회사·연도마다 되풀이된다(300개사 한 해에 400만 번). 크기를 묶어 메모리가 늘지 않게 한다.
+@lru_cache(maxsize=1 << 16)
 def _key(text: str) -> str:
     """공백을 제거해 표기 흔들림('매출채권 및 기타유동채권')을 흡수한다.
 
@@ -315,6 +336,7 @@ def _key(text: str) -> str:
     return "".join(text.split())
 
 
+@lru_cache(maxsize=1 << 16)
 def _name_key(text: str) -> str:
     """계정명 비교용 열쇠: 공백 · 로마 숫자 머리 · 주석 번호를 뗀다.
 
@@ -356,6 +378,31 @@ def _find(lines: Iterable[AccountLine], spec: FieldSpec) -> float | None:
     # 않게, 0 이 아닌 후보가 있으면 그쪽이다. 후보가 전부 0 이면 0 이다(정말 0 인 회사).
     value = next((v for v in matches if v != 0), matches[0])
     return abs(value) if spec.absolute else value
+
+
+def _capital_stock(lines: Iterable[AccountLine]) -> float | None:
+    """자본금: 보통주·우선주 자본금의 합 → 자본금 한 줄 → 납입자본(주식발행초과금을 따로 적은 회사만).
+
+    `IssuedCapital` 태그를 주식발행초과금까지 더한 소계에 붙이는 회사가 있다. 그 값을 자본금으로 쓰면
+    자본잠식이 아닌 회사에 "자본잠식률 50% 이상" 이 붙는다 — 에스비비테크 2025 는 자본금 31.7억에
+    자기자본 125억인데 납입자본 385억으로 재서 67.5% 로 나갔다.
+
+    Args:
+        lines: 계정 줄.
+
+    Returns:
+        자본금. 납입자본 소계뿐이고 초과금이 섞였는지 알 수 없으면 None — 추정하지 않는다.
+    """
+    equity = [ln for ln in lines if ln.sj_div in BS and ln.thstrm_amount is not None]
+    stock = [ln for ln in equity if not any(word in _key(ln.account_nm) for word in _NOT_CAPITAL_STOCK)]
+    if common := _find(stock, COMMON_STOCK):
+        return common + (_find(stock, PREFERRED_STOCK) or 0.0)
+    proper = [ln for ln in stock if _PAID_IN not in _key(ln.account_nm)]
+    if (found := _find(proper, CAPITAL_STOCK)) is not None:
+        return found
+    if any("초과" in _key(ln.account_nm) or "자본잉여금" in _key(ln.account_nm) for ln in equity):
+        return _find(stock, CAPITAL_STOCK)
+    return None
 
 
 def _net_income(lines: Iterable[AccountLine], total: float | None) -> float | None:
@@ -474,6 +521,7 @@ def _capex(lines: Iterable[AccountLine]) -> tuple[float | None, CapexSource | No
 
     합계 줄과 종류별 줄을 함께 적은 회사(2024 29곳)는 합계만 쓴다 — 종류별 줄이 합계의
     내역인지 별도 항목인지 공시만으로는 가를 수 없다(셋 중 하나꼴로 합이 합계와 같았다).
+    합계 줄이 0 인데 종류별 줄이 0 이 아니면 종류별 합이다 — 윈하이텍 2025 는 설비투자 84억이 0 으로 나갔다.
 
     Args:
         lines: 계정 줄.
@@ -507,7 +555,8 @@ def _capex(lines: Iterable[AccountLine]) -> tuple[float | None, CapexSource | No
     if totals:
         # 태그 줄이 이름 줄보다 먼저다(옛 FieldSpec 순서).
         best = next((ln for ln in totals if ln.account_id == PPE_PURCHASE_ID), totals[0])
-        return abs(best.thstrm_amount), CapexSource.PPE  # type: ignore[arg-type]
+        if best.thstrm_amount != 0 or not any(ln.thstrm_amount for ln in classes):
+            return abs(best.thstrm_amount), CapexSource.PPE  # type: ignore[arg-type]
     if classes:
         return sum(abs(ln.thstrm_amount) for ln in classes), CapexSource.PPE_ITEMIZED  # type: ignore[arg-type,misc]
     if combined:
@@ -516,7 +565,10 @@ def _capex(lines: Iterable[AccountLine]) -> tuple[float | None, CapexSource | No
 
 
 def _interest_paid(lines: Iterable[AccountLine]) -> float | None:
-    """현금흐름표 이자 지급액(절댓값). 표준 태그 줄은 활동별로 합하고, 없으면 이름으로 한 줄.
+    """현금흐름표 이자 지급액(절댓값). 표준 태그 줄은 활동별로 합하고, 없으면 이름으로 가장 큰 한 줄.
+
+    이름이 둘 이상 맞을 때 목록 순서로 고르면 자잘한 줄이 잡힌다(일진홀딩스 2022: '이자지급' 102억 대신
+    '이자의 지급' 0.6억). 두 줄이 별개인지 내역인지는 모르므로 더하지 않는다.
 
     Args:
         lines: 계정 줄. 신종자본·혼성자본 줄은 뺀다.
@@ -538,7 +590,7 @@ def _interest_paid(lines: Iterable[AccountLine]) -> float | None:
     by_name: dict[str, float] = {}
     for ln in candidates:
         by_name.setdefault(_NUMBERING.sub("", _key(ln.account_nm)), abs(ln.thstrm_amount))  # type: ignore[arg-type]
-    return next((by_name[n] for n in INTEREST_PAID_NAMES if n in by_name), None)
+    return max((by_name[n] for n in INTEREST_PAID_NAMES if n in by_name), default=None)
 
 
 def _interest_expense(
@@ -633,6 +685,7 @@ def _normalize(raw: RawStatements) -> Financials:
     """
     values = {spec.name: _find(raw.lines, spec) for spec in FIELD_SPECS}
     values["revenue"] = _revenue(raw.lines)
+    values["capital_stock"] = _capital_stock(raw.lines)
     values["net_income"] = _net_income(raw.lines, values["net_income"])
     values["operating_cash_flow"] = _operating_cash_flow(raw.lines)
     values["interest_expense"], source = _interest_expense(raw.lines, values["interest_expense"])

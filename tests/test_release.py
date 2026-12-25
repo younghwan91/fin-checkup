@@ -591,6 +591,26 @@ def test_cut_dry_run_prints_the_plan_and_runs_nothing(monkeypatch, capsys):
     assert "gh release" not in out  # 릴리스 자체는 release.yml 이 만든다
 
 
+def test_cut_waits_until_the_required_checks_are_registered(monkeypatch):
+    """PR 직후엔 검사가 없다 — 바로 --watch 하면 gh 가 1 로 끝나 릴리스가 반쯤 된 채 멈춘다."""
+    from types import SimpleNamespace
+
+    answers = iter(["", "0", "5"])
+    calls = []
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        return SimpleNamespace(stdout=next(answers))
+
+    monkeypatch.setattr(release.subprocess, "run", run)
+    release.wait_for_checks("release/9.9.9", delay=0)
+    assert len(calls) == 3 and all("--required" in c for c in calls)
+
+    monkeypatch.setattr(release.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=""))
+    with pytest.raises(SystemExit, match="필수 검사"):
+        release.wait_for_checks("release/9.9.9", attempts=2, delay=0)
+
+
 def test_cut_refuses_bad_versions(capsys):
     assert release.main(["cut", "v0.3.0", "--dry-run"]) == 2
     assert release.main(["cut", __version__, "--dry-run"]) == 2

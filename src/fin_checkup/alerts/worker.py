@@ -84,15 +84,19 @@ class PollReport:
     #: 페이지 상한에 걸려 오래된 공시가 빠졌을 수 있는 "유형/시장" (예: "F/Y"). 비어 있어야 정상이다.
     truncated: list[str] = field(default_factory=list)
 
-    def summary(self) -> str:
+    def summary(self, preview: bool = False) -> str:
         """로그 한 줄용 요약.
+
+        Args:
+            preview: 콘솔에 보여 주기만 했으면 True — 보내지 않은 것을 '발송' 이라고 세지 않는다.
 
         Returns:
             확인·위험·발송·중복 제외·실패 건수를 담은 문장.
         """
+        verb = "미리보기" if preview else "발송"
         return (
             f"공시 {self.scanned}건 확인 · 위험 {self.risky}건 · "
-            f"발송 {self.sent}건 · 중복 제외 {self.skipped_duplicate}건 · 실패 {self.failed}건"
+            f"{verb} {self.sent}건 · 중복 제외 {self.skipped_duplicate}건 · 실패 {self.failed}건"
         )
 
 

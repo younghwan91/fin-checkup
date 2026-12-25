@@ -113,7 +113,7 @@ def test_same_year_and_same_signals_is_no_change():
 
 def test_acknowledge_moves_the_baseline_and_remembers_todays_disclosures():
     snap = node(
-        f"w.acknowledge({json.dumps(ITEM)}, {json.dumps(COMPANY)}, {json.dumps(DISCLOSURES)}, '2026-11-21')"
+        f"w.acknowledge({json.dumps(ITEM)}, {json.dumps(COMPANY)}, {json.dumps(DISCLOSURES)})"
     )
     assert snap["year"] == 2025 and snap["saved"] == "2026-11-21"
     assert snap["signals"] == {"debt_ratio": "red", "current_ratio": "green", "new_metric": "yellow"}
@@ -121,6 +121,20 @@ def test_acknowledge_moves_the_baseline_and_remembers_todays_disclosures():
     assert changes(item=snap) == [], "확인한 뒤엔 같은 날 공시도 다시 뜨지 않는다"
     later = {**DISCLOSURES, "items": [*DISCLOSURES["items"], disclosure("20261121000099", "20261121")]}
     assert [c["rcept_no"] for c in changes(item=snap, disclosures=later)] == ["20261121000099"]
+
+
+def test_the_baseline_is_the_last_day_of_the_data_not_the_visit():
+    """빌드(07시) 전에 "확인함" 을 눌러도, 화면에 없던 전날 공시는 다음 빌드에서 나와야 한다."""
+    shown = {**DISCLOSURES, "end_de": "20261120", "items": []}
+    snap = node(f"w.acknowledge({json.dumps(ITEM)}, {json.dumps(COMPANY)}, {json.dumps(shown)})")
+    assert snap["saved"] == "2026-11-20"
+    late = {**DISCLOSURES, "items": [disclosure("20261120000077", "20261120")]}
+    assert [c["rcept_no"] for c in changes(item=snap, disclosures=late)] == ["20261120000077"]
+
+
+def test_acknowledge_without_a_disclosure_list_keeps_the_old_baseline():
+    snap = node(f"w.acknowledge({json.dumps({**ITEM, 'seen': ['1']})}, {json.dumps(COMPANY)}, null)")
+    assert snap["saved"] == ITEM["saved"] and snap["seen"] == ["1"], "보지 못한 공시를 봤다고 적지 않는다"
 
 
 def test_wording_is_neutral():
@@ -186,7 +200,7 @@ def test_browser_shows_changes_then_acknowledge_clears_them(out):
         assert box.locator(f'a[href$="c/005930/#m-{first["key"]}"]').count() == 1
         assert "위험 공시 2026-11-20" in lines[2]
         assert box.locator('a[href^="https://dart.fss.or.kr/"]').count() == 1
-        assert "지난번 확인(2026-11-19) 이후" in box.text_content()
+        assert "지난번 확인(2026-11-19 자료) 이후" in box.text_content()
 
         page.click('.fc-watch-item[data-code="005930"] .fc-watch-ack')
         page.locator('.fc-watch-item[data-code="005930"]', has_text="바뀐 것은 없습니다.").wait_for()
@@ -196,3 +210,28 @@ def test_browser_shows_changes_then_acknowledge_clears_them(out):
         page.reload()
         page.locator('.fc-watch-item[data-code="005930"]', has_text="바뀐 것은 없습니다.").wait_for()
         assert errors == []
+
+
+def test_adding_by_code_does_not_list_what_is_already_on_the_page():
+    """가져온 종목코드(기준값 없음)의 첫 기준 — 자료 마지막 날 공시는 이미 보이는 것이다."""
+    code = ITEM["code"]
+    imported = {"code": code, "name": code, "year": None, "saved": None, "signals": None, "seen": []}
+    snap = node(f"w.acknowledge({json.dumps(imported)}, {json.dumps(COMPANY)}, {json.dumps(DISCLOSURES)})")
+    assert snap["seen"] == ["20261121000003"] and changes(item=snap) == []
+
+
+def test_the_page_button_remembers_the_last_days_disclosures():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from fin_checkup.site.pages.watch import watch_entry
+
+    day = date(2026, 11, 21)
+    items = [
+        SimpleNamespace(rcept_no="new", rcept_dt=day),
+        SimpleNamespace(rcept_no="old", rcept_dt=date(2026, 11, 20)),
+    ]
+    site = SimpleNamespace(built_on=day, disclosures=SimpleNamespace(end=day, for_company=lambda code: items))
+    data = SimpleNamespace(history=[SimpleNamespace(bsns_year=2025)], result=SimpleNamespace(metrics=[]))
+    entry = SimpleNamespace(checkup=data, stock_code="005930", name="삼성전자")
+    assert watch_entry(entry, site)["seen"] == ["new"]

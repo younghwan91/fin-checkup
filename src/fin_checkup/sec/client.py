@@ -26,9 +26,28 @@ MIN_DELAY = 0.15
 
 
 class SecError(RuntimeError):
-    """SEC EDGAR 가 예상하지 못한 HTTP 상태로 응답했을 때."""
+    """SEC EDGAR 가 예상하지 못한 HTTP 상태나 본문으로 응답했을 때."""
 
     pass
+
+
+def _json(resp: httpx.Response, context: str) -> Any:
+    """200 응답의 JSON. 점검 안내 HTML 처럼 JSON 이 아니면 `SecError`.
+
+    Args:
+        resp: SEC 응답.
+        context: 오류 문구에 넣을 요청 이름.
+
+    Returns:
+        파싱한 JSON.
+
+    Raises:
+        SecError: 본문이 JSON 이 아닐 때.
+    """
+    try:
+        return resp.json()
+    except ValueError:
+        raise SecError(f"{context}: 응답이 JSON 이 아니다") from None
 
 
 class SecTicker:
@@ -154,14 +173,14 @@ class SecClient:
             티커와 CIK 가 모두 있는 줄만 모은 목록.
 
         Raises:
-            SecError: 응답이 HTTP 200 이 아닐 때.
+            SecError: 응답이 HTTP 200 이 아니거나 티커가 하나도 없을 때.
             httpx.HTTPError: 전송 오류.
         """
         resp = await self._get(TICKERS_URL)
         if resp.status_code != 200:
             raise SecError(f"티커 목록 조회 실패: HTTP {resp.status_code}")
 
-        payload = resp.json()
+        payload = _json(resp, "티커 목록")
         # {"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}, ...}
         rows = payload.values() if isinstance(payload, dict) else payload
         results: list[SecTicker] = []
@@ -172,6 +191,8 @@ class SecClient:
             cik = str(row.get("cik_str", "")).strip()
             if ticker and cik:
                 results.append(SecTicker(cik=cik, ticker=ticker, title=str(row.get("title", ""))))
+        if not results:
+            raise SecError("티커 목록이 비어 있다")
         logger.info("[sec] 티커 %d건 수신", len(results))
         return results
 
@@ -195,28 +216,33 @@ class SecClient:
             return None
         if resp.status_code != 200:
             raise SecError(f"companyfacts 조회 실패 cik={cik}: HTTP {resp.status_code}")
-        return resp.json()
+        return _json(resp, f"companyfacts cik={cik}")
 
-    async def fetch_sic(self, cik: str) -> str | None:
-        """EDGAR submissions 의 SIC 업종코드. 못 받으면 None — 진단은 일반 기준으로 계속한다.
+    async def fetch_sic(self, cik: str) -> tuple[str | None, bool]:
+        """EDGAR submissions 의 SIC 업종코드. 못 받아도 예외를 올리지 않는다 — 진단은 일반 기준으로 계속한다.
 
         Args:
             cik: CIK.
 
         Returns:
-            SIC 코드 문자열. 전송 오류·HTTP 200 이 아님·값 없음이면 None.
+            (SIC 코드, 확인했는지). 코드가 없는 회사는 (None, True), 응답을 받지 못했으면 (None, False) —
+            둘을 섞으면 장애 때 은행을 일반 기준으로 재면서 "업종 정보 없음" 이라고 말한다.
         """
         url = f"{self.settings.sec_base_url}/submissions/CIK{cik.zfill(10)}.json"
         try:
             resp = await self._get(url)
         except httpx.HTTPError as exc:
             logger.info("[sec] submissions 조회 실패 cik=%s: %s", cik, type(exc).__name__)
-            return None
+            return None, False
         if resp.status_code != 200:
             logger.info("[sec] submissions 없음 cik=%s: HTTP %s", cik, resp.status_code)
-            return None
-        sic = str(resp.json().get("sic") or "").strip()
-        return sic or None
+            return None, False
+        try:
+            payload = _json(resp, f"submissions cik={cik}")
+        except SecError as exc:
+            logger.info("[sec] %s", exc)
+            return None, False
+        return str(payload.get("sic") or "").strip() or None, True
 
     async def fetch_history(
         self, cik: str, end_year: int | None, years: int = 5

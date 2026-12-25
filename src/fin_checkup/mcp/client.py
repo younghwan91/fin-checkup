@@ -423,6 +423,7 @@ class LocalSource:
         self._owns_cache = cache is None
         self._year: int | None = None
         self._index: Fetched | None = None
+        self._checkups: Any = None
 
     def _open(self) -> Any:
         """캐시 DB 를 (처음이면 읽기 전용으로 열어) 돌려준다.
@@ -463,7 +464,14 @@ class LocalSource:
         from fin_checkup.service import CheckupService
 
         # 인증키를 비운 설정 — 캐시에 없는 회사·연도는 '없다' 로 끝난다 (site.build._offline_service 와 같다).
-        return CheckupService(self._open(), settings=Settings(_env_file=None, dart_api_key=""))
+        # 한 번 만들어 다시 쓴다: 지주·은행이 섞인 업종의 나누기를 부를 때마다 다시 하면 1초쯤 걸린다.
+        # 직접 읽기 전용으로 연 캐시만 — 넘겨받은 캐시는 그 사이 바뀔 수 있어 기억한 값이 낡는다.
+        if self._checkups is not None:
+            return self._checkups
+        service = CheckupService(self._open(), settings=Settings(_env_file=None, dart_api_key=""))
+        if self._owns_cache:
+            self._checkups = service
+        return service
 
     def latest_year(self) -> int:
         """캐시에 재무가 있는 가장 최근 사업연도(기본 사업연도부터 4년 거슬러). 한 번 정하면 기억한다.
@@ -576,6 +584,7 @@ class LocalSource:
         if self._cache is not None and self._owns_cache:
             self._cache.close()
             self._cache = None
+            self._checkups = None
 
 
 def _settings() -> Any:

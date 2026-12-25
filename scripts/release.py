@@ -47,9 +47,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "mcpb" / "manifest.json"
 SERVER_JSON = ROOT / "server.json"
-PLUGIN_JSON = ROOT / "plugins" / "fin-checkup" / ".claude-plugin" / "plugin.json"
-#: Gemini CLI 확장 — 갤러리·`gemini extensions` 가 보여 주는 버전이라 릴리스 태그와 같아야 한다.
-GEMINI_EXTENSION = ROOT / "gemini-extension.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 BUNDLE_NAME = "fin-checkup.mcpb"
 REPO_URL = "https://github.com/younghwan91/fin-checkup"
@@ -85,6 +82,7 @@ VERSION_FILES = {
     "mcpb/manifest.json": "mcpb/manifest.json",
     "server.json": "server.json",
     "plugins/fin-checkup/.claude-plugin/plugin.json": "plugins/fin-checkup/.claude-plugin/plugin.json",
+    # 갤러리·`gemini extensions` 가 보여 주는 버전이라 릴리스 태그와 같아야 한다.
     "gemini-extension.json": "gemini-extension.json",
 }
 _INIT_VERSION = re.compile(r'^__version__ = "([^"]+)"', re.M)
@@ -515,6 +513,26 @@ def cut_plan(version: str) -> list[Step]:
     ]
 
 
+def wait_for_checks(branch: str, attempts: int = 24, delay: float = 5.0) -> None:
+    """필수 검사가 PR 에 등록될 때까지 기다린다.
+
+    PR 을 만든 직후에는 검사가 아직 없고, `gh pr checks --watch` 는 그때 기다리지 않고 1 로 끝난다.
+    그러면 `cut` 이 가지와 PR 만 남긴 채 멈춘다.
+    """
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(delay)
+        listed = subprocess.run(
+            ["gh", "pr", "checks", branch, "--required", "--json", "name", "-q", "length"],
+            capture_output=True, text=True, cwd=ROOT,
+        ).stdout.strip()
+        if listed.isdigit() and int(listed) > 0:
+            return
+    raise SystemExit(
+        f"{branch} PR 에 필수 검사가 등록되지 않았다 — GitHub Actions 상태를 확인한 뒤 남은 단계를 이어서"
+    )
+
+
 def cut(version: str, dry_run: bool) -> int:
     _semver(version)
     if _semver(version) <= _semver(project_version()):
@@ -531,6 +549,8 @@ def cut(version: str, dry_run: bool) -> int:
     for step in plan:
         argv = [a.replace("{merge_sha}", merge_sha) for a in step.argv]
         print(f"→ {step.title}: {shlex.join(argv)}", flush=True)
+        if argv[:3] == ["gh", "pr", "checks"]:
+            wait_for_checks(argv[3])
         subprocess.run(argv, check=True, cwd=ROOT)
         if step.argv[:3] == ["gh", "pr", "merge"] and not merge_sha:
             merge_sha = subprocess.run(

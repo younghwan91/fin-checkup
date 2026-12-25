@@ -551,3 +551,12 @@ def test_zone_name_steps_aside_instead_of_sitting_under_the_mark():
     x = mark_x(root)
     for label in by_class(root, "fc-ru-zone-label"):
         assert abs(float(label.get("x")) - x) > 15, label.text
+
+
+def test_ruler_writes_the_peer_median_like_the_sentence_beside_it():
+    """중앙값 0.997186배가 그림 설명엔 0.997배, 같은 화면의 문장엔 1.00배로 나갔다."""
+    m = metric("interest_coverage", 5.0, band=Band(good=3, warn=1), unit="배", label="이자보상배율")
+    values = [0.5] * 6 + [0.997186] + [4.0] * 6
+    stat = stat_for(m, values)
+    desc = parse(signal_ruler_svg(m, chart_id="r", stat=stat, peer_values=values).svg).find(f"{SVG}desc").text
+    assert stat.median_text == "1.00배" and "중앙값 1.00배" in desc

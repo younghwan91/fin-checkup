@@ -305,8 +305,8 @@ def db_with_peers(tmp_path, monkeypatch):
         for year, rev, op in [(2023, 1200.0, 150.0), (2024, 900.0, 40.0)]:
             cache.save_statements(statements(year, rev, op))
 
-        # 앞 두 자리(26)만 같은 동종업계 8곳 — 5자리로 맞추면 하나도 안 잡힌다.
-        for i in range(8):
+        # 앞 두 자리(26)만 같은 동종업계 10곳 — 5자리로 맞추면 하나도 안 잡힌다.
+        for i in range(10):
             code = f"9200000{i}"
             codes.append(CorpCode(corp_code=code, corp_name=f"동종{i}", stock_code=f"90000{i}"))
             cache.save_company(Company(corp_code=code, corp_name=f"동종{i}",

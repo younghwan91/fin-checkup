@@ -240,7 +240,7 @@ async def hyosung(tmp_path, test_settings):
 
 
 async def test_restated_year_is_marked_with_the_following_reports_value(hyosung):
-    from fin_checkup.site.charts import trend_series, trend_svg
+    from fin_checkup.site.charts import amount_strip, trend_series
 
     revenue = next(s for s in trend_series(hyosung, years=3) if s.key == "revenue")
     points = {p.year: p for p in revenue.points}
@@ -249,8 +249,8 @@ async def test_restated_year_is_marked_with_the_following_reports_value(hyosung)
     assert "다음 해 보고서 기준 값: 1.9조원" in points[2023].restated_line
     assert points[2022].restated is None, "2023 보고서 전기 열(3.2조)과 같다"
     assert points[2024].restated is None, "최신 연도는 다음 해 보고서가 없다"
-    svg = str(trend_svg(revenue, "t"))
-    assert svg.count(">재작성</text>") == 1 and "다음 해 보고서 기준 값: 1.9조원" in svg
+    strip = next(row for row in amount_strip(hyosung, years=3) if row.key == "revenue")
+    assert strip.svg.count("fc-amt-bar") == 3, "재작성된 해도 막대는 그대로 그린다"
 
 
 async def test_ratio_trend_marks_restatement_only_when_the_ratio_moved(hyosung):

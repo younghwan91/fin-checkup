@@ -4,11 +4,63 @@
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-25
+
+> **English summary.** MCP response sentences are now in the formal register (합니다체); field names and shapes are unchanged. The company page's "why this colour" sentence, share cards and card news use the same register.
+
+### 사이트
+
+- **회사 페이지·공유 카드·카드뉴스도 합니다체 하나로** — 회사 페이지의 '왜 이 색' 문장, 공유 카드와 카드뉴스 글자를 해설 페이지와 같은 합니다체로 맞췄습니다. 어미만 바꿨고 뜻·숫자·계산식은 같습니다.
+
+### 달라진 것
+
+- MCP 응답 문장의 말투가 합니다체로 바뀌었습니다(필드 그대로).
+- API `/checkup` 은 DART 쪽 실패를 500 대신 원인별로 알립니다. 일별 한도 초과는 503(`Retry-After`), DART 오류는 502, 응답 없음은 504 입니다.
+- `duckdb` 1.2 이상이 필요합니다.
+
+### 안정성
+
+- 캐시를 갈아끼우다 끊겨도 앞 데이터가 남습니다. 회사 목록이 비어서 오면 갈아끼우지 않고 오류로 알립니다.
+- 텔레그램 봇 토큰을 HTTP 로그에서 가립니다.
+- 업종 정보를 받지 못해 일반 기준으로 잰 진단은 그 사실을 적습니다(API `sector_notice` 필드 추가). 은행의 부채비율이 설명 없이 🔴 로 나가던 경우입니다.
+- 서버에 인증키나 회사 목록이 없을 때 "그런 회사가 없다" 고 답하지 않습니다.
+- MCP 가 회사 목록을 받다 한 번 실패해도 다음 질문에서 다시 받습니다.
+- `cli poll` 은 보내지 못한 알림이 있으면 1 로 끝납니다. CLI 의 네트워크·SEC 오류는 한 줄로 알립니다.
+
+### 고친 것
+
+- **`현대차` 가 현대차증권으로** — CLI·API·관심종목 등록이 MCP·사이트와 같은 별칭 표를 봅니다. `네이버`·`한전`·`에스케이씨` 같은 이름도 찾고, 상장폐지된 같은 이름의 회사 때문에 `삼성물산` 이 '여러 곳' 이라고 나오지 않습니다.
+- **없는 사업연도** — `--year 2026` 처럼 아직 보고서가 없는 해를 물으면 이전 연도를 보여 준다는 안내가 붙습니다(API 는 `year_notice`).
+- **DART 점검 중 CLI** — 회사 목록을 새로 받지 못해도 받아 둔 목록과 재무로 진단합니다.
+- **API 관심종목 해제** — 등록할 때 쓴 종목코드로도 해제됩니다.
+- **MCP 로컬 모드** — 지난 연도 답에 최신 연도 사이트 JSON 을 출처로 대지 않고, 접속해 보지 않은 사이트를 연결됐다고 하지 않습니다.
+- **`poll` 콘솔 출력** — 텔레그램 태그 없이 보이고, 보내지 않은 것을 '발송' 으로 세지 않습니다. 빈 회사 이름·잘못된 설정값·캐시가 아닌 파일은 트레이스백 대신 한 줄로 알립니다.
+- **거짓 자본잠식 표시** — 자본금 태그를 주식발행초과금까지 더한 '납입자본' 소계에 붙인 회사에서, 잠식이 아닌데 "자본잠식률 50% 이상" 이 나갔습니다(에스비비테크, 대창솔루션 등). 이제 보통주·우선주 자본금 줄을 씁니다. 자본금을 가를 수 없으면 계산하지 않습니다.
+- **실제 지급한 이자** — 이름이 맞는 현금흐름표 줄이 여럿이면 처음 것이 아니라 가장 큰 것을 씁니다. 일진홀딩스는 2022년 0.6억원이 102억원으로, 2023년 437억원(금융비용으로 대신하던 값)이 140억원으로 바뀝니다.
+- **FCF 의 설비투자** — 유형자산 취득 합계 줄이 0 이고 종류별 줄에만 금액이 있는 회사는 종류별 합을 씁니다(윈하이텍 2025, 진양화학 2023·2024).
+- **급변과 작년 대비가 다른 말을 하던 것** — 전기 재무를 다시 적었거나 연결·개별이 바뀐 회사에서 급변은 "내려갔다", 작년 대비는 "좋아진 쪽" 이라고 했습니다. 둘 다 올해 보고서의 전기 열을 봅니다.
+- **작년 신호** — 재작성된 회사의 머리 문장이 작년 값은 올해 보고서, 작년 신호는 작년 보고서에서 가져와 "-0.16% … 주의" 처럼 어긋났습니다. 이제 같은 값을 잰 신호를 씁니다(시알홀딩스 ROA).
+- **방향이 없는 지표의 급변** — 경계값이 없는 회전율을 "나쁜 방향으로 움직였다" 고 적지 않습니다.
+- **적자를 업종 탓으로 돌리던 문구** — 회사 마크다운의 ⊘ 칸과 비교 표가 실제 이유(적자 등)를 적습니다. 값 없이 판정된 지표는 요약에 "—" 대신 사유를 씁니다.
+- **관심종목이 놓치던 공시** — 기준일을 방문한 날이 아니라 화면에 실린 공시의 마지막 날로 잡습니다. 자정 뒤 빌드 전에 다녀가면 전날 공시가 빠졌습니다.
+- **비교 목록** — 연결이 끊겼다고 고른 회사를 지우지 않습니다.
+- **회사 피드의 제출 기한** — 12월 결산이 아닌 회사는 공시에 적힌 사업연도 말에서 90일을 셉니다(3S 등).
+- **"제출 전" 안내** — 직전 연도 숫자를 실은 회사는 JSON(`pending_notice`)과 MCP 도 그 사실을 알립니다. 회사 수는 기준 사업연도 회사만 셉니다.
+- **영문이 섞인 종목코드** — CLI·API 에서 `0126Z0` 같은 새 종목코드를 찾습니다.
+- **표본이 작은 업종** — 비교 회사가 10곳 미만이면 JSON·MCP·요약도 업종 안 자리를 말하지 않습니다(`peer.position` 이 `null`). 머리 문장은 이미 그랬습니다.
+- **분기 표의 0** — 손익 0 을 흑자 전환·적자 전환이라고 적지 않습니다. 연간 판정과 같은 규칙입니다.
+- **분모가 0 인 회전율** — 업종 탓이 아니라 실제 이유를 적습니다. 교환사채 알림은 지분이 희석된다고 적지 않습니다.
+- **경계 바로 옆의 값** — 0.99917배를 "1.00배는 1배 미만" 으로 적던 문장이 "0.999배" 로 나옵니다. 신호는 그대로입니다.
+- **미국 기업** — 매출은 총매출과 계약매출 중 큰 쪽을 씁니다(보험·임대·금융 수익이 빠지던 것). 결산월을 바꾼 해에도 모든 계정을 한 결산일에 맞춥니다.
+- **Claude Desktop 확장** — 릴리스 파일 [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/download/v0.4.1/fin-checkup.mcpb) 를 두 번 눌러 설치. 공식 MCP Registry 항목 `io.github.younghwan91/fin-checkup` 도 0.4.1 로 올라간다.
+
+본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며, 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
+
 ## [0.4.0] — 2026-12-21
 
 **회사 페이지를 질문 5개와 큰 신호 칸으로 다시 짰고, 첫 화면이 곧 도구가 됐습니다. 메뉴는 4개로 줄었고, 시장 페이지는 지표 하나씩 분포로 봅니다.**
 
-> **English summary.** Site redesign. The company page is now five question panels (돈을 버나 · 빚을 감당하나 · 크고 있나 · 현금이 도나 · 얼마나 빨리 돌리나) of large signal tiles. Each tile opens a detail with a signal ruler, last year's dumbbell, a five-year zone line, a headline sentence, the formula, the thresholds and their basis. The home page is the search plus the annotated board of a fixed example company. The menu has four items (회사 찾기 · 읽는 법 · 시장 · AI·API) and deep pages have breadcrumbs. `/market/` shows one metric at a time as a histogram over its threshold zones, with shares of judged companies only. `api/market/<metric>.json` is new. Metric explainer and learn pages are written in one register. **Additive MCP fields:** `diagnose_company` returns `groups` (the five panels in engine `Category` order: `key`, `question`, `metrics`; no verdict, count, colour or score) and `headline` (`template`, `lead`) on every metric. `lead` is the company page's bold line from the same generator. The static JSON metric gains `previous_signal`. No field was renamed or removed. **One-time step in market history:** from this release's first site build, no-data values and companies without a base-year filing leave the market aggregate, so `/s/` and `/market/` counts and the `api/market/history.json` medians step once. That is a method change, not a market move.
+> **English summary.** Site redesign. The company page is now five question panels (돈을 버나 · 빚을 감당하나 · 크고 있나 · 현금이 도나 · 얼마나 빨리 돌리나) of large signal tiles. Each tile opens a detail with a signal ruler, last year's dumbbell, a five-year zone line, a headline sentence, the formula, the thresholds and their basis. The home page is the search plus the annotated board of a fixed example company. The menu has four items (회사 찾기 · 읽는 법 · 시장 · AI·API) and deep pages have breadcrumbs. `/market/` shows one metric at a time as a histogram over its threshold zones, with shares of judged companies only. `api/market/<metric>.json` is new. Metric explainer and learn pages are written in one register. **Additive MCP fields:** `diagnose_company` returns `groups` (the five panels in engine `Category` order: `key`, `question`, `metrics`; no verdict, count, colour or score) and `headline` (`template`, `lead`) on every metric. `lead` is the company page's bold line from the same generator. The static JSON metric gains `previous_signal`. No field was renamed or removed. **Market aggregate method:** no-data values and companies without a base-year filing no longer count in the market aggregate. The 2026-12-21 build showed no change in `api/market/history.json`; when such companies appear (typically around the April fiscal-year rollover), `/s/` and `/market/` counts and the history medians can step once. That is a method change, not a market move.
 
 ### 사이트
 
@@ -16,7 +68,7 @@
 - **첫 화면 = 도구** — 회사 검색과 고정 예시 회사(삼성전자)의 실제 신호판을 둡니다. 영업이익률 칸에 ①~⑤ 읽는 법을 달았고, "같은 칸, 두 해" 비교, 처음 읽기·시장·AI·API 로 가는 문, 이번 주 공시 목록이 있습니다. 예시 회사 데이터가 없으면 빌드가 멈춥니다. (#244)
 - **메뉴 4개** — 회사 찾기·읽는 법·시장·AI·API. 지금 있는 곳을 표시하고, 깊은 페이지에는 경로(`읽는 법 › 지표 › 영업이익률`)가 붙습니다. 나란히 보기·관심종목·지표 해설·업종은 바닥 줄로 옮겼습니다. 주소는 바뀌지 않았습니다. (#243)
 - **시장 페이지** — 지표를 하나씩 골라 경계 구간 위의 히스토그램, 판정된 회사 몫 막대, 100칸 그림으로 봅니다. 비율은 "판정된 N곳 중" 입니다. ⊘ 는 글로만 세고 분포에 그리지 않으며, ⚫ 는 0 자리에 놓지 않습니다. `/m/<지표>/` 에도 같은 히스토그램이 붙고, 지표별 `api/market/<지표>.json` 을 새로 냅니다. 신호 자의 축은 경계값·업종 가운데 50%·회사 값을 늘 담습니다. (#245)
-- **시장 이력에 한 번 생기는 계단** — 이번 릴리스의 첫 사이트 빌드부터 값이 없는 ⚫ 와 기준 사업연도 사업보고서가 아직 없는 회사를 시장 집계에서 뺍니다. 그래서 `/s/`·`/market/` 의 회사 수와 `api/market/history.json` 의 중앙값이 한 번 달라집니다. 집계 기준이 바뀐 것이지 시장이 움직인 것이 아닙니다. `history.json` 은 신호별 개수를 그대로 쌓으므로 어느 분모로든 다시 셀 수 있습니다. (#245, #247)
+- **시장 집계 기준** — 값이 없는 ⚫ 와 기준 사업연도 사업보고서가 아직 없는 회사를 시장 집계에서 뺍니다. 2026-12-21 빌드에서는 `api/market/history.json` 이 바뀌지 않았습니다. 그런 회사가 생기면(보통 4월 사업연도 전환 무렵) `/s/`·`/market/` 의 회사 수와 이력 중앙값이 한 번 달라질 수 있습니다. 집계 기준이 바뀐 것이지 시장이 움직인 것이 아닙니다. `history.json` 은 신호별 개수를 그대로 쌓으므로 어느 분모로든 다시 셀 수 있습니다. (#245, #247)
 - **공유 카드의 비율도 판정된 회사 기준** — `/market/`·`/m/<지표>/` 공유 카드와 시장 카드뉴스는 `/market/` 과 같은 분모(판정된 🟢🟡🔴 회사)를 쓰고 "판정된 N곳 중" 이라고 적습니다. ⚪·⊘·⚫ 는 곳 수만 적습니다. `/m/<지표>/` 의 수익성 경계값 근거는 회사 카드·MCP 와 같은 문장(`metrics/basis.py`)입니다. (#247)
 - **지표 해설·읽는 법을 합니다체 하나로** — `/m/`·`/learn/`·`/agents/` 의 해설 문장에 해요체가 섞여 있던 것을 합니다체로 맞췄습니다. 어미만 바꿨고 뜻은 같습니다. 회사 카드의 '왜 이 색' 문장은 공유 카드·MCP 와 같은 해요체로 둡니다. (#249)
 

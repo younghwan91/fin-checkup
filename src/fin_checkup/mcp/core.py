@@ -881,6 +881,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
         }
     doc = fetched.data
     fiscal_year = doc.get("fiscal_year")
+    pending_notice = doc.get("pending_notice")
     if year is not None and fiscal_year != year:
         return {
             "status": "year_unavailable",
@@ -888,7 +889,7 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
             "company": _company_brief(source, found),
             "requested_year": year,
             "available_fiscal_year": fiscal_year,
-            "message": f"공개 사이트는 사업연도 {fiscal_year} 하나만 싣습니다. {year} 사업연도 값은 여기서 줄 수 없습니다 "
+            "message": (f"{pending_notice}. " if pending_notice else "") + f"공개 사이트는 사업연도 {fiscal_year} 하나만 싣습니다. {year} 사업연도 값은 여기서 줄 수 없습니다 "
             f"(작년 값은 지표마다 delta 에 있습니다). 사용자가 개인 DART 인증키를 넣으면(직접 `{SETUP_ANYWHERE}` 실행, "
             "setup_guide 도구 참고) 다른 사업연도를 DART 에서 받아 옵니다. 로컬 모드(FIN_CHECKUP_MCP_SOURCE=local)도 있습니다.",
             "disclaimer": DISCLAIMER,
@@ -911,12 +912,14 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
     # DART 에서 받은 회사가 사이트에 없으면 사이트 링크를 내지 않는다 (없는 주소를 출처로 주지 않게).
     on_site = found.get("on_site", True) is not False
     page = info.get("page") or f"c/{code}/"
+    # 사이트는 최신 사업연도만 싣는다. 로컬 캐시의 지난 연도를 물었으면 그 페이지의 숫자는 이 답과 다르다.
+    past = source.mode == "local" and year is not None and year != (await source.build_info()).data.get("fiscal_year")
     site_sources = (
         [
             {"name": "fin-checkup 회사 페이지", "url": f"{source.base_url}{page}"},
             {"name": "fin-checkup 회사 JSON", "url": f"{source.base_url}api/c/{code}.json"},
         ]
-        if on_site and not live
+        if on_site and not live and not past
         else [{"name": "fin-checkup 회사 페이지 (최신 사업연도)", "url": f"{source.base_url}{page}"}]
         if on_site
         else []
@@ -952,6 +955,9 @@ async def diagnose_company(source: Source, company: str, year: int | None = None
     }
     if live:
         result["live_note"] = doc.get("live_note")
+    # 기준 사업연도 보고서가 아직 없어 직전 연도 숫자인 회사 — 말하지 않으면 최신으로 읽힌다.
+    if pending_notice:
+        result["pending_notice"] = pending_notice
     # 사업보고서 뒤 최근 분기 주요계정 — 사이트 JSON 에 있을 때만 (판정 없음, 없는 값은 null 그대로).
     if doc.get("latest_quarter"):
         result["latest_quarter"] = doc["latest_quarter"]
@@ -1289,7 +1295,8 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
         fetched = await source.build_info()
         info = fetched.data if isinstance(fetched.data, dict) else {}
         site = {
-            "reachable": not fetched.stale,
+            # 로컬 모드의 build_info 는 내 DB 를 읽은 것이다 — 접속해 보지 않은 사이트를 '연결됨' 이라 하지 않는다.
+            "reachable": None if source.mode == "local" else not fetched.stale,
             "stale_copy": fetched.stale,
             "fiscal_year": info.get("fiscal_year"),
             "built_on": info.get("built_on"),
@@ -1317,7 +1324,7 @@ async def setup_status(source: Source, check_key: bool = False) -> dict[str, Any
         cache = {"path": str(db_path), "exists": bool(db_path and Path(db_path).is_file())}
 
     next_steps: list[str] = []
-    if not site["reachable"]:
+    if site["reachable"] is False and source.mode != "local":
         next_steps.append("공개 사이트에 연결하지 못했습니다 — 네트워크·프록시를 확인합니다.")
     if not settings.has_api_key:
         next_steps.append(

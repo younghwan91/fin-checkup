@@ -6,14 +6,21 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from types import TracebackType
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
+from fin_checkup.redact import install_http_redaction
+
 logger = logging.getLogger(__name__)
+
+# 봇 토큰이 모든 요청 URL 의 경로에 들어간다.
+install_http_redaction()
 
 #: 텔레그램 메시지 한 건의 상한. 넘기면 400 "message is too long" 으로 통째로 거절된다.
 MAX_MESSAGE_LENGTH = 4096
@@ -160,7 +167,7 @@ class TelegramNotifier:
         if resp.status_code != 200:
             logger.error("[telegram] getUpdates 거절 status=%s", resp.status_code)
             return None
-        payload = resp.json()
+        payload = _payload(resp)
         if not payload.get("ok"):
             return None
         return payload.get("result", [])
@@ -178,7 +185,7 @@ class TelegramNotifier:
             return None
         if resp.status_code != 200:
             return None
-        payload = resp.json()
+        payload = _payload(resp)
         return payload.get("result") if payload.get("ok") else None
 
     async def send(self, chat_id: str, text: str) -> bool:
@@ -250,7 +257,23 @@ class TelegramNotifier:
                 chat_id, resp.status_code, resp.text[:200],
             )
             return False
-        return bool(resp.json().get("ok"))
+        return bool(_payload(resp).get("ok"))
+
+
+def _payload(resp: httpx.Response) -> dict[str, Any]:
+    """응답 본문의 JSON 객체. 프록시·점검 페이지처럼 JSON 이 아니면 빈 사전 — `ok` 가 없어 실패로 읽힌다.
+
+    Args:
+        resp: 텔레그램 응답.
+
+    Returns:
+        JSON 객체. 객체가 아니면 빈 사전.
+    """
+    try:
+        data = resp.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _retry_after(resp: httpx.Response) -> float | None:
@@ -263,8 +286,8 @@ def _retry_after(resp: httpx.Response) -> float | None:
         대기 초. 읽을 수 없으면 None.
     """
     try:
-        value = resp.json().get("parameters", {}).get("retry_after")
-    except ValueError:
+        value = _payload(resp).get("parameters", {}).get("retry_after")
+    except AttributeError:
         value = None
     if value is None:
         value = resp.headers.get("Retry-After")
@@ -272,6 +295,22 @@ def _retry_after(resp: httpx.Response) -> float | None:
         return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+_LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
+_TAG = re.compile(r"</?[a-z]+>")
+
+
+def plain_text(message: str) -> str:
+    """텔레그램 HTML 메시지를 터미널에서 읽을 글로 — 링크는 '글자: 주소', 나머지 태그는 뺀다.
+
+    Args:
+        message: 텔레그램 HTML 메시지.
+
+    Returns:
+        태그 없는 글.
+    """
+    return html.unescape(_TAG.sub("", _LINK.sub(r"\2: \1", message)))
 
 
 class ConsoleNotifier:
@@ -292,5 +331,5 @@ class ConsoleNotifier:
             언제나 True.
         """
         self.sent.append((chat_id, text))
-        print(f"\n─── to {chat_id} ───\n{text}\n")
+        print(f"\n─── to {chat_id} ───\n{plain_text(text)}\n")
         return True

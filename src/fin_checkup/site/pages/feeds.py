@@ -21,17 +21,18 @@ import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from fin_checkup.disclaimer import DISCLAIMER
 from fin_checkup.metrics.engine import CheckupResult, checkup
 from fin_checkup.metrics.signals import Signal
 from fin_checkup.models import Financials, FsDiv
 from fin_checkup.presentation import summary_chips
+from fin_checkup.quarter import LatestQuarter, annual_period_months
 from fin_checkup.site.context import CompanyEntry, Site, root_for
 from fin_checkup.site.disclosures import DisclosureItem
 from fin_checkup.site.registry import Output, page
-from fin_checkup.site.season import filings_of
+from fin_checkup.site.season import ANNUAL_DAYS, filings_of
 
 ATOM = "http://www.w3.org/2005/Atom"
 ET.register_namespace("", ATOM)
@@ -185,10 +186,13 @@ def company_entries(entry: CompanyEntry, site: Site) -> list[FeedEntry]:
     page_link = _href(site, feed_path, entry.path)
     entries: list[FeedEntry] = []
     by_year: dict[int, CheckupResult] = {}
+    quarter = site.quarters.get(entry.corp.corp_code)
     for fin, result in year_results(entry):
         year = fin.bsns_year
         by_year[year] = result
-        due = filings_of(year)[-1].due
+        year_end = fiscal_year_end(quarter, year)
+        due = year_end + timedelta(ANNUAL_DAYS) if year_end else filings_of(year)[-1].due
+        basis = "" if year_end else "12월 결산으로 본 "
         statement = "연결재무제표" if fin.fs_div is FsDiv.CFS else "개별재무제표"
         entries.append(
             FeedEntry(
@@ -200,7 +204,7 @@ def company_entries(entry: CompanyEntry, site: Site) -> list[FeedEntry]:
                     f"{year}년 {fin.reprt_code.label} · {statement} 기준 지표 {len(result.metrics)}개: "
                     f"{_chips_text(result)}.\n"
                     "지표마다 계산식과 경계값은 회사 페이지에 있습니다.\n"
-                    f"날짜({due.isoformat()})는 사업보고서 법정 제출 기한(사업연도 종료 후 90일)이며 "
+                    f"날짜({due.isoformat()})는 {basis}사업보고서 법정 제출 기한(사업연도 종료 후 90일)이며 "
                     "실제 공시일과 다를 수 있습니다."
                 ),
             )
@@ -230,6 +234,27 @@ def company_entries(entry: CompanyEntry, site: Site) -> list[FeedEntry]:
             )
     entries += [_disclosure_entry(d) for d in _company_disclosures(site, code)]
     return entries
+
+
+def fiscal_year_end(quarter: LatestQuarter | None, year: int) -> date | None:
+    """`year` 사업연도가 끝난 날 — 최근 분기보고서에 적힌 직전 사업연도 말에서 햇수만 옮긴다.
+
+    Args:
+        quarter: 그 회사의 최근 분기. 사업보고서 API 는 기간 종료일을 주지 않는다.
+        year: 사업연도.
+
+    Returns:
+        사업연도 말일. 분기 자료가 없거나 한 해짜리 사업연도로 볼 수 없으면 None.
+    """
+    if quarter is None or quarter.prior_year_end is None or annual_period_months(quarter) != 12:
+        return None
+    end = quarter.prior_year_end
+    # 2월 결산의 윤년(2/28 ↔ 2/29)을 넘기려고 다음 날에서 옮긴 뒤 하루를 뺀다.
+    # 윤년에 2/28 로 적은 공시는 다음 날이 2/29 라 다른 해로 옮길 수 없다 — 3/1 로 본다.
+    after = end + timedelta(1)
+    if (after.month, after.day) == (2, 29):
+        after += timedelta(1)
+    return after.replace(year=after.year + year - (quarter.bsns_year - 1)) - timedelta(1)
 
 
 def _company_disclosures(site: Site, code: str) -> list[DisclosureItem]:

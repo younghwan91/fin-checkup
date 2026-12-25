@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
+from fin_checkup import cli
+from fin_checkup.alerts.scheduler import LAST_POLL_KEY
+from fin_checkup.alerts.worker import PollReport
 from fin_checkup.cli import main
-from fin_checkup.config import settings
+from fin_checkup.config import Settings, settings
 from fin_checkup.models import CorpCode
+from fin_checkup.sec.client import SecError
 from fin_checkup.storage import Cache
 
 
@@ -126,8 +131,13 @@ def test_us_checkup_still_runs_when_sic_lookup_fails(db, capsys):
     import httpx
 
     out = _run_us(db, capsys, httpx.Response(503))
-    assert "업종 정보 없음" in out
+    assert "업종을 확인하지 못함" in out, "장애를 'SEC 에 업종이 없다' 로 말하지 않는다"
     assert "🔴" in _line(out, "부채비율")  # 업종을 모르면 일반 기준 — 그 사실을 화면에 적는다
+
+
+def test_us_checkup_says_when_sec_has_no_sector(db, capsys):
+    out = _run_us(db, capsys, httpx.Response(200, json={"sic": ""}))
+    assert "업종 정보 없음" in out
 
 
 def _september_facts() -> dict:
@@ -210,3 +220,148 @@ def test_watch_add_with_the_exact_name_registers(db, capsys):
     _seed_samsung(db)
     assert main(["watch", "add", "삼성전자"]) == 0
     assert "등록: 삼성전자" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (httpx.ConnectTimeout("https://x/?crtfc_key=SECRETKEY"), "네트워크 오류"),
+        (SecError("티커 목록이 비어 있다"), "SEC 오류"),
+    ],
+)
+def test_outside_failures_end_in_one_line_not_a_traceback(monkeypatch, capsys, error, text):
+    async def failing(_args):
+        raise error
+
+    monkeypatch.setattr(cli, "cmd_sync", failing)
+    assert cli.main(["sync"]) == 1
+    out = capsys.readouterr().out
+    assert text in out and "SECRETKEY" not in out
+
+
+@pytest.mark.parametrize(
+    ("days", "failed", "code", "marked"), [(0, 0, 0, True), (0, 1, 1, True), (1, 0, 0, False)]
+)
+def test_poll_exit_code_and_record(monkeypatch, tmp_path, days, failed, code, marked):
+    """보내지 못한 알림이 있으면 1. `--days` 로 밀린 날보다 짧게 보면 마지막 확인 시각을 옮기지 않는다."""
+    db = tmp_path / "poll.duckdb"
+    long_ago = "2020-01-01T00:00:00"
+    with Cache(db) as cache:
+        cache.set_meta(LAST_POLL_KEY, long_ago)
+    monkeypatch.setattr(cli, "settings", Settings(
+        _env_file=None, dart_api_key="k", telegram_bot_token="1:T", fin_checkup_db_path=db,
+    ))
+
+    async def poll(self, days=1, today=None):
+        return PollReport(failed=failed)
+
+    monkeypatch.setattr(cli.AlertWorker, "poll", poll)
+    assert cli.main(["poll", *(["--days", str(days)] if days else [])]) == code
+    with Cache(db) as cache:
+        assert (cache.get_meta(LAST_POLL_KEY) != long_ago) is marked
+
+
+# ── 처음 쓰는 사람이 부딪힌 것 (2026-12-24) ─────────────────────────
+
+
+@pytest.mark.parametrize("argv", [
+    ["checkup", "005930", "--years", "0"], ["us", "AAPL", "--years", "-1"], ["poll", "--days", "-3"],
+])
+def test_out_of_range_numbers_are_refused(argv, capsys):
+    with pytest.raises(SystemExit) as stop:
+        cli.main(argv)
+    assert stop.value.code == 2 and "이상의 정수" in capsys.readouterr().err
+
+
+def test_an_empty_name_or_a_bad_ttl_is_one_line_not_a_traceback(monkeypatch, capsys):
+    monkeypatch.setattr(cli.settings, "dart_api_key", "")
+    monkeypatch.setenv("FIN_CHECKUP_MCP_CACHE_DIR", "off")
+    assert cli.main(["checkup", ""]) == 1
+    assert "종목코드를 넣어 주세요" in capsys.readouterr().out
+    monkeypatch.setenv("FIN_CHECKUP_MCP_TTL", "abc")
+    assert cli.main(["checkup", "005930"]) == 1
+    assert "FIN_CHECKUP_MCP_TTL" in capsys.readouterr().out
+
+
+def test_a_path_that_is_not_a_cache_is_one_line_not_a_traceback(monkeypatch, tmp_path, capsys):
+    bad = tmp_path / "notes.duckdb"
+    bad.write_text("not a database " * 500, encoding="utf-8")
+    monkeypatch.setattr(cli.settings, "fin_checkup_db_path", bad)
+    assert cli.main(["watch", "list"]) == 1
+    assert "캐시 파일을 열 수 없습니다" in capsys.readouterr().out
+
+
+def test_checkup_says_when_it_shows_an_older_year(monkeypatch, tmp_path, capsys):
+    from fin_checkup.models import AccountLine, CorpCode, FsDiv, RawStatements, ReportCode
+
+    db = tmp_path / "year.duckdb"
+    monkeypatch.setattr(cli.settings, "fin_checkup_db_path", db)
+    monkeypatch.setattr(cli.settings, "dart_api_key", "k" * 40)
+    with cli.Cache(db) as cache:
+        cache.save_corp_codes([CorpCode(corp_code="00126380", corp_name="삼성전자", stock_code="005930")])
+        cache.save_statements(RawStatements(
+            corp_code="00126380", bsns_year=2024, reprt_code=ReportCode.ANNUAL, fs_div=FsDiv.CFS,
+            lines=[AccountLine(sj_div="BS", account_id="ifrs-full_Assets", account_nm="자산총계",
+                               thstrm_amount=10.0, ord=1)],
+        ))
+    real = cli.CheckupService.run
+
+    async def offline(self, corp, **kw):
+        return await real(self, corp, **{**kw, "allow_fetch": False})
+
+    monkeypatch.setattr(cli.CheckupService, "run", offline)
+    assert cli.main(["checkup", "005930", "--year", "2025"]) == 0
+    assert "2025 사업연도 재무제표를 찾지 못해 2024 사업연도" in capsys.readouterr().out
+    assert cli.main(["checkup", "005930", "--year", "2024"]) == 0
+    assert "찾지 못해" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("argv", "token"), [(["poll", "--dry-run"], "1:T"), (["poll"], "")])
+def test_poll_preview_leaves_no_record(monkeypatch, tmp_path, argv, token):
+    """미리보기·콘솔 출력이 발송으로 기록되면 그 공시는 영영 나가지 않는다."""
+    db = tmp_path / "poll.duckdb"
+    monkeypatch.setattr(cli, "settings", Settings(
+        _env_file=None, dart_api_key="k", telegram_bot_token=token, fin_checkup_db_path=db,
+    ))
+    seen = []
+
+    async def poll(self, days=1, today=None):
+        seen.append(self.record)
+        return PollReport()
+
+    monkeypatch.setattr(cli.AlertWorker, "poll", poll)
+    assert cli.main(argv) == 0
+    assert seen == [False]
+    with Cache(db) as cache:
+        assert not cache.get_meta(LAST_POLL_KEY)
+
+
+def test_backfill_covers_the_base_year_and_the_years_before(db, capsys):
+    """수집·사이트 워크플로가 대조군 값을 이 명령으로 다시 계산한다 — 기준 연도가 빠지면 옛 값이 남는다."""
+    from hub_seed import SAMSUNG, statements
+
+    with Cache(db) as cache:
+        cache.save_corp_codes([SAMSUNG])
+        for year in (2022, 2023, 2024):
+            cache.save_statements(statements(SAMSUNG.corp_code, year, 900.0, 60.0))
+        cache.conn.execute("DELETE FROM metric_values")
+    assert main(["backfill", "--year", "2024", "--years", "2"]) == 0
+    with Cache(db) as cache:
+        counts = {y: cache.metric_values_count(y) for y in (2022, 2023, 2024)}
+    assert counts[2022] == 0 and counts[2023] > 0 and counts[2024] > 0
+
+
+def test_watch_add_without_a_company_list_says_so(db, capsys):
+    """키 없이 처음 쓰는 사람에게 "그런 상장기업이 없다" 고 하면 안 된다."""
+    assert main(["watch", "add", "005930"]) == 1
+    out = capsys.readouterr().out
+    assert "회사 목록이 아직 없습니다" in out and "찾지 못했습니다" not in out
+
+
+def test_the_env_example_sets_nothing_until_edited():
+    """빈 `DART_API_KEY=` 가 켜져 있으면 복사하는 순간 사용자 설정 파일에 저장한 키가 꺼진다."""
+    from pathlib import Path
+
+    from dotenv import dotenv_values
+
+    assert dotenv_values(Path(__file__).parents[1] / ".env.example") == {}

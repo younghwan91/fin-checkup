@@ -25,7 +25,6 @@ GitHub Actions(`collect.yml`)가 매일 돌린다. 한 번에 전부 받는 게 
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
@@ -41,6 +40,7 @@ from fin_checkup.dart.client import MULTI_ACCOUNT_BATCH, DartError, RateLimitExc
 from fin_checkup.fiscal import collect_years
 from fin_checkup.models import LISTED_MARKETS, CorpCode, FsDiv, ReportCode
 from fin_checkup.quarter import interim_targets
+from fin_checkup.redact import redact
 from fin_checkup.service import CallBudgetExhausted, CheckupService
 from fin_checkup.storage import Cache, today_key
 
@@ -55,7 +55,6 @@ KEY_STATUSES = frozenset({"010", "011", "012", "101"})
 MAX_ERRORS_IN_ROW = 5
 
 _LISTED = frozenset(m.value for m in LISTED_MARKETS)
-_KEY_IN_URL = re.compile(r"(crtfc_key=)[^&\s'\"]+")
 
 
 @dataclass
@@ -137,7 +136,7 @@ def _safe(message: str, settings: Settings) -> str:
     key = settings.dart_api_key.strip()
     if key:
         message = message.replace(key, "***")
-    return _KEY_IN_URL.sub(r"\1***", message)
+    return redact(message)
 
 
 T = TypeVar("T")
@@ -162,6 +161,8 @@ class _Run:
     deadline: float | None
     #: 연달아 난 오류 수. 호출 하나가 성공하면 0 으로 돌아간다 (단계가 바뀌어도 이어 센다).
     errors_in_row: int = 0
+    #: 연간 재무 단계에서 실패한 조합 수. `summary.failed` 는 개황·분기 실패도 세서 '남음' 계산에 못 쓴다.
+    annual_failed: int = 0
 
     def fits(self, calls: int) -> bool:
         """호출을 이만큼 더 해도 예산 안인지 본다.
@@ -312,11 +313,13 @@ async def _collect_annual(run: _Run, pairs: list[tuple[CorpCode, int]], ttl: tim
         if not ask:
             summary.skipped += 1
             continue
+        failed_before = summary.failed
         fin = await run.attempt(
             f"{corp.corp_name} {year}",
             partial(run.service.get_financials, corp.corp_code, year, miss_ttl=ttl),
             calls=len(ask),
         )
+        run.annual_failed += summary.failed - failed_before
         if fin is _NO_RESULT:
             continue
         if fin is None:
@@ -405,6 +408,6 @@ async def collect(
     finally:
         await http.aclose()
         summary.calls = service.calls_made
-        done = summary.fetched + summary.empty + summary.skipped + summary.failed
+        done = summary.fetched + summary.empty + summary.skipped + run.annual_failed
         summary.remaining = max(0, summary.missing - done)
     return summary
