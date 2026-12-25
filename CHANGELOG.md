@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-25
+
 > **English summary.** MCP response sentences are now in the formal register (합니다체); field names and shapes are unchanged. The company page's "why this colour" sentence, share cards and card news use the same register.
 
 ### 사이트
@@ -50,6 +52,9 @@
 - **분모가 0 인 회전율** — 업종 탓이 아니라 실제 이유를 적습니다. 교환사채 알림은 지분이 희석된다고 적지 않습니다.
 - **경계 바로 옆의 값** — 0.99917배를 "1.00배는 1배 미만" 으로 적던 문장이 "0.999배" 로 나옵니다. 신호는 그대로입니다.
 - **미국 기업** — 매출은 총매출과 계약매출 중 큰 쪽을 씁니다(보험·임대·금융 수익이 빠지던 것). 결산월을 바꾼 해에도 모든 계정을 한 결산일에 맞춥니다.
+- **Claude Desktop 확장** — 릴리스 파일 [`fin-checkup.mcpb`](https://github.com/younghwan91/fin-checkup/releases/download/v0.4.1/fin-checkup.mcpb) 를 두 번 눌러 설치. 공식 MCP Registry 항목 `io.github.younghwan91/fin-checkup` 도 0.4.1 로 올라간다.
+
+본 결과는 공시 수치를 공개된 재무비율 공식으로 계산한 측정값입니다. 투자권유·자문이 아니며, 데이터 정확성과 이용에 따른 손익에 책임지지 않습니다.
 
 ## [0.4.0] — 2026-12-21
 
