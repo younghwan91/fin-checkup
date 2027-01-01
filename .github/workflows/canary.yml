@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # 캐시를 켜지 않는다 — 처음 설치하는 사람과 같은 빈 캐시로 받는다.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
 
